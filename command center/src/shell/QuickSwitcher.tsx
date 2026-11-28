@@ -99,8 +99,10 @@ export function useQuickSwitch() {
       last = now;
       const min = b.top + WHEEL_ROW / 2;
       const max = b.bottom - WHEEL_ROW / 2;
-      let v = edgeSpeed(w.y, min, max, EDGE_ZONE, EDGE_MAX);
-      if (v > 0 && !w.leftBottom) v = 0; // the thumb starts down there: only after it has been up
+      // Resting near the top keeps moving forward; near the bottom, back (only once the thumb has
+      // been up: it starts down there).
+      let v = -edgeSpeed(w.y, min, max, EDGE_ZONE, EDGE_MAX);
+      if (v < 0 && !w.leftBottom) v = 0;
       if (v) {
         const n = live.current.targets.length;
         w.pos = Math.min(n - 1, Math.max(0, w.pos + (v * dt) / 1000));
@@ -216,7 +218,8 @@ export function useQuickSwitch() {
       if (live.current.mode !== "hold" || !w || !b) return;
       const now = performance.now();
       const dy = e.clientY - w.lastY;
-      w.pos = scrubPos(w.pos, dy, now - w.lastT, live.current.targets.length);
+      // Drag the list: thumb up brings later items under it (the thumb starts at the bottom bar).
+      w.pos = scrubPos(w.pos, -dy, now - w.lastT, live.current.targets.length);
       w.lastY = e.clientY;
       w.lastT = now;
       w.x = e.clientX;

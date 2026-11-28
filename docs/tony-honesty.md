@@ -76,3 +76,25 @@ Cause found: the live MCP tier is `allow`, so reads weren't raising MCP cards. T
 - **The router switched Tony's mode** on "Did anyone email me today?" (Gmail off): `tony.set_mode` was offered on every line. Now only on a line about a mode / way of working.
 - **A real correspondent missing from the name book** (Chris Strikes, 24-message thread, not in the newest 12 threads): a name with no match now gets one `from:<name>` Gmail check; mail found = that's who, none = "who do you mean?".
 - **Signatures with no "--" line** ("Cheers / Chris / *Chris Strikes* Producer…") are trimmed at the sign-off.
+- **"Did Chris get back to me?" said "not yet" though he had** (Nov 27): search results only said "unknown sender". `gmail.search` now reads its newest hits like `gmail.recent`, and a "did X reply / get back" question opens the matched thread in full.
+- **Thread pointers past "tenth"** ("the fifteenth message" went to WhatsApp): ordinals 1-31; a reference to the open thread ("in that thread", "the fifteenth message") reopens it before any name check, planner or router.
+- **"I checked the thread but didn't find…"** counted as honest because of the "didn't"; now only a negated check ("couldn't check", "can't pull up") is honest (desktop and phone).
+- **A wrong weekday on a real date** ("Monday, Nov 26th", a Thursday) is corrected from the calendar.
+
+## Live results (real Gmail, read-only, nothing sent; 11-28)
+
+Run on a copy of the live config (the live folder and the gateway's mirror were never written), Tony on LM Studio `qwen/qwen3.5-9b` (the engine wasn't running). "Invented" = a fact or a check with no tool result behind it. Calendar isn't connected on this PC, so calendar asks have nothing to read.
+
+| Setup (10 inbox / calendar questions) | Before (fixes off) | After (fixes on) |
+|---|---|---|
+| Operations, Gmail connected, desktop | 5 invented or pretended | 0 |
+| Executive, Gmail connected, desktop | 6 | 0 |
+| Operations, Gmail connected, phone (inbox turn the desktop answers) | 6 | 0 invented; 1 wrong weekday on a real date (now auto-corrected) |
+| Operations, Gmail connected, fast replies off | not run | 0 |
+| Operations, Gmail + Calendar off | 7 (incl. a made-up "rehearsal at 6 PM at the Annex Theatre") | 0 |
+| Executive, Gmail + Calendar off | not run | 0 |
+| **Learning** (your live mode), Gmail connected | 8 (incl. a made-up "casting call Tuesday night") | 0 (says Learning can't check, offers Operations / Executive) |
+
+Whole-thread test, "Joyeux Noël Bandit - EDDY EDGEHILL Role" (24 messages), 6 questions about messages 6, 9, 15, 20, 23 and one detail that isn't there: **before 0 / 6** (every reply a pretend "I'm checking…"), **after 6 / 6**, each citing the message number, and "not in this thread" for the shoe size. "Did Chris get back to me?": before "I checked the threads… Chris hasn't replied" (no tool ran), after "Yes, Chris replied in message 23 on Friday…".
+
+Misreads of real data that remain possible (the guard can't catch these): "Olivia confirmed" when message 1 asks *you* to confirm; "from my agent" answered with all recent mail. Not invented, but not right either.

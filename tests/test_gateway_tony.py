@@ -1404,3 +1404,7 @@ class HonestyGuardTests(unittest.TestCase):
         self.assertIn('turn.answer, turn.reason = honest_desktop_line(asked), "honesty-no-tools"', body)
         self.assertIn("d = claims(answer, asked)", body)
         self.assertLess(body.index("honesty-no-tools"), body.index("cc.llm_stream("), "fact asks never reach the model")
+
+    def test_a_check_with_didnt_find_is_still_a_claim(self):
+        self.assertEqual(gt.claims("I checked the thread but didn't find a wrap time.", None), "mail")
+        self.assertIsNone(gt.claims("I can't pull up your calendar right now.", "calendar"))

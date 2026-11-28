@@ -1990,6 +1990,13 @@ async fn prefetch_core(
     // ── Honesty fix 5 ── a heard name in a mail ask is matched against Nic's contacts and recent
     // senders BEFORE any search: a close match is searched by sender address, an unsure one gets
     // "did you mean A or B?", nobody close gets "who do you mean?". Never a search on a guess.
+    // ── Honesty fix 2 ── "in that thread" / "the fifteenth message" with a thread open: nothing
+    // else runs (no name check, planner or router: "message" alone sent it to WhatsApp, live thread
+    // test 11-28); the honesty tail reopens that thread.
+    if super::mcp::is_tony(agent) && super::honesty::current(state).full_threads && super::gmail::thread_ref(text) && super::gmail::last_thread().is_some() && tools.iter().any(|t| t.name == "gmail.read_thread") {
+        out.steps.push(step("verify", "os", "gmail.read_thread", "a pointer at the thread read last: reopening it", true, 0));
+        return out;
+    }
     if super::mcp::is_tony(agent) && super::honesty::current(state).name_match && !action_shaped(text, &cfg.os_name) {
         if let Some(plan) = name_plan(state, text, prev_user, &tools, &cfg.os_name) {
             match plan {
@@ -2089,7 +2096,7 @@ async fn honesty_tail(state: &DispatchState, os: &OsState, bridge: &BridgeState,
     if super::mcp::is_tony(agent) && out.used.is_none() && out.failure.is_none() && out.pending_spotify.is_none() && out.verbatim.is_none() && super::honesty::current(state).honesty_guard && !action_shaped(text, &cfg.os_name) && super::honesty::asks(text, &cfg.os_name) {
         // A bare pointer at the thread read last ("what about the fifth message?") reopens that
         // thread below (fix 2) instead of searching again.
-        let reopen = super::honesty::fact_domain(text, None).is_none() && super::gmail::thread_question(text) && super::gmail::last_thread().is_some() && super::honesty::current(state).full_threads;
+        let reopen = super::gmail::thread_ref(text) && super::gmail::last_thread().is_some() && super::honesty::current(state).full_threads;
         if let Some(d) = super::honesty::fact_domain(text, prev_user).filter(|_| !reopen) {
             match honesty_fallback(d, text, prev_user, &out.offered.clone(), &cfg.os_name, chrono::Local::now().date_naive()) {
                 Some((name, args)) => {
@@ -2155,9 +2162,9 @@ pub(crate) fn name_plan_with(book: &super::names::NameBook, text: &str, prev_use
         NameMatch::Use(e) => NamePlan::Search { query: super::names::sender_query(&e, &super::honesty::search_terms(text, os_name)), note: super::names::used_note(&heard, &e) },
         NameMatch::Two(a, b) => NamePlan::Ask(super::names::ask_two_line(&heard, &a, &b)),
         NameMatch::Unknown => {
+            // The name alone: the line's other words made "from:Sztella deal memo fittings" find nothing.
             let who = if heard.contains(' ') { format!("from:\"{heard}\"") } else { format!("from:{heard}") };
-            let rest = super::honesty::search_terms(text, os_name).split_whitespace().filter(|w| !heard.split(' ').any(|h| h.eq_ignore_ascii_case(w))).collect::<Vec<_>>().join(" ");
-            NamePlan::Probe { query: if rest.is_empty() { who } else { format!("{who} {rest}") }, ask: super::names::ask_unknown_line(&heard) }
+            NamePlan::Probe { query: who, ask: super::names::ask_unknown_line(&heard) }
         }
     })
 }
@@ -3352,6 +3359,8 @@ APPROVED: Nic already approved this on its card. Never ask him to confirm it aga
             emit(Hop::Rules, &format!("honesty guard blocked an unchecked claim about {}", d.noun()), false, 0, Some("no tool result this turn"));
             bridge.log(json!({ "type": "os-turn-guard", "domain": d.noun(), "held": held }));
         }
+        // A weekday added to a real date must match the calendar (live eval 11-28).
+        let a = super::honesty::fix_weekdays(&a, chrono::Local::now().date_naive());
         // Fix 3: no "want me to check?" after the check already ran.
         if fixes.reads_no_confirm && !ok_tools.is_empty() { super::honesty::drop_read_asks(&a) } else { a }
     } else {

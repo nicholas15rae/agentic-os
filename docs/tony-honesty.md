@@ -37,3 +37,13 @@ Fix 4 (end of turn) lives in the webview's voice settings: Smart end of turn, Pa
 - `gmail.read_thread` (switch on) returns every message in order, numbered `[#N]`, with quoted history and signatures trimmed (`gmail::message_words`, built on the booking scan's `latest_text`), plus a note: answer only from these, name the message number, and say so when the answer isn't in the thread. Its prompt cap is 9,000 chars (was 2,000).
 - Long threads (over the cap): a one-line index of **every** message, then the full words of the ones the question points at: the number ("the fifth message", "message 12", "the last one"), the words ("the one where I asked Chris about the buyout"; a name that's in half the thread doesn't count), "last week's" (5-13 days old); otherwise the first and the newest. This is an extractive pick on the PC, not a model summary, so it adds no model time.
 - A question about what a thread says ("find the thread where…", "what did Chris say about…", "in that email") opens the top search hit; a bare pointer ("what about the fifth message?") reopens the thread read last (30 min).
+
+## Fix 3 (built)
+
+Cause found: the live MCP tier is `allow`, so reads weren't raising MCP cards. The loops came from (a) the planner classing a **read** as an action when what it reads holds an action word ("find the thread where I asked Chris to *move* the shoot", "what did Sam say, about *cancelling*?"), which put a confirmation card in front of a read, (b) Tony's own words asking leave to read after he had read, and (c) a bare "yes" to his offer to look running no tool.
+
+- `isReadRequest` (TS): a line that starts as a read (check / find / read / search / look / a question) and chains no action is never mutating, so no card.
+- Tony's reply: after a real read, "Want me to check…?" sentences are dropped (a retry offer after a failure stays), and the turn context says reads need no permission.
+- A bare "yes" to Tony's offer to look / try again runs the earlier ask.
+- A card that's already approved: the turn is told not to ask again.
+- Send / spend / trade / delete: a spoken "yes" answers him ("Got it. That one needs a tap…") but only a **tap** approves the card; "no" still cancels by voice. Gmail drafts and calendar adds keep their spoken yes (nothing is sent or spent).

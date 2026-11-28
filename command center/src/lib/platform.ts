@@ -14,6 +14,7 @@ import { recordIpc } from "./ipc-ring";
 import { MicLockedError, micEnabled } from "@/features/voice/mic-gate";
 import type { Curiosity, DispatchPolicy, ModesView, TonyMode, Verbosity } from "@/features/modes/modes";
 import type { EngineSwitchView, FastPathSettings } from "@/features/engine/engine";
+import type { TonyFixes } from "@/features/honesty/tony-fixes";
 
 export type Platform = "desktop" | "pwa";
 
@@ -336,6 +337,8 @@ export interface NativeCommands {
   engine_call: { args: { method: string; path: string; body?: unknown; timeoutSecs?: number }; result: unknown };
   fastpath_get: { args: undefined; result: FastPathSettings };
   fastpath_set: { args: { value: FastPathSettings }; result: FastPathSettings };
+  tony_fixes_get: { args: undefined; result: TonyFixes };
+  tony_fixes_set: { args: { fixes: TonyFixes }; result: TonyFixes };
 }
 
 /**

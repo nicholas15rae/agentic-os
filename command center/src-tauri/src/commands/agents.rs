@@ -2718,6 +2718,14 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     // Honesty fix 1: Nic's previous line (a pointer like "the fifth message" follows it), and the
     // spoken "still checking" for a slow tool (desktop voice turns; the phone just waits).
     let prev_user = history.iter().rev().find(|m| m.role == "user").map(|m| m.content.clone());
+    let fixes = super::honesty::current(state);
+    // Honesty fix 3: a bare "yes" to Tony's own offer to look ("Want me to try again?") runs that
+    // read; it never needs asking twice.
+    let prev_reply = history.iter().rev().find(|m| m.role == "assistant").map(|m| m.content.clone());
+    let plan_text = match (&prev_user, &prev_reply) {
+        (Some(pu), Some(pr)) if role == "general" && fixes.reads_no_confirm && super::honesty::bare_yes(&text, &cfg.os_name) && super::honesty::offered_read(pr) => pu.clone(),
+        _ => text.clone(),
+    };
     let progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>> = match (app, req.stream_id.clone().filter(|s| !s.is_empty())) {
         (Some(a), Some(sid)) => {
             let a = a.clone();
@@ -2728,13 +2736,12 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
         }
         _ => None,
     };
-    let pre = if comms_thread.is_none() && !learning { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &text, &req.context, tools_ok, req.ask_cards, req.cue_playing, prev_user.as_deref(), progress).await } else { Prefetch::default() };
+    let pre = if comms_thread.is_none() && !learning { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &plan_text, &req.context, tools_ok, req.ask_cards, req.cue_playing, prev_user.as_deref(), progress).await } else { Prefetch::default() };
     // Honesty fix 1: what answered this turn, what Nic asked about, and whether that has a tool
     // result behind it. An unbacked ask holds the reply back (no streaming) until it is checked.
-    let fixes = super::honesty::current(state);
     let ok_tools: Vec<String> = pre.steps.iter().filter(|s| s.kind == "tool" && s.ok && s.to != "router").map(|s| s.to.clone()).collect();
     let pre_failure = pre.failure.as_ref().map(|(_, e)| e.clone());
-    let asked = if role == "general" && fixes.honesty_guard && comms_thread.is_none() && !learning { super::honesty::fact_domain(&text, prev_user.as_deref()) } else { None };
+    let asked = if role == "general" && fixes.honesty_guard && comms_thread.is_none() && !learning { super::honesty::fact_domain(&plan_text, prev_user.as_deref()) } else { None };
     let unbacked = asked.filter(|d| !ok_tools.iter().any(|t| d.backed_by(t)));
     {
         let offered: Vec<String> = pre.tools.iter().map(|t| t.name.clone()).collect();
@@ -2749,6 +2756,16 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     let mut tool_note = tool_note(&cfg.os_name, &pre.block, pre.failure.as_ref());
     if let Some(d) = unbacked {
         tool_note.push_str(&format!("\n\n{}", super::honesty::unbacked_note(d, pre_failure.as_deref())));
+    }
+    // Honesty fix 3: one action, one card. A turn its card already approved is never asked again.
+    if fixes.reads_no_confirm && (req.approved || req.delegation_approved) {
+        tool_note.push_str("
+
+APPROVED: Nic already approved this on its card. Never ask him to confirm it again; say what was done.");
+    }
+    // Honesty fix 3: the read already happened; never ask leave to do it.
+    if fixes.reads_no_confirm && role == "general" && !ok_tools.is_empty() {
+        tool_note.push_str("\n\nREADS NEED NO PERMISSION: you already read this for Nic. Never ask whether to check, look, read or search it; just answer. Only sending, spending, trading or deleting needs his card.");
     }
     // A booking-mail scan: how to summarise it, plus Nic's own rules (his instruction file).
     let booking_scan = pre.used.as_deref() == Some(super::gmail::BOOKING_SCAN);
@@ -3148,7 +3165,8 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             emit(Hop::Rules, &format!("honesty guard blocked an unchecked claim about {}", d.noun()), false, 0, Some("no tool result this turn"));
             bridge.log(json!({ "type": "os-turn-guard", "domain": d.noun(), "held": held }));
         }
-        a
+        // Fix 3: no "want me to check?" after the check already ran.
+        if fixes.reads_no_confirm && !ok_tools.is_empty() { super::honesty::drop_read_asks(&a) } else { a }
     } else {
         answer_text
     };

@@ -143,7 +143,7 @@ For the next session (Claude Ultra, Monday). Nothing is merged into main or push
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
-| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes, one switch each (`tony-fixes.json`, all on), notes in docs/tony-honesty.md | Fixes 1 (no pretend tool calls) and 2 (whole threads) committed; 3-6 next. Nothing merged, no rebuild, gateway untouched |
+| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes, one switch each (`tony-fixes.json`, all on), notes in docs/tony-honesty.md | Fixes 1 (no pretend tool calls), 2 (whole threads), 3 (confirmation loops) committed; 4-6 next. Nothing merged, no rebuild, gateway untouched |
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
@@ -328,14 +328,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 09:41 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 09:53 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/section-26-merge-latency-61c93b` | 2 | `a08744b` 2026-11-28 feat(voice): start Whisper in the pause before the end-of-turn wait... | 4 files |
-| `claude/tony-honesty-6769c2` | 1 | `04d268e` 2026-11-28 fix(tony): no pretend tool calls (honesty fix 1, switch honestyGuard) | 6 files |
+| `claude/tony-honesty-6769c2` | 2 | `b5f3d12` 2026-11-28 fix(tony): read whole threads, not previews (honesty fix 2, switch ... | 8 files |
 | `claude/login-widget-navigation-8ae672` | 15 | `c692448` 2026-11-27 fix(phone): camera for QR pairing, plus a typed pairing code | 6 files |
 | `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 7 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
@@ -345,10 +344,10 @@ _Refreshed 2026-11-28 09:41 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `7e20279` 2026-11-28 docs(status): latency pass merged into main and pushed
+- `42e1a62` 2026-11-28 feat(tony): history window moves in steps so the engine keeps it cached (fastpath stableHistory, off)
+- `3a94d29` 2026-11-28 feat(voice): Silero-checked shorter end-of-turn wait, 500 ms adjustable (latency.smartEnd, off)
+- `a08744b` 2026-11-28 feat(voice): start Whisper in the pause before the end-of-turn wait ends (latency.earlyStt, off)
+- `7c1f7c5` 2026-11-28 feat(voice): stream Tony's first sentence from ElevenLabs as PCM (latency.streamTts, off)
 - `b803a9f` 2026-11-28 Merge origin/main (UI fixes round) into the Section 26 keeper merge
-- `4d2fb0d` 2026-11-28 Merge section-26-engine: engine keeper restarts the sidecar after a reboot
-- `0a3cb36` 2026-11-27 docs(status): handoff: S26 merged on this branch, tests, switches changed, gateway restart plan
-- `8852576` 2026-11-27 fix(engine): tests never read the live engine.json; gateway Tony reads the switch from its own config dir
-- `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, Tony's fast path (every switch off)
-- `1611bde` 2026-11-27 docs: section-pass master doc in docs/ (PDF + text copy); STATUS: drop finished 6 and 23 from Not started, clear stale push question
 <!-- /AUTO:BRANCHES -->

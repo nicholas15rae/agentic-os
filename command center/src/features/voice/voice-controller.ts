@@ -37,6 +37,8 @@ import { setSectionSource, tonyThread, useVoice, type Channel, type ThreadId, ty
 import { frozenHold, isSelfRelay, isSubAgentThread, relayThreadFor, routeFor, routingNotice, soloHold, type RoutedTurn } from "./route-for";
 import { toggleAction, type TurnOrigin } from "./voice-status";
 import { wakeCommand } from "./wake-word";
+import { needsTap, TAP_LINE } from "@/features/honesty/confirm-rules";
+import { tonyFixes } from "@/features/honesty/tony-fixes";
 import { isBareCut, listenTakesReflex, parseReflex, type Reflex, type ReflexCtx } from "./reflex-parse";
 import { detectRoute, detectedRoute, effectiveRoute } from "./audio-route";
 import { hydrateMic, micEnabled, onMicChange, requestMicEnabled, MIC_LOCKED_MSG } from "./mic-gate";
@@ -1070,6 +1072,18 @@ async function answerConfirmation(reply: string, channel: Channel): Promise<void
   if (p.plan.offer) return answerOffer(reply, channel, p);
   store().pushTurn({ who: "user", text: reply, thread: p.plan.thread });
   const verdict = parseConfirmation(reply);
+  // Honesty fix 3: a spoken yes answers Tony's question, but a send / spend / trade / delete is
+  // approved only by a tap on its card. The card stays; "no" still cancels it by voice.
+  if (verdict === "yes" && channel === "voice" && tonyFixes().readsNoConfirm && needsTap(p.plan)) {
+    store().pushTurn({ who: "system", text: `Heard yes. ${p.plan.summary}: tap Approve on the card to do it.`, thread: p.plan.thread });
+    store().setState("confirming");
+    await say(TAP_LINE);
+    if (!p.reprompted && gen === micGen && store().pending?.plan.id === p.plan.id) {
+      store().setPending({ ...p, reprompted: true });
+      startListening({ forConfirmation: true, ...relistenOpts() });
+    }
+    return;
+  }
   if (verdict === "yes") return approve(channel === "voice" ? "voice" : "typed");
   if (verdict === "no") return reject("declined");
   if (p.reprompted) return reject("reply unclear");

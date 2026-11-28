@@ -257,6 +257,63 @@ fn domain_of_words(n: &str) -> Domain {
     }
 }
 
+// ── Fix 3: reads never ask ──────────────────────────────────────────────────
+
+/// One sentence of `answer` asks Nic's leave to READ something ("Want me to check your inbox?",
+/// "Should I look through the thread?"). A retry offer after a failure ("want me to try again?")
+/// is not one: that's the honest line's offer.
+fn read_permission_sentence(sentence: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = normalize(sentence);
+    re(&RE, r"^(?:(?:ok|okay|sure|alright|so|nic|right)\s+)*(?:do you want me to|want me to|would you like me to|should i|shall i|can i|may i|do you want to have me|is it ok if i|mind if i|i can|i could)\s+(?:go ahead and\s+)?(?:check|look|read|search|pull|open|go through|dig|scan|find|grab|see|take a look|have a look|look up|look into|look for|check on)\b").is_match(&n)
+        && !n.contains("try again")
+        && sentence.trim_end().ends_with('?')
+}
+
+/// `answer` without its read-permission questions (pure). Kept as is when that would leave nothing.
+pub fn drop_read_asks(answer: &str) -> String {
+    let mut out = String::new();
+    let mut dropped = false;
+    let mut rest = answer;
+    while !rest.is_empty() {
+        let end = rest.find(['.', '?', '!']).map(|i| i + 1).unwrap_or(rest.len());
+        // Keep the closing quote / bracket and the space with the sentence.
+        let end = end + rest[end..].chars().take_while(|c| matches!(c, '"' | '\'' | ')' | '”' | '’')).map(char::len_utf8).sum::<usize>();
+        let sentence = &rest[..end];
+        if read_permission_sentence(sentence) {
+            dropped = true;
+        } else {
+            out.push_str(sentence);
+        }
+        rest = &rest[end..];
+    }
+    let out = out.trim().to_string();
+    if !dropped || out.is_empty() {
+        answer.to_string()
+    } else {
+        out
+    }
+}
+
+/// Tony's last reply offered to read or look something up ("Want me to check your inbox?",
+/// "Want me to try again?"), so a bare yes runs it (pure).
+pub fn offered_read(reply: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = normalize(reply);
+    re(&RE, r"\b(?:do you want me to|want me to|would you like me to|should i|shall i)\s+(?:go ahead and\s+)?(?:check|look|read|search|pull|open|go through|dig|scan|find|grab|take a look|have a look|look up|look into|look for|try again|try that again|give it another)\b").is_match(&n)
+}
+
+/// A bare yes ("yes", "yeah go ahead", "sure, do it", "please") (pure).
+pub fn bare_yes(text: &str, os_name: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // `strip_address` also drops politeness ("please"), so the whole line is tried too.
+    let name = os_name.to_lowercase();
+    let whole: String = normalize(text).split(' ').filter(|w| *w != name && *w != "hey").collect::<Vec<_>>().join(" ");
+    let core = normalize(&super::routing::strip_address(text, os_name));
+    let r = re(&RE, r"^(?:(?:yes|yeah|yep|yup|ya|yea|sure|ok|okay|please|go ahead|do it|go for it|try again|try it|absolutely|definitely|of course|sounds good|go on)\s*(?:please|then|yeah|man|buddy|thanks)?\s*)+$");
+    (!core.is_empty() && r.is_match(&core)) || (!whole.is_empty() && r.is_match(&whole))
+}
+
 /// The spoken "still trying" line for a slow tool (pure).
 pub fn still_line(tool: &str) -> &'static str {
     match tool.split('.').next().unwrap_or(tool) {
@@ -436,5 +493,28 @@ mod tests {
         assert!(still_line("calendar.upcoming").contains("calendar"));
         assert!(still_line("weather.current").contains("Still"));
     }
-}
 
+    #[test]
+    fn reads_never_ask_after_the_fact() {
+        assert_eq!(drop_read_asks("Chris replied Tuesday: the rate is $850. Want me to check your inbox for anything else?"), "Chris replied Tuesday: the rate is $850.");
+        assert_eq!(drop_read_asks("Nothing new from Chris. Should I look through the thread again?"), "Nothing new from Chris.");
+        // A retry offer and a send question stay.
+        assert_eq!(drop_read_asks("I couldn't check your inbox: timed out. Want me to try again?"), "I couldn't check your inbox: timed out. Want me to try again?");
+        assert_eq!(drop_read_asks("Draft's ready. Want me to send it?"), "Draft's ready. Want me to send it?");
+        // Nothing but the ask: kept (better than silence).
+        assert_eq!(drop_read_asks("Want me to check your inbox?"), "Want me to check your inbox?");
+    }
+
+    #[test]
+    fn a_bare_yes_answers_a_read_offer() {
+        assert!(offered_read("I didn't actually get into your inbox that time, Nic, so I won't guess. Want me to try again?"));
+        assert!(offered_read("Want me to check your calendar?"));
+        assert!(!offered_read("Want me to send it?"));
+        for t in ["yes", "Yeah, go ahead", "sure, do it", "please", "Tony, yes please", "yep try again"] {
+            assert!(bare_yes(t, "Tony"), "{t}");
+        }
+        for t in ["yes and also text Sam", "no", "yes the fifth one", "what about Friday"] {
+            assert!(!bare_yes(t, "Tony"), "{t}");
+        }
+    }
+}

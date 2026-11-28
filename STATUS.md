@@ -81,7 +81,7 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 
 | Session | Working on | Current step |
 |---|---|---|
-| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Stopped at a clean commit (usage limit). Done: Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications, 27.6 battery / data saver (Settings → Appearance; Auto / Always on / Off; pauses 3D views with "Show anyway", live captions, wallpaper rotation; motion runs calm). Saver card re-checked in the browser (paused card, Show anyway, no crash). Phone APK rebuilt from this branch (9f97041) and installed on the S22 (your OK, 11-27 20:16). Next: 27.5 location reminders, Section 28 coins, Section 29 encryption / PIN plan (wait for Nic's OK), 27B later. Not merged; ask before merging to main |
+| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Stopped at a clean commit (usage limit). Done: Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications, 27.6 battery / data saver (Settings → Appearance; Auto / Always on / Off; pauses 3D views with "Show anyway", live captions, wallpaper rotation; motion runs calm). Saver card re-checked in the browser (paused card, Show anyway, no crash). Phone APK rebuilt from this branch (9f97041) and installed on the S22 (your OK, 11-27 20:16). Phone fixes from your S22 test (11-27 evening): hold-to-switch no longer turns into Android text selection (3714750); the "Page 1 / Page 2" pill is gone, replaced by a right-edge handle + slide-out (auto-hides after 4 s) and left / right swipes between pages with a short page label; the System widget on the phone shows Mortadella through the gateway (240cb74; live after the gateway restart, until then it says so). Next: rebuild the APK once and test with real touch on the S22, then 27.5 location reminders, Section 28 coins, Section 29 encryption / PIN plan (wait for Nic's OK), 27B later. Not merged; ask before merging to main |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
 | Gabagoul functional pass (section-pass-batch3) | Overnight 11-27 batch (15, 14.6-14.7, 16.2/16.3/16.6, S20.10) | Merged into main, not pushed. Left: 21 setup walkthroughs; parked items below |
@@ -263,13 +263,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-27 20:18 by `python scripts/update_status.py`._
+_Refreshed 2026-11-27 20:30 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/login-widget-navigation-8ae672` | 6 | `9f97041` 2026-11-27 feat(phone): Section 27.6 battery and data saver | 1 files |
+| `claude/login-widget-navigation-8ae672` | 9 | `3714750` 2026-11-27 fix(phone): hold-to-switch no longer turns into Android text selection | 5 files |
 | `section-26-engine` | 1 | `492853e` 2026-11-27 feat(engine): keeper restarts the engine sidecar after a reboot; ha... | clean |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |

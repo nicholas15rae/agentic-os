@@ -7,7 +7,7 @@
  */
 import type { FixedSection } from "@/stores/nav";
 
-export type NotifyCategory = "approvals" | "trading" | "agents" | "payments" | "commissions" | "bookings" | "security";
+export type NotifyCategory = "approvals" | "trading" | "agents" | "payments" | "commissions" | "bookings" | "places" | "security";
 export type NotifyAction = "open" | "snooze" | "reply" | "approve";
 
 export interface CategoryInfo {
@@ -28,6 +28,7 @@ export const CATEGORIES: Record<NotifyCategory, CategoryInfo> = {
   payments: { label: "Payments owed to you", importance: 4, actions: ["open", "snooze"], section: "finance" },
   commissions: { label: "Unpaid commissions", importance: 3, actions: ["open", "snooze"], section: "finance" },
   bookings: { label: "Booking emails", importance: 4, actions: ["open", "reply", "snooze"], section: "comms" },
+  places: { label: "Location reminders (job sites, auditions)", importance: 4, actions: ["open", "snooze"], section: "command" },
   security: { label: "Security alerts", importance: 5, actions: ["open"], section: "settings", locked: true },
 };
 

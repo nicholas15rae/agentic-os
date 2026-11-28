@@ -19,6 +19,7 @@ import { useNav, type Section } from "@/stores/nav";
 import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
 import { startPhoneWatchers, startReportForwarder } from "@/features/notify/smart-notify";
 import { startHandoffOffers } from "@/features/maps/show-route";
+import { startLocationReminders } from "@/features/maps/location-reminders";
 import { useLayout } from "@/core/widgets/layout-store";
 import { useMyApps } from "@/features/myapps/store";
 import { cc } from "@/lib/cc-api";
@@ -116,6 +117,8 @@ function MainApp() {
   useEffect(() => (isDesktopApp() ? startReportForwarder() : isAndroidApp() ? startPhoneWatchers() : undefined), []);
   // Tony + Maps: directions the PC sent to this phone (Show on map / Open in Google Maps).
   useEffect(() => (isAndroidApp() ? startHandoffOffers() : undefined), []);
+  // Section 27.5: location reminders (opt-in; the position never leaves the phone).
+  useEffect(() => (isAndroidApp() ? startLocationReminders() : undefined), []);
   return (
     <>
       <WallpaperSlideshow />

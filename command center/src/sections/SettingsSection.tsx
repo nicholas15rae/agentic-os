@@ -16,6 +16,7 @@ import { AiProvidersCard, CliHubCard, ComputeRouterCard, ModelLabCard, ModelLibr
 import { EngineCard } from "./settings/EngineCard";
 import { EngineSwitchCard } from "./settings/EngineSwitchCard";
 import { FastPathCard } from "./settings/FastPathCard";
+import { TonyHonestyCard } from "./settings/TonyHonestyCard";
 import { CueStudio } from "./settings/CueStudio";
 import { BusinessProfilesSettings } from "./settings/BusinessProfilesSettings";
 import { VoiceDetectionCard } from "./settings/VadSettings";
@@ -121,6 +122,7 @@ export function SettingsContent() {
         <>
           <VoiceDetectionCard />
           <ConversationReflexesCard />
+          {desktop && <TonyHonestyCard />}
           {desktop ? (
             <>
               <SttCard />

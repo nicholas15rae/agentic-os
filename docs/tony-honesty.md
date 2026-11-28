@@ -55,3 +55,10 @@ Cause found: the live MCP tier is `allow`, so reads weren't raising MCP cards. T
 - **End-of-speech pause** slider: 0.4 to 2.0 s (was 0.35 to 1.6), default stays 0.7 s.
 - **Barge-in joins** (with Smart end on): talking on within 8 s of your last line, after Tony starts, stops him (as before) and the turn becomes your earlier line plus what you just said. A line that opens like a new command or a correction ("no", "actually", "stop", "wait", "never mind", "Tony…") is its own turn.
 - Hold-to-talk, Brainstorm dictation and the barge-in listen keep their own pauses (no smart end).
+
+## Fix 5 (built)
+
+- **Name book** (`name-hints.json` beside providers.json, on this PC only): phone-book contacts (gateway `/api/comms/phonebook`), the senders of the last 30 days of Primary mail (names + addresses, read-only), Tony's agents and the businesses registry. Refreshed in the background when a day old (checked hourly), or with Settings → Voice & Triggers → Tony honesty → Refresh names now.
+- **Whisper hints:** "Names: …" (corrected names first, then contacts that email you, contacts, recent senders, businesses; at most 360 chars) appended to the vocabulary prompt on every transcription and caption. An empty prompt stays empty.
+- **Matching before search:** a person named in a mail / booking / contact ask (after "from / with / asked / did…", before "replied / said / got back…", or "Chris's email") is matched (Jaro-Winkler plus a sound key, corrections first). Close match: searched by **sender address** (`from:stella@…`), and Tony says once which name he went with. Unsure: "I heard "Kat". Did you mean Katie Brennan or Kate Brenner?" Nobody close: "I don't have a "Rodrigo" in your contacts or recent email, so I won't search a guess. Who do you mean?" With an empty book the old search runs.
+- **Names Tony gets wrong:** "it's Stella, S-T-E-L-L-A" saves heard → right (also into the Whisper hints) and re-runs the earlier ask with the right name. Settings lists them (add / remove).

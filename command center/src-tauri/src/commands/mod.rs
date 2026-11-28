@@ -27,6 +27,7 @@ pub mod dispatch;
 pub mod engine_route;
 pub mod fastpath;
 pub mod honesty;
+pub mod names;
 pub mod downtime;
 pub mod documenter;
 pub mod elevenlabs;

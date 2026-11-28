@@ -586,6 +586,42 @@ pub(crate) fn format_full_thread(data: &Value, focus: &ThreadFocus, cap: usize, 
     out.chars().take(cap).collect()
 }
 
+/// Honesty fix 5: who has emailed Nic lately (name, address), for the name book. Read-only: one
+/// search of the last 30 days, then the senders of the newest 12 threads. Never stored in memory.
+pub(crate) async fn recent_senders(state: &DispatchState, os: &OsState) -> Result<Vec<(String, String)>, String> {
+    if os.snapshot().privacy.kill_switch {
+        return Err("kill switch is on".into());
+    }
+    if creds(state).is_none() {
+        return Err(NO_BACKEND.into());
+    }
+    let data = script(state, "search", json!({ "query": "newer_than:30d -category:promotions -category:social", "limit": 25, "start": 0 }), 15).await?;
+    let ids: Vec<String> = data["threads"].as_array().into_iter().flatten().take(12).filter_map(|t| t["id"].as_str().map(String::from)).collect();
+    let reads = futures_util::future::join_all(ids.iter().map(|id| script(state, "read_thread", json!({ "threadId": id }), 10)));
+    let details = tokio::time::timeout(Duration::from_secs(20), reads).await.unwrap_or_default();
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |s: &str| {
+        if let Some((n, m)) = super::names::parse_sender(s) {
+            if !out.iter().any(|(_, x)| *x == m) {
+                out.push((n, m));
+            }
+        }
+    };
+    for t in data["threads"].as_array().into_iter().flatten() {
+        if let Some(f) = first_str(t, &["from", "lastMessageFrom"]) {
+            add(f);
+        }
+    }
+    for d in details.into_iter().flatten() {
+        for m in d["messages"].as_array().into_iter().flatten() {
+            if let Some(f) = first_str(m, &["from"]) {
+                add(f);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The thread Tony last read in full (id, when): "what about the fifth message?" opens it again.
 static LAST_THREAD: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
 /// A pointer line reopens the last thread for this long.

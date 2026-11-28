@@ -405,7 +405,12 @@ pub(crate) async fn partial_bytes(state: &DispatchState, capture: &str, audio: V
 /// The prompt to send: the provider's own (empty = none), else the built-in default.
 fn effective_stt_prompt(p: &Provider) -> Option<String> {
     let s = p.stt_prompt.clone().unwrap_or_else(|| super::dispatch::DEFAULT_STT_PROMPT.to_string());
-    Some(s.trim().to_string()).filter(|s| !s.is_empty())
+    let s = s.trim().to_string();
+    // Honesty fix 5: Nic's own names (contacts, recent senders, businesses) as hint words. Only
+    // when he has a prompt at all ("" = send none stays none).
+    let hints = super::names::current_hints();
+    let s = if s.is_empty() || hints.is_empty() { s } else { format!("{s} {hints}") };
+    Some(s).filter(|s| !s.is_empty())
 }
 
 fn prompt_words(s: &str) -> Vec<String> {

@@ -65,6 +65,7 @@ pub fn tony_fixes_get(state: tauri::State<'_, super::dispatch::DispatchState>) -
 pub fn tony_fixes_set(state: tauri::State<'_, super::dispatch::DispatchState>, fixes: TonyFixes) -> Result<TonyFixes, String> {
     let dir = state.config_dir().ok_or("no config dir")?;
     write(&dir, &fixes)?;
+    super::names::load_hints(&dir, fixes.name_match);
     Ok(fixes)
 }
 

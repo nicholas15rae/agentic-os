@@ -365,6 +365,8 @@ pub fn run() {
                 tauri::async_runtime::spawn(mcp::warm(app.handle().clone()));
                 // Section 26: the stats cache (idle while fastpath.json statsCache is off).
                 commands::fastpath::spawn(app.handle().clone());
+                // Honesty fix 5: the name book (Whisper hints), refreshed daily.
+                commands::names::spawn(app.handle().clone());
                 // Section pass: the Librarian workspace is kept on Query mode (checked once at start).
                 tauri::async_runtime::spawn(mcp::librarian_lock_at_start(app.handle().clone()));
                 tauri::async_runtime::spawn(pipelines::auto_sync_loop(app.handle().clone()));
@@ -537,6 +539,9 @@ pub fn run() {
             commands::fastpath::fastpath_set,
             commands::honesty::tony_fixes_get,
             commands::honesty::tony_fixes_set,
+            commands::names::names_get,
+            commands::names::names_refresh,
+            commands::names::names_set_corrections,
             commands::engine_route::engine_switch_set,
             commands::tony_dispatch::tony_dispatch_approve,
             commands::tony_dispatch::tony_dispatch_discard,

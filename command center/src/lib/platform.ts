@@ -339,6 +339,9 @@ export interface NativeCommands {
   fastpath_set: { args: { value: FastPathSettings }; result: FastPathSettings };
   tony_fixes_get: { args: undefined; result: TonyFixes };
   tony_fixes_set: { args: { fixes: TonyFixes }; result: TonyFixes };
+  names_get: { args: undefined; result: { refreshedAt: number; count: number; bySource: Record<string, number>; corrections: { heard: string; right: string }[]; hints: string } };
+  names_refresh: { args: undefined; result: { refreshedAt: number; count: number; bySource: Record<string, number>; corrections: { heard: string; right: string }[]; hints: string } };
+  names_set_corrections: { args: { corrections: { heard: string; right: string }[] }; result: { refreshedAt: number; count: number; bySource: Record<string, number>; corrections: { heard: string; right: string }[]; hints: string } };
 }
 
 /**

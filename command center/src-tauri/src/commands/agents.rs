@@ -1533,6 +1533,12 @@ struct Prefetch {
     progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
     /// The "still checking" line was already said this turn.
     still_said: bool,
+    /// The tools offered this turn (router-visible), for the honesty tail.
+    offered: Vec<super::mcp::ToolInfo>,
+    /// Honesty fix 5: which contact a heard name was matched to (turn-context note).
+    name_note: Option<String>,
+    /// Why `verbatim` is the answer (the turn's reason), when it isn't Spotify / an instant cue.
+    verbatim_reason: Option<&'static str>,
 }
 
 /// Honesty fix 1: one read for a fact ask nothing else read this turn (pure). `prev_user` gives a
@@ -1907,6 +1913,27 @@ async fn prefetch_tools(
     prev_user: Option<&str>,
     progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
 ) -> Prefetch {
+    let mut out = prefetch_core(state, os, bridge, cfg, agent, text, context, approved, ask_cards, cue_playing, prev_user, progress).await;
+    // The honesty tail runs after every path above (a planner hit included).
+    honesty_tail(state, os, bridge, cfg, agent, text, approved, prev_user, &mut out).await;
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prefetch_core(
+    state: &DispatchState,
+    os: &OsState,
+    bridge: &BridgeState,
+    cfg: &OsConfig,
+    agent: &str,
+    text: &str,
+    context: &str,
+    approved: bool,
+    ask_cards: bool,
+    cue_playing: bool,
+    prev_user: Option<&str>,
+    progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
+) -> Prefetch {
     let mut out = Prefetch { ask_cards, progress, ..Prefetch::default() };
     if cfg.permissions.mcp == super::bridge::Tier::Deny {
         return out;
@@ -1954,7 +1981,29 @@ async fn prefetch_tools(
     if super::spotify_intent::cue_owns_volume(text, &cfg.os_name, cue_playing) {
         tools.retain(|t| t.name != "spotify.volume");
     }
+    out.offered = tools.clone();
     let deadline = Instant::now() + Duration::from_secs(20);
+    // ── Honesty fix 5 ── a heard name in a mail ask is matched against Nic's contacts and recent
+    // senders BEFORE any search: a close match is searched by sender address, an unsure one gets
+    // "did you mean A or B?", nobody close gets "who do you mean?". Never a search on a guess.
+    if super::mcp::is_tony(agent) && super::honesty::current(state).name_match && !action_shaped(text, &cfg.os_name) {
+        if let Some(plan) = name_plan(state, text, prev_user, &tools, &cfg.os_name) {
+            match plan {
+                NamePlan::Search { query, note } => {
+                    out.name_note = Some(note);
+                    out.steps.push(step("verify", "os", "gmail.search", format!("name matched: searching {query}"), true, 0));
+                    let _ = out.call(state, os, bridge, "gmail.search", &json!({ "query": query, "limit": 5 }), approved, agent, Duration::from_secs(15)).await;
+                    return out;
+                }
+                NamePlan::Ask(line) => {
+                    out.steps.push(step("verify", "os", "names", "name not sure: asked Nic instead of searching a guess", true, 0));
+                    out.verbatim = Some(line);
+                    out.verbatim_reason = Some("name check (asked instead of guessing)");
+                    return out;
+                }
+            }
+        }
+    }
     if let Some((name, args)) = deterministic_plan(text, &tools, &cfg.os_name) {
         // "reconnect Spotify" on the Rust path: a fixed reply, no tool, no browser (D15).
         if name == super::spotify_intent::RECONNECT {
@@ -2003,6 +2052,16 @@ async fn prefetch_tools(
         out.steps.push(step("tool", "os", "spotify.play", format!("failed: {PLAY_HELP}"), false, 0));
         out.failure = Some(("spotify.play".into(), PLAY_HELP.into()));
     }
+    out
+}
+
+/// Honesty fixes 1 + 2, after every prefetch path: a fact ask nothing read gets one read (or an
+/// honest failure), and a question about what a thread says opens the thread in full.
+#[allow(clippy::too_many_arguments)]
+async fn honesty_tail(state: &DispatchState, os: &OsState, bridge: &BridgeState, cfg: &OsConfig, agent: &str, text: &str, approved: bool, prev_user: Option<&str>, out: &mut Prefetch) {
+    if cfg.permissions.mcp == super::bridge::Tier::Deny {
+        return;
+    }
     // ── Honesty fix 1 ── an inbox / calendar / booking / money / contact ask that nothing above
     // read: read it now (one call), or say exactly why it can't be read. Tony never answers it from
     // memory or the TOOLS list alone.
@@ -2011,10 +2070,9 @@ async fn prefetch_tools(
         // thread below (fix 2) instead of searching again.
         let reopen = super::honesty::fact_domain(text, None).is_none() && super::gmail::thread_question(text) && super::gmail::last_thread().is_some() && super::honesty::current(state).full_threads;
         if let Some(d) = super::honesty::fact_domain(text, prev_user).filter(|_| !reopen) {
-            match honesty_fallback(d, text, prev_user, &tools, &cfg.os_name, chrono::Local::now().date_naive()) {
+            match honesty_fallback(d, text, prev_user, &out.offered.clone(), &cfg.os_name, chrono::Local::now().date_naive()) {
                 Some((name, args)) => {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    let secs = if left < Duration::from_secs(5) { Duration::from_secs(8) } else { left.min(Duration::from_secs(15)) };
+                    let secs = Duration::from_secs(12);
                     out.steps.push(step("verify", "os", &name, format!("honesty: no tool had read {} for this ask, reading it now", d.noun()), true, 0));
                     let _ = out.call(state, os, bridge, &name, &args, approved, agent, secs).await;
                 }
@@ -2037,14 +2095,44 @@ async fn prefetch_tools(
     // ── Honesty fix 2 ── a question about what a thread SAYS opens it and reads every message:
     // the top hit of this turn's search, or (a pointer like "the fifth message") the thread read
     // last. Never only the inbox preview.
-    if super::mcp::is_tony(agent) && out.pending_spotify.is_none() && out.verbatim.is_none() && tools.iter().any(|t| t.name == "gmail.read_thread") && super::honesty::current(state).full_threads {
+    if super::mcp::is_tony(agent) && out.pending_spotify.is_none() && out.verbatim.is_none() && out.offered.iter().any(|t| t.name == "gmail.read_thread") && super::honesty::current(state).full_threads {
         if let Some(args) = thread_read_plan(text, prev_user, out.used.as_deref(), &out.block, super::gmail::last_thread().as_deref(), &cfg.os_name) {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let secs = if left < Duration::from_secs(5) { Duration::from_secs(10) } else { left.min(Duration::from_secs(15)) };
+            let secs = Duration::from_secs(15);
             let _ = out.call(state, os, bridge, "gmail.read_thread", &args, approved, agent, secs).await;
         }
     }
-    out
+}
+
+/// Honesty fix 5: what a heard name in a mail ask leads to.
+#[derive(Debug, PartialEq)]
+pub(crate) enum NamePlan {
+    /// Search by the matched sender; `note` tells Tony which name he used.
+    Search { query: String, note: String },
+    /// Ask Nic (unsure, or nobody close): a fixed reply, no search.
+    Ask(String),
+}
+
+/// Honesty fix 5 (reads the local name book): None when the line isn't a mail ask about a named
+/// person, Gmail search isn't offered, or the book is empty (then search runs as before).
+fn name_plan(state: &DispatchState, text: &str, prev_user: Option<&str>, tools: &[super::mcp::ToolInfo], os_name: &str) -> Option<NamePlan> {
+    let book = state.config_dir().map(|d| super::names::read(&d)).unwrap_or_default();
+    name_plan_with(&book, text, prev_user, tools, os_name)
+}
+
+/// `name_plan` against a given book (pure).
+pub(crate) fn name_plan_with(book: &super::names::NameBook, text: &str, prev_user: Option<&str>, tools: &[super::mcp::ToolInfo], os_name: &str) -> Option<NamePlan> {
+    use super::honesty::Domain;
+    use super::names::NameMatch;
+    if !matches!(super::honesty::fact_domain(text, prev_user), Some(Domain::Mail | Domain::Contacts | Domain::Booking)) || !tools.iter().any(|t| t.name == "gmail.search") || book.names.is_empty() {
+        return None;
+    }
+    let heard = super::names::heard_names(text, os_name).into_iter().next()?;
+    super::names::note_heard(&heard);
+    Some(match super::names::match_name(&heard, book) {
+        NameMatch::Use(e) => NamePlan::Search { query: super::names::sender_query(&e, &super::honesty::search_terms(text, os_name)), note: super::names::used_note(&heard, &e) },
+        NameMatch::Two(a, b) => NamePlan::Ask(super::names::ask_two_line(&heard, &a, &b)),
+        NameMatch::Unknown => NamePlan::Ask(super::names::ask_unknown_line(&heard)),
+    })
 }
 
 /// Honesty fix 2 (pure): the `gmail.read_thread` call for a line that asks what a thread says, or
@@ -2722,10 +2810,25 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     // Honesty fix 3: a bare "yes" to Tony's own offer to look ("Want me to try again?") runs that
     // read; it never needs asking twice.
     let prev_reply = history.iter().rev().find(|m| m.role == "assistant").map(|m| m.content.clone());
-    let plan_text = match (&prev_user, &prev_reply) {
+    let mut plan_text = match (&prev_user, &prev_reply) {
         (Some(pu), Some(pr)) if role == "general" && fixes.reads_no_confirm && super::honesty::bare_yes(&text, &cfg.os_name) && super::honesty::offered_read(pr) => pu.clone(),
         _ => text.clone(),
     };
+    // Honesty fix 5: "it's Stella, S-T-E-L-L-A" fixes the name Tony last heard (saved for good,
+    // and in Whisper's hints), then the earlier ask runs again with it.
+    let mut name_fix_note = String::new();
+    if role == "general" && fixes.name_match {
+        if let (Some(right), Some(heard), Some(dir)) = (super::names::spelled_name(&text), super::names::last_heard(), state.config_dir()) {
+            let mut book = super::names::read(&dir);
+            if super::names::add_correction(&mut book, &heard, &right) && super::names::write(&dir, &book).is_ok() {
+                name_fix_note = format!("NAME FIXED: Nic spelled it: \"{heard}\" is \"{right}\". It's saved in the names you get wrong; say so in a few words.");
+                emit(Hop::Memory, &format!("name fixed: {heard} → {right}"), true, 0, None);
+                if let Some(pu) = prev_user.as_deref().filter(|p| p.contains(heard.as_str())) {
+                    plan_text = pu.replace(heard.as_str(), &right);
+                }
+            }
+        }
+    }
     let progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>> = match (app, req.stream_id.clone().filter(|s| !s.is_empty())) {
         (Some(a), Some(sid)) => {
             let a = a.clone();
@@ -2741,6 +2844,7 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     // result behind it. An unbacked ask holds the reply back (no streaming) until it is checked.
     let ok_tools: Vec<String> = pre.steps.iter().filter(|s| s.kind == "tool" && s.ok && s.to != "router").map(|s| s.to.clone()).collect();
     let pre_failure = pre.failure.as_ref().map(|(_, e)| e.clone());
+    let pre_name_note = pre.name_note.clone();
     let asked = if role == "general" && fixes.honesty_guard && comms_thread.is_none() && !learning { super::honesty::fact_domain(&plan_text, prev_user.as_deref()) } else { None };
     let unbacked = asked.filter(|d| !ok_tools.iter().any(|t| d.backed_by(t)));
     {
@@ -2756,6 +2860,15 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     let mut tool_note = tool_note(&cfg.os_name, &pre.block, pre.failure.as_ref());
     if let Some(d) = unbacked {
         tool_note.push_str(&format!("\n\n{}", super::honesty::unbacked_note(d, pre_failure.as_deref())));
+    }
+    if !name_fix_note.is_empty() {
+        tool_note.push_str(&format!("
+
+{name_fix_note}"));
+    }
+    // Honesty fix 5: which contact a heard name went to (Tony says it when it wasn't exact).
+    if let Some(n) = &pre_name_note {
+        tool_note.push_str(&format!("\n\n{n}"));
     }
     // Honesty fix 3: one action, one card. A turn its card already approved is never asked again.
     if fixes.reads_no_confirm && (req.approved || req.delegation_approved) {
@@ -2820,9 +2933,13 @@ APPROVED: Nic already approved this on its card. Never ask him to confirm it aga
                     s(&reply);
                 }
             }
-            let mut res = spotify_turn(reply, tool_used.clone(), if pre.instant { "instant cue (no model run)" } else { "spotify reply (verbatim)" }, None, steps);
+            let mut res = spotify_turn(reply, tool_used.clone(), pre.verbatim_reason.unwrap_or(if pre.instant { "instant cue (no model run)" } else { "spotify reply (verbatim)" }), None, steps);
             if pre.instant {
                 res.provider_id = "instant".into();
+            }
+            if pre.verbatim_reason.is_some() {
+                res.provider_id = "os".into();
+                res.answered_by = "os".into();
             }
             log_turn(bridge, &role, &text, &res, &known);
             return Ok(res);
@@ -7254,6 +7371,31 @@ mod turn_context_tests {
         assert!(thread_read_plan("what did the fifth message say", None, Some("gmail.read_thread"), block, Some("t9"), "Tony").is_none());
         // Nothing found and nothing read before: nothing to open.
         assert!(thread_read_plan("what does the fifth message say", None, None, "", None, "Tony").is_none());
+    }
+
+    #[test]
+    fn name_plan_matches_before_searching() {
+        use super::super::names::{NameBook, NameEntry};
+        let e = |n: &str, m: &str, src: &str| NameEntry { name: n.into(), emails: if m.is_empty() { vec![] } else { vec![m.into()] }, source: src.into() };
+        let book = NameBook { refreshed_at: 1, corrections: vec![], names: vec![e("Stella Marsh", "stella@marshtalent.ca", "contacts"), e("Katie Brennan", "", "contacts"), e("Kate Brenner", "kate@brenner.com", "gmail")] };
+        let tools = tools_of(&["gmail.search", "gmail.recent"]);
+        // Whisper's "Stela": close match, searched by sender address, and Tony says which name.
+        match name_plan_with(&book, "Did Stela get back to me about the callback?", None, &tools, "Tony") {
+            Some(NamePlan::Search { query, note }) => {
+                assert!(query.starts_with("from:stella@marshtalent.ca"), "{query}");
+                assert!(note.contains("Stella Marsh") && note.contains("went with"), "{note}");
+            }
+            p => panic!("{p:?}"),
+        }
+        // Unsure: the top two, no search.
+        assert!(matches!(name_plan_with(&book, "any emails from Kat?", None, &tools, "Tony"), Some(NamePlan::Ask(l)) if l.contains("Katie Brennan") && l.contains("Kate Brenner")));
+        // Nobody close: ask, never search a guess.
+        assert!(matches!(name_plan_with(&book, "did Rodrigo reply?", None, &tools, "Tony"), Some(NamePlan::Ask(l)) if l.contains("won't search a guess")));
+        // Not a mail ask, no name, no book, or no Gmail search: the normal path.
+        assert!(name_plan_with(&book, "what's the weather", None, &tools, "Tony").is_none());
+        assert!(name_plan_with(&book, "check my email", None, &tools, "Tony").is_none());
+        assert!(name_plan_with(&NameBook::default(), "did Stela reply?", None, &tools, "Tony").is_none());
+        assert!(name_plan_with(&book, "did Stela reply?", None, &tools_of(&["weather.current"]), "Tony").is_none());
     }
 }
 

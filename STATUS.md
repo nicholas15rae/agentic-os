@@ -143,7 +143,7 @@ For the next session (Claude Ultra, Monday). Nothing is merged into main or push
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
-| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes, one switch each (`tony-fixes.json`, all on), notes in docs/tony-honesty.md | Fixes 1 (no pretend tool calls), 2 (whole threads), 3 (confirmation loops), 4 (end of turn) committed; 5-6 next. Nothing merged, no rebuild, gateway untouched |
+| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes, one switch each (`tony-fixes.json`, all on), notes in docs/tony-honesty.md | Fixes 1 (no pretend tool calls), 2 (whole threads), 3 (confirmation loops), 4 (end of turn), 5 (misheard names) committed; 6 next. Nothing merged, no rebuild, gateway untouched |
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
@@ -328,13 +328,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 10:01 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 10:16 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/tony-honesty-6769c2` | 3 | `2b88fdd` 2026-11-28 fix(tony): reads never ask, one tapped card per send/spend/trade/de... | 10 files |
+| `claude/tony-honesty-6769c2` | 4 | `aee2f4d` 2026-11-28 feat(voice): smart end of turn, Patient mode, barge-in joins (hones... | 13 files |
 | `claude/login-widget-navigation-8ae672` | 15 | `c692448` 2026-11-27 fix(phone): camera for QR pairing, plus a typed pairing code | 6 files |
 | `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 7 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |

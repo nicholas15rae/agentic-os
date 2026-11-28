@@ -2,6 +2,7 @@ pub mod agent_prompts;
 pub mod trash;
 pub mod ui_file;
 pub mod phone_secrets;
+pub mod share_target;
 pub mod agents;
 pub mod alarm;
 pub mod arbiter;

@@ -224,6 +224,9 @@ pub fn run() {
     // The phone's Keystore-encrypted secret store (gateway token): commands::phone_secrets.
     #[cfg(mobile)]
     let builder = builder.plugin(commands::phone_secrets::plugin());
+    // Section 27.1: Gabagoul in Android's share sheet (commands::share_target).
+    #[cfg(mobile)]
+    let builder = builder.plugin(commands::share_target::plugin());
     builder
         .plugin(tauri_plugin_notification::init())
         // Director Suite file picker: open-file dialogs only (capability `dialog:allow-open`).
@@ -534,6 +537,9 @@ pub fn run() {
             secrets::secret_set,
             commands::phone_secrets::phone_secret_get,
             commands::phone_secrets::phone_secret_set,
+            commands::share_target::share_pending,
+            commands::share_target::share_read,
+            commands::share_target::share_discard,
             secrets::secret_status,
             secrets::secret_delete,
             dispatch::providers_list,

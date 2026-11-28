@@ -282,6 +282,12 @@ class LlmGatewayTests(GatewayCase):
         self.assertEqual((body["reasoning_effort"], body["chat_template_kwargs"]), ("none", {"enable_thinking": False}))
         self.assertEqual(self._upload("x.exe", "application/x-msdownload", b"MZ")[0], 415)
 
+    def test_phone_share_video_upload(self):
+        # Section 27.1: a video shared from the phone goes up for the Director's media bin.
+        s, f = self._upload("take3.mp4", "video/mp4", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32)
+        self.assertEqual(s, 200, f)
+        self.assertEqual(f["mime"], "video/mp4")
+
     def test_llm_chat_waits_then_proceeds(self):
         cc.gpu_set(True, "x", time.time() + 60)
         t0 = time.time()

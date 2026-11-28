@@ -28,6 +28,7 @@ import { GmailInboxCard } from "./settings/CommsSettings";
 import { GlassOpacitySlider } from "@/features/os/OsControls";
 import { AppearanceStudio } from "./settings/AppearanceStudio";
 import { NavigationCard } from "./settings/NavigationSettings";
+import { PhoneNotificationsCard } from "./settings/NotifySettings";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
 import { SecurityCard } from "@/features/security/SecurityCard";
 
@@ -128,7 +129,12 @@ export function SettingsContent() {
           {desktop ? <ModesManagerCard onOpenVoice={() => go("voice")} /> : <DesktopOnly what="Creating and editing Tony's modes and the switchboard" />}
         </>
       )}
-      {tab === "comms" && (desktop ? <GmailInboxCard /> : <DesktopOnly what="Which Gmail inbox Tony reads" />)}
+      {tab === "comms" && (
+        <>
+          <PhoneNotificationsCard />
+          {desktop ? <GmailInboxCard /> : <DesktopOnly what="Which Gmail inbox Tony reads" />}
+        </>
+      )}
       {tab === "integrations" && (
         <>
           {desktop && (

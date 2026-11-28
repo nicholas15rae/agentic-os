@@ -15,7 +15,8 @@ import { MobileTabs, SideRail } from "@/shell/Navigation";
 import { ReelDock } from "@/shell/ReelDock";
 import { PageSwitcher } from "@/shell/PageSwitcher";
 import { useNav, type Section } from "@/stores/nav";
-import { isDesktopApp, useSettings } from "@/stores/settings";
+import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
+import { startPhoneWatchers, startReportForwarder } from "@/features/notify/smart-notify";
 import { useLayout } from "@/core/widgets/layout-store";
 import { useMyApps } from "@/features/myapps/store";
 import { cc } from "@/lib/cc-api";
@@ -108,6 +109,9 @@ function MainApp() {
   useEffect(bootOps, []); // business registry + review-digest badge
   useEffect(installPageLinks, []); // page presets: a page ↔ Tony's mode, a page's own wallpaper
   useEffect(installWallTone, []); // widget text legibility follows the wallpaper's brightness
+  // Section 27.2: the desktop forwards agent reports / urgent trading alerts to the phone; the
+  // phone watches money owed, unpaid commissions and bookings.
+  useEffect(() => (isDesktopApp() ? startReportForwarder() : isAndroidApp() ? startPhoneWatchers() : undefined), []);
   return (
     <>
       <WallpaperSlideshow />

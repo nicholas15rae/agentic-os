@@ -26,6 +26,7 @@ fn custom(id: &str) -> TonyMode {
         is_novelty: false,
         switchboard: None,
         night_training: false,
+        debug_info: false,
     }
 }
 
@@ -48,6 +49,7 @@ fn presets_are_the_spec_table_in_order() {
         ("operations", "Operations", C::Medium, V::Balanced, D::AskBeforeDispatch, T::MilestonesOnly, "clipboard-list"),
         ("executive", "Executive", C::Low, V::Terse, D::AskBeforeDispatch, T::MilestonesOnly, "briefcase"),
         ("coach", "Motivation / Coach", C::Medium, V::Balanced, D::SurfaceOnly, T::MilestonesOnly, "flame"),
+        ("development", "Development", C::Medium, V::Balanced, D::AskBeforeDispatch, T::MilestonesOnly, "terminal"),
         ("learning", "Learning", C::High, V::Balanced, D::SurfaceOnly, T::Silent, "graduation-cap"),
         ("gabagool", "Gabagool Mode", C::Medium, V::Balanced, D::SurfaceOnly, T::Silent, "\u{1F35D}"),
     ];
@@ -58,14 +60,22 @@ fn presets_are_the_spec_table_in_order() {
     }
     assert_eq!(p[1].prompt_modifier, BRAINSTORM_NOTES);
     assert_eq!(p[5].prompt_modifier, COACH_NOTES);
-    assert_eq!(p[6].prompt_modifier, LEARNING_NOTES);
-    for i in [0, 2, 3, 4, 7] {
+    assert_eq!(p[6].prompt_modifier, DEVELOPMENT_NOTES);
+    assert_eq!(p[7].prompt_modifier, LEARNING_NOTES);
+    for i in [0, 2, 3, 4, 8] {
         assert!(p[i].prompt_modifier.is_empty(), "{}", p[i].id);
     }
     assert_eq!(ModesFile::default().active_mode_id, "brainstorm");
     assert!(BUILTIN_IDS.iter().all(|id| is_builtin(id)) && !is_builtin("deep-focus"));
-    assert_eq!(NOVELTY_ID, BUILTIN_IDS[7]);
-    assert_eq!(LEARNING_ID, BUILTIN_IDS[6]);
+    assert_eq!(NOVELTY_ID, BUILTIN_IDS[8]);
+    assert_eq!(LEARNING_ID, BUILTIN_IDS[7]);
+    assert_eq!(DEVELOPMENT_ID, BUILTIN_IDS[6]);
+    // Only Development carries the DEV DEBUG part; it has no overlay (every agent and tool live).
+    for m in &p {
+        assert_eq!(m.debug_info, m.id == DEVELOPMENT_ID, "{}", m.id);
+    }
+    assert_eq!(p[6].switchboard, None);
+    assert!(eff(DEVELOPMENT_ID).debug_info && !eff("builder").debug_info);
     assert_eq!(BUILTIN_IDS[3], "operations", "Operations sits right after Builder");
     assert_eq!(ModesFile::default().version, MODES_FILE_VERSION);
 }
@@ -88,7 +98,7 @@ fn presets_carry_the_switchboard_spec() {
     assert!(tool_live(&eff("operations"), &sb, "calendar") && tool_live(&eff("executive"), &sb, "calendar"));
     assert!(!tool_live(&eff("builder"), &sb, "calendar") && !tool_live(&eff(LEARNING_ID), &sb, "calendar"));
     assert_eq!(row("learning").switchboard, board(&[], &[]));
-    for id in ["surface", "brainstorm", "coach", "gabagool"] {
+    for id in ["surface", "brainstorm", "coach", "development", "gabagool"] {
         assert_eq!(row(id).switchboard, None, "{id}: no overlay, today's behaviour");
     }
     for m in &p {
@@ -114,7 +124,8 @@ fn serde_uses_the_spec_snake_case_keys() {
     // The overlay is snake_case beside the other fields, and absent when there is none.
     let b = serde_json::to_value(&presets()[2]).unwrap();
     assert_eq!(b["switchboard"]["agents"], json!(["prompter", "designer", "coder"]));
-    assert_eq!(serde_json::to_value(&presets()[6]).unwrap()["night_training"], true);
+    assert_eq!(serde_json::to_value(&presets()[7]).unwrap()["night_training"], true);
+    assert_eq!(serde_json::to_value(&presets()[6]).unwrap()["debug_info"], true);
     assert_eq!(serde_json::to_value(DispatchPolicy::SurfaceOnly).unwrap(), "surface_only");
     assert_eq!(serde_json::to_value(DispatchPolicy::AutoDispatch).unwrap(), "auto_dispatch");
     assert_eq!(serde_json::to_value(TtsInterrupt::Full).unwrap(), "full");
@@ -240,7 +251,7 @@ fn duplicate_makes_a_unique_custom_copy() {
     let c = f.duplicate("builder", "Builder").unwrap();
     assert_eq!(c.id, "builder-2", "a preset id is never reused");
     assert_eq!(f.modes.iter().filter(|m| m.id == "executive").count(), 1);
-    assert_eq!(f.modes.len(), 11);
+    assert_eq!(f.modes.len(), 12);
     // A copy keeps the preset's switchboard (and is then the user's to edit).
     assert_eq!(a.switchboard, presets()[4].switchboard);
 }
@@ -295,11 +306,11 @@ fn dispatch_gate_truth_table() {
 
 #[test]
 fn load_or_init_seeds_restores_and_survives_corruption() {
-    // Missing file: eight presets, active brainstorm, written to disk.
+    // Missing file: nine presets, active brainstorm, written to disk.
     let d = tmp_dir("seed");
     let s = ModeStore::default();
     assert_eq!(s.load_or_init(&d), LoadOutcome::Seeded);
-    assert_eq!(s.file().modes.len(), 8);
+    assert_eq!(s.file().modes.len(), 9);
     assert_eq!(s.file().active_mode_id, "brainstorm");
     let on_disk: ModesFile = serde_json::from_str(&std::fs::read_to_string(d.join("modes.json")).unwrap()).unwrap();
     assert_eq!(on_disk, ModesFile::default());
@@ -315,8 +326,8 @@ fn load_or_init_seeds_restores_and_survives_corruption() {
     let s = ModeStore::default();
     assert_eq!(s.load_or_init(&d), LoadOutcome::Loaded);
     let got = s.file();
-    assert_eq!(&got.modes[..8], &presets()[..]);
-    assert_eq!(got.modes[8], custom("deep-focus"));
+    assert_eq!(&got.modes[..presets().len()], &presets()[..]);
+    assert_eq!(got.modes[9], custom("deep-focus"));
     assert_eq!(got.active_mode_id, "deep-focus");
     assert!(std::fs::metadata(d.join("modes.json")).unwrap().len() < 6144);
 
@@ -443,8 +454,8 @@ fn mirror_and_view_carry_the_mode() {
     assert_eq!(m["mode"]["dispatch"], "ask_before_dispatch");
     assert_eq!(m["mode"]["feedbackLevel"], 1);
     assert_eq!(m["mode"]["overridden"], json!(["curiosity"]));
-    assert_eq!(m["mode"]["list"].as_array().unwrap().len(), 8);
-    assert_eq!(m["mode"]["list"][7], json!({ "id": "gabagool", "name": "Gabagool Mode", "icon": "\u{1F35D}", "isNovelty": true }));
+    assert_eq!(m["mode"]["list"].as_array().unwrap().len(), 9);
+    assert_eq!(m["mode"]["list"][8], json!({ "id": "gabagool", "name": "Gabagool Mode", "icon": "\u{1F35D}", "isNovelty": true }));
     // The gateway's end-of-prompt text and the switchboard's inputs.
     assert_eq!(m["mode"]["promptTail"], json!(mode_block(&os.modes.effective())));
     assert!(m["mode"]["promptTail"].as_str().unwrap().contains("ON DUTY: Finance, Operations Manager; every other agent is frozen this mode."));
@@ -529,6 +540,9 @@ fn tool_mode_names_resolve_to_work_modes_only() {
         ("operations", "operations"),
         ("Operations mode", "operations"),
         ("ops", "operations"),
+        ("dev mode", "development"),
+        ("Development", "development"),
+        ("debug", "development"),
     ] {
         assert_eq!(resolve_work_mode(q), Some(id), "{q}");
     }
@@ -536,7 +550,7 @@ fn tool_mode_names_resolve_to_work_modes_only() {
         assert_eq!(resolve_work_mode(q), None, "{q}");
     }
     // Every id it can return is a real preset.
-    for id in ["surface", "builder", "operations", "coach", "brainstorm", "executive", "learning"] {
+    for id in ["surface", "builder", "operations", "coach", "brainstorm", "executive", "development", "learning"] {
         assert!(presets().iter().any(|p| p.id == id), "{id}");
     }
 }
@@ -673,7 +687,7 @@ fn a_v1_file_is_upgraded_and_a_custom_operations_mode_is_renamed_not_lost() {
     assert_eq!(tampered.normalize().modes.iter().find(|m| m.id == "operations").unwrap(), &presets()[3]);
     // A v1 file without that id upgrades with nothing renamed.
     let plain = ModesFile { version: 1, active_mode_id: "builder".into(), modes: vec![custom("deep-focus")] }.normalize();
-    assert_eq!((plain.version, plain.modes.len(), plain.active_mode_id.as_str()), (MODES_FILE_VERSION, 9, "builder"));
+    assert_eq!((plain.version, plain.modes.len(), plain.active_mode_id.as_str()), (MODES_FILE_VERSION, 10, "builder"));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -712,4 +726,21 @@ fn the_worker_holds_queued_builds_while_a_pipeline_agent_is_frozen() {
     assert!(!worker_held(&full, &g));
     // The master switchboard freezing the Coder holds it in every mode.
     assert!(worker_held(&eff("builder"), &global(&["coder"], &[])));
+}
+
+#[test]
+fn a_v2_file_with_a_custom_development_mode_keeps_it_under_a_new_id() {
+    let mine = TonyMode { id: "development".into(), name: "My Dev".into(), ..custom("development") };
+    let v2 = ModesFile { version: 2, active_mode_id: "development".into(), modes: vec![mine] }.normalize();
+    assert_eq!(v2.version, MODES_FILE_VERSION);
+    let kept = v2.modes.iter().find(|m| m.name == "My Dev").expect("kept");
+    assert_ne!(kept.id, "development");
+    assert_eq!(v2.active_mode_id, kept.id, "the active id follows the rename");
+    assert!(v2.modes.iter().find(|m| m.id == "development").unwrap().debug_info, "the id is the preset now");
+    // A duplicate of the preset keeps its DEV DEBUG flag (and it survives a save + reload).
+    let dup = TonyMode { id: "dev-2".into(), name: "Dev 2".into(), ..presets()[6].clone() };
+    let text = serde_json::to_string(&dup).unwrap();
+    assert!(text.contains("\"debug_info\":true"), "{text}");
+    assert!(serde_json::from_str::<TonyMode>(&text).unwrap().debug_info);
+    assert!(!serde_json::to_string(&custom("x")).unwrap().contains("debug_info"), "off is not written");
 }

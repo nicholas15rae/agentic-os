@@ -1019,7 +1019,7 @@ pub(crate) fn assemble_tools(cfg: &OsConfig, agent: &str, listed: Vec<ToolInfo>)
         all.push(t("skills", "skills.read", "Read the full instructions of one of your attached skills.", &["name"]));
     }
     if is_tony {
-        all.push(t("tony", TONY_SET_MODE, "Switch your own work mode when the user asks for a different way of working (\"act like my coach\" → coach, \"high-level strategy\" → executive, \"let's just chat\" → surface). mode: surface|builder|operations|coach|brainstorm|executive|learning.", &["mode"]));
+        all.push(t("tony", TONY_SET_MODE, "Switch your own work mode when the user asks for a different way of working (\"act like my coach\" → coach, \"high-level strategy\" → executive, \"let's just chat\" → surface). mode: surface|builder|operations|coach|brainstorm|executive|development|learning.", &["mode"]));
     }
     let mut all = role_filter(all, agent);
     // Finance's read tool is never even offered to an agent that would be refused it.
@@ -3506,7 +3506,7 @@ mod tests {
         // Synthetic tools: the mode switch is always Tony's; skills.read follows skill grants.
         let set = assemble_tools(&cfg, "general", vec![]);
         assert_eq!(set.all.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [TONY_SET_MODE]);
-        assert!(set.all[0].description.contains("surface|builder|operations|coach|brainstorm|executive|learning"));
+        assert!(set.all[0].description.contains("surface|builder|operations|coach|brainstorm|executive|development|learning"));
     }
 
     #[test]

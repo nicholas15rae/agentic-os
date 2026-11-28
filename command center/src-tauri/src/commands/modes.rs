@@ -96,6 +96,10 @@ pub struct TonyMode {
     /// Learning: tonight's overnight training run is requested while this mode is used.
     #[serde(default)]
     pub night_training: bool,
+    /// Development: Tony's turn carries the DEV DEBUG part (cached stats, timings, route) and he
+    /// mentions them (`fastpath::dev_block`). A duplicate of the preset keeps it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub debug_info: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -112,7 +116,8 @@ fn file_version() -> u32 {
 }
 
 /// v2: the Operations preset and the switchboard fields (`normalize` rewrites a v1 file).
-pub const MODES_FILE_VERSION: u32 = 2;
+/// v3: the Development preset (a custom mode an older file had under that id is renamed).
+pub const MODES_FILE_VERSION: u32 = 3;
 
 impl Default for ModesFile {
     fn default() -> Self {
@@ -121,15 +126,17 @@ impl Default for ModesFile {
 }
 
 /// The presets, in switcher order. Read-only (D12); `is_preset` is derived from this list.
-pub const BUILTIN_IDS: [&str; 8] = ["surface", "brainstorm", "builder", "operations", "executive", "coach", "learning", "gabagool"];
-/// Preset ids added after v1: a v1 file's custom mode with one of these ids is renamed, not lost.
-pub const NEW_BUILTIN_IDS: [&str; 1] = ["operations"];
+pub const BUILTIN_IDS: [&str; 9] = ["surface", "brainstorm", "builder", "operations", "executive", "coach", "development", "learning", "gabagool"];
+/// Preset ids added after v1: an older file's custom mode with one of these ids is renamed, not lost.
+pub const NEW_BUILTIN_IDS: [&str; 2] = ["operations", "development"];
 /// The first-launch mode: `ask_before_dispatch` is today's Tier-3 behaviour (D11).
 pub const DEFAULT_MODE_ID: &str = "brainstorm";
 /// The novelty overlay (D19): toggled by the cue system, never the active work mode.
 pub const NOVELTY_ID: &str = "gabagool";
 /// One-on-one training with Tony: Tony only, dispatch locked to Solo, lessons saved as pathways.
 pub const LEARNING_ID: &str = "learning";
+/// Building and testing the app: Tony mentions system stats, timings and debug info.
+pub const DEVELOPMENT_ID: &str = "development";
 
 pub fn is_builtin(id: &str) -> bool {
     BUILTIN_IDS.contains(&id)
@@ -149,6 +156,7 @@ fn preset(id: &str, name: &str, icon: &str, c: Curiosity, v: Verbosity, d: Dispa
         is_novelty: novelty,
         switchboard: None,
         night_training: false,
+        debug_info: false,
     }
 }
 
@@ -160,6 +168,7 @@ fn on_duty(m: TonyMode, agents: &[&str], tools: &[&str]) -> TonyMode {
 pub const BRAINSTORM_NOTES: &str = "Refine raw ideas with sharp follow-ups; when one firms up, offer to park it in the Brainstorm list or hand it off.";
 pub const COACH_NOTES: &str = "Be a grounded, high-energy accountability partner: name the next concrete step and push Nic to take it.";
 pub const LEARNING_NOTES: &str = "Be curious: ask Nic what he's doing, how and why.";
+pub const DEVELOPMENT_NOTES: &str = "Nic is building and testing the app: end each reply with one short line from DEV DEBUG in the turn context (stats, timings, route or tool, whatever bears on it), numbers exactly as given; never invent one.";
 
 /// The switchboard overlays of the presets (agents on duty; tools left live).
 pub const BUILDER_AGENTS: [&str; 3] = ["prompter", "designer", "coder"];
@@ -174,7 +183,7 @@ pub const OPERATIONS_TOOLS: [&str; 10] = ["gmail", "calendar", "whatsapp", "know
 pub const EXECUTIVE_AGENTS: [&str; 2] = ["bizops", "finance"];
 pub const EXECUTIVE_TOOLS: [&str; 6] = ["knowledge-graph", "gmail", "calendar", "brave-search", "time", "weather"];
 
-/// The eight presets (spec §2 + Operations + Learning), in `BUILTIN_IDS` order.
+/// The nine presets (spec §2 + Operations + Development + Learning), in `BUILTIN_IDS` order.
 pub fn presets() -> Vec<TonyMode> {
     use Curiosity::*;
     use DispatchPolicy::*;
@@ -187,6 +196,7 @@ pub fn presets() -> Vec<TonyMode> {
         on_duty(preset("operations", "Operations", "clipboard-list", Medium, Balanced, AskBeforeDispatch, MilestonesOnly, "", false), &OPERATIONS_AGENTS, &OPERATIONS_TOOLS),
         on_duty(preset("executive", "Executive", "briefcase", Low, Terse, AskBeforeDispatch, MilestonesOnly, "", false), &EXECUTIVE_AGENTS, &EXECUTIVE_TOOLS),
         preset("coach", "Motivation / Coach", "flame", Medium, Balanced, SurfaceOnly, MilestonesOnly, COACH_NOTES, false),
+        TonyMode { debug_info: true, ..preset("development", "Development", "terminal", Medium, Balanced, AskBeforeDispatch, MilestonesOnly, DEVELOPMENT_NOTES, false) },
         TonyMode { night_training: true, ..on_duty(preset("learning", "Learning", "graduation-cap", High, Balanced, SurfaceOnly, Silent, LEARNING_NOTES, false), &[], &[]) },
         preset(NOVELTY_ID, "Gabagool Mode", "\u{1F35D}", Medium, Balanced, SurfaceOnly, Silent, "", true),
     ]
@@ -283,6 +293,8 @@ pub struct Effective {
     /// The active mode's switchboard overlay (`None`: no overlay).
     pub switchboard: Option<ModeSwitchboard>,
     pub night_training: bool,
+    /// Development mode: the DEV DEBUG part rides in Tony's turn context.
+    pub debug_info: bool,
 }
 
 /// The active mode (an unknown id falls back to the default preset).
@@ -325,6 +337,7 @@ pub fn effective(f: &ModesFile, o: &Overrides) -> Effective {
         overridden,
         switchboard: m.switchboard,
         night_training: m.night_training,
+        debug_info: m.debug_info,
     }
 }
 
@@ -974,7 +987,7 @@ pub fn install(app: &tauri::AppHandle) {
 pub fn resolve_work_mode(q: &str) -> Option<&'static str> {
     let q = q.trim().to_ascii_lowercase().replace(['/', '-', '_'], " ");
     let q = q.trim_end_matches(" mode").split_whitespace().collect::<Vec<_>>().join(" ");
-    const ALIASES: [(&str, &[&str]); 7] = [
+    const ALIASES: [(&str, &[&str]); 8] = [
         ("surface", &["surface", "solo", "surface solo"]),
         ("builder", &["builder", "build", "building"]),
         ("operations", &["operations", "ops", "operation", "operational", "business operations"]),
@@ -982,6 +995,7 @@ pub fn resolve_work_mode(q: &str) -> Option<&'static str> {
         ("brainstorm", &["brainstorm", "brainstorming"]),
         ("executive", &["executive", "exec", "strategy", "high level strategy"]),
         ("learning", &["learning", "learn", "study", "training"]),
+        ("development", &["development", "dev", "developer", "debug", "debugging"]),
     ];
     ALIASES.iter().find(|(_, a)| a.contains(&q.as_str())).map(|(id, _)| *id)
 }
@@ -989,7 +1003,7 @@ pub fn resolve_work_mode(q: &str) -> Option<&'static str> {
 /// `tony.set_mode`: Tony switches its own work mode when the user asks in natural words ("act
 /// like my coach right now"). The same `switch_mode` + change event as the top-bar menu.
 pub fn set_mode_by_tool(os: &OsState, mode: &str) -> Result<String, String> {
-    let id = resolve_work_mode(mode).ok_or_else(|| format!("unknown mode \"{mode}\" — use surface, builder, operations, coach, brainstorm, executive or learning"))?;
+    let id = resolve_work_mode(mode).ok_or_else(|| format!("unknown mode \"{mode}\" — use surface, builder, operations, coach, brainstorm, executive, development or learning"))?;
     let e = switch_mode(os, id)?;
     if let Some(app) = APP.get() {
         emit_changed(app, os);

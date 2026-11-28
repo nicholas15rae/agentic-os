@@ -49,6 +49,8 @@ export interface TonyMode {
   switchboard?: ModeSwitchboard | null;
   /** Learning: queue tonight's training run (Rust default false). */
   night_training?: boolean;
+  /** Development: Tony's turn carries DEV DEBUG (stats, timings, route) and he mentions it. */
+  debug_info?: boolean;
 }
 
 /** Temporary manual changes (cleared by a mode switch, a reset or a restart). */
@@ -75,6 +77,7 @@ export interface EffectiveMode {
   /** Copied from the active mode (absent / null = no overlay). */
   switchboard?: ModeSwitchboard | null;
   night_training?: boolean;
+  debug_info?: boolean;
 }
 
 /** `tony_modes_get` and the `tony-mode-changed` payload. */
@@ -114,13 +117,15 @@ export interface ModeMirror {
   nightTraining?: boolean;
 }
 
-export const BUILTIN_MODE_IDS = ["surface", "brainstorm", "builder", "operations", "executive", "coach", "learning", "gabagool"] as const;
+export const BUILTIN_MODE_IDS = ["surface", "brainstorm", "builder", "operations", "executive", "coach", "development", "learning", "gabagool"] as const;
 export const DEFAULT_MODE_ID = "brainstorm";
 export const NOVELTY_MODE_ID = "gabagool";
 /** One-on-one training: Tony only, dispatch hard-locked to Solo, lessons saved as pathways. */
 export const LEARNING_MODE_ID = "learning";
 /** Business operations: the Operations Manager on duty, Tony asks before any hand-off. */
 export const OPERATIONS_MODE_ID = "operations";
+/** Building and testing the app: Tony mentions system stats, timings and debug info. */
+export const DEVELOPMENT_MODE_ID = "development";
 export const isLearningMode = (e: Pick<EffectiveMode, "mode_id"> | null | undefined): boolean => e?.mode_id === LEARNING_MODE_ID;
 export const MODIFIER_MAX = 280;
 export const MODE_BLOCK_MAX = 800;
@@ -139,6 +144,7 @@ export const BRAINSTORM_NOTES = "Refine raw ideas with sharp follow-ups; when on
 export const LEARNING_PROTOCOL = "LEARNING MODE: Nic is training you; offer no builds or hand-offs. Ask one curious follow-up at a time (who, how, why, when) until you understand; check it against LEARNED. Then echo it (So when X, you want Y?), ask: Want me to add that to my core memories? and add a line per lesson: [[LEARN category | when | rule or fact | confirmed]], category one of preference, workflow, rule, persona, domain_knowledge, correction. Nothing is saved until he says yes.";
 export const COACH_NOTES = "Be a grounded, high-energy accountability partner: name the next concrete step and push Nic to take it.";
 export const LEARNING_NOTES = "Be curious: ask Nic what he's doing, how and why.";
+export const DEVELOPMENT_NOTES = "Nic is building and testing the app: end each reply with one short line from DEV DEBUG in the turn context (stats, timings, route or tool, whatever bears on it), numbers exactly as given; never invent one.";
 /** The fixed tail of the switchboard line ("ON DUTY: Coder, Designer, Prompter; " + this). */
 export const ON_DUTY_TAIL = "every other agent is frozen this mode.";
 
@@ -173,7 +179,7 @@ const mode = (
   tts_interrupt_level: TtsInterrupt,
   prompt_modifier = "",
   is_novelty = false,
-  extra: { switchboard?: ModeSwitchboard | null; night_training?: boolean } = {},
+  extra: { switchboard?: ModeSwitchboard | null; night_training?: boolean; debug_info?: boolean } = {},
 ): TonyMode => ({
   id,
   name,
@@ -186,9 +192,10 @@ const mode = (
   is_novelty,
   ...(extra.switchboard ? { switchboard: extra.switchboard } : {}),
   ...(extra.night_training ? { night_training: true } : {}),
+  ...(extra.debug_info ? { debug_info: true } : {}),
 });
 
-/** The eight presets, in switcher order (mirrors `modes::presets`). Surface, Brainstorming, Coach
+/** The nine presets, in switcher order (mirrors `modes::presets`). Surface, Brainstorming, Coach
  * and Gabagool carry no switchboard: everything stays live there, exactly as before. */
 export const PRESET_MODES: readonly TonyMode[] = [
   mode("surface", "Surface / Solo", "message-circle", "medium", "balanced", "surface_only", "silent"),
@@ -197,6 +204,7 @@ export const PRESET_MODES: readonly TonyMode[] = [
   mode(OPERATIONS_MODE_ID, "Operations", "clipboard-list", "medium", "balanced", "ask_before_dispatch", "milestones_only", "", false, { switchboard: OPERATIONS_SWITCHBOARD }),
   mode("executive", "Executive", "briefcase", "low", "terse", "ask_before_dispatch", "milestones_only", "", false, { switchboard: EXECUTIVE_SWITCHBOARD }),
   mode("coach", "Motivation / Coach", "flame", "medium", "balanced", "surface_only", "milestones_only", COACH_NOTES),
+  mode("development", "Development", "terminal", "medium", "balanced", "ask_before_dispatch", "milestones_only", DEVELOPMENT_NOTES, false, { debug_info: true }),
   mode(LEARNING_MODE_ID, "Learning", "graduation-cap", "high", "balanced", "surface_only", "silent", LEARNING_NOTES, false, { switchboard: LEARNING_SWITCHBOARD, night_training: true }),
   mode(NOVELTY_MODE_ID, "Gabagool Mode", "\u{1F35D}", "medium", "balanced", "surface_only", "silent", "", true),
 ];
@@ -229,6 +237,7 @@ export function effectiveOf(modes: readonly TonyMode[], activeId: string, o: Mod
     overridden: [...overridden],
     ...(m.switchboard ? { switchboard: m.switchboard } : {}),
     ...(m.night_training ? { night_training: true } : {}),
+    ...(m.debug_info ? { debug_info: true } : {}),
   };
 }
 

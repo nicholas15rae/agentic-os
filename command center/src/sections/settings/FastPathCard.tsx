@@ -22,7 +22,7 @@ export function FastPathCard() {
     <Card title="Fast replies (latency)" hint="Off by default. Each one shaves a model or tool call off common turns; anything they can't answer goes the normal way.">
       <Toggle on={!!v?.smallTalkSkipsTools} disabled={!v} onChange={(x) => set({ smallTalkSkipsTools: x })} label="Small talk skips tools" hint="“Hey Tony”, “thanks, that's all”: no tool planner or router, straight to the reply." />
       <Toggle on={!!v?.instantCues} disabled={!v} onChange={(x) => set({ instantCues: x })} label="Instant answers" hint="Time, date, weather and PC stats answered with no model run (weather and stats need the cache below)." />
-      <Toggle on={!!v?.statsCache} disabled={!v} onChange={(x) => set({ statsCache: x })} label="Stats cache" hint="CPU, RAM, GPU, VRAM and GPU temperature every 5 s, home weather every 10 min; Tony reads these instead of looking them up live." />
+      <Toggle on={!!v?.statsCache} disabled={!v} onChange={(x) => set({ statsCache: x })} label="Stats cache" hint="CPU, RAM, GPU, VRAM, GPU temperature and network every 5 s, home weather every 10 min; Tony reads these instead of looking them up live, and phone turns get the time, weather and stats from it too." />
       {msg && <p className="mt-2 text-xs text-amber">{msg}</p>}
     </Card>
   );

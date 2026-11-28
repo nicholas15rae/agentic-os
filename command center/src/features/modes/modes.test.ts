@@ -36,7 +36,7 @@ describe("prompt constants mirror modes.rs", () => {
   });
 
   it("the preset ids, order and dials match BUILTIN_IDS / presets() in Rust", () => {
-    expect(rs).toContain(`pub const BUILTIN_IDS: [&str; 8] = [${M.BUILTIN_MODE_IDS.map((i) => `"${i}"`).join(", ")}];`);
+    expect(rs).toContain(`pub const BUILTIN_IDS: [&str; 9] = [${M.BUILTIN_MODE_IDS.map((i) => `"${i}"`).join(", ")}];`);
     expect(M.BUILTIN_MODE_IDS.indexOf("operations")).toBe(M.BUILTIN_MODE_IDS.indexOf("builder") + 1);
     expect(M.PRESET_MODES.map((m) => m.id)).toEqual([...M.BUILTIN_MODE_IDS]);
     const row = (id: string) => M.PRESET_MODES.find((m) => m.id === id)!;
@@ -324,7 +324,7 @@ describe("viewFromMirror (phone)", () => {
     expect(v.active_mode_id).toBe("executive");
     expect(v.effective.curiosity).toBe("high");
     expect(v.overrides).toEqual({ curiosity: "high" });
-    expect(v.modes).toHaveLength(8);
+    expect(v.modes).toHaveLength(9);
     expect(v.modes[4]).toEqual(M.PRESET_MODES[4]);
     // An older desktop (no switchboard keys): the preset's own overlay, nothing frozen known.
     expect(v.effective.switchboard).toEqual(M.EXECUTIVE_SWITCHBOARD);

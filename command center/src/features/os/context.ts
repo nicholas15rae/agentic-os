@@ -1,7 +1,7 @@
 import { useWeather } from "@/features/weather/weather-store";
 import { useHealthStore } from "@/features/services/use-health";
 import { gabagoolOn, useCueRun } from "@/features/cues/player";
-import { cmd, isTauri } from "@/lib/platform";
+import { cmd, isTauri, type CachedStats } from "@/lib/platform";
 import { useOs } from "./os-store";
 
 /**
@@ -12,6 +12,22 @@ import { useOs } from "./os-store";
  * system message, which stays byte-identical so the model reuses its cached prefix).
  */
 let statsCache: { at: number; st: Awaited<ReturnType<typeof cmd<"system_stats">>> } | null = null;
+
+type StatsLike = Pick<CachedStats, "cpuPct" | "memUsedMb" | "memTotalMb" | "gpu"> & { hostname?: string | null; netDownBps?: number | null; netUpBps?: number | null };
+
+const mbps = (b: number) => {
+  const m = (b * 8) / 1_000_000;
+  return m < 10 ? m.toFixed(1) : m.toFixed(0);
+};
+
+/** The LIVE DASHBOARD "System" line (the same shape as Rust `fastpath::system_line`). */
+export function systemLine(st: StatsLike): string {
+  const g = st.gpu;
+  const temp = g?.tempC != null ? ` · ${g.tempC.toFixed(0)}°C` : "";
+  const gpu = g ? `, GPU ${g.name} ${g.utilPct.toFixed(0)}% · VRAM ${(g.vramUsedMb / 1024).toFixed(1)}/${(g.vramTotalMb / 1024).toFixed(0)} GB${temp}` : "";
+  const net = st.netDownBps != null && st.netUpBps != null ? `, network down ${mbps(st.netDownBps)} / up ${mbps(st.netUpBps)} Mbps` : "";
+  return `System (${st.hostname ?? "desktop"}): CPU ${st.cpuPct.toFixed(0)}%, RAM ${(st.memUsedMb / 1024).toFixed(1)}/${(st.memTotalMb / 1024).toFixed(0)} GB${gpu}${net}`;
+}
 
 export async function liveContext(): Promise<string> {
   const lines: string[] = [];
@@ -34,11 +50,15 @@ export async function liveContext(): Promise<string> {
 
   if (isTauri()) {
     try {
-      // Cached 15 s: reading the GPU spawns nvidia-smi, too slow for every turn.
-      if (!statsCache || Date.now() - statsCache.at > 15_000) statsCache = { at: Date.now(), st: await cmd("system_stats") };
-      const st = statsCache.st;
-      const gpu = st.gpu ? `, GPU ${st.gpu.name} ${st.gpu.utilPct.toFixed(0)}% · VRAM ${(st.gpu.vramUsedMb / 1024).toFixed(1)}/${(st.gpu.vramTotalMb / 1024).toFixed(0)} GB` : "";
-      lines.push(`System (${st.hostname ?? "desktop"}): CPU ${st.cpuPct.toFixed(0)}%, RAM ${(st.memUsedMb / 1024).toFixed(1)}/${(st.memTotalMb / 1024).toFixed(0)} GB${gpu}`);
+      // The Rust stats cache first (fastpath.json statsCache: a background job every 5 s, so the
+      // turn never waits on a live reading); else our own reading, kept 15 s (nvidia-smi is slow).
+      const cached = await cmd("fastpath_stats").catch(() => null);
+      if (cached) {
+        lines.push(systemLine(cached));
+      } else {
+        if (!statsCache || Date.now() - statsCache.at > 15_000) statsCache = { at: Date.now(), st: await cmd("system_stats") };
+        lines.push(systemLine(statsCache.st));
+      }
     } catch {
       /* stats are best-effort */
     }

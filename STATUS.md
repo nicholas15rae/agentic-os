@@ -1,7 +1,14 @@
 # STATUS
 
-Updated 2026-11-27 19:20. One page for every Claude Code session and branch.
+Updated 2026-11-28 14:50. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
+
+## HANDOFF: Tony cached stats + Development mode (branch `claude/tony-latency-cached-stats-874357`), 11-28
+
+- **Before (live app, 11-27 22:15, 12 phone-style turns):** first word median **0.59 s**, done 0.90 s. Only the very first cold turn was slow (5.6 s on the earlier run). Warm casual replies were already under 2 s. Accuracy was the real problem: Tony said "2:45 PM" at 10:15 PM, and "no live weather / no GPU data", because a phone turn carries no dashboard and the app is in Learning mode (no fast path there).
+- **Built (committed, NOT in the running app):** (1) the stats cache now carries network too, and a turn with no dashboard (phone, inbox) gets one from the clock and the cache: time, weather, CPU/RAM/GPU/VRAM/GPU temp, network. No live lookup. The webview's dashboard reads the cache first too (`fastpath_stats`). No CPU temperature: Windows exposes none on this PC. (2) **Development** preset (after Coach; icon terminal; "dev mode" / "debug mode" by voice): Tony's turn gets a DEV DEBUG part (cached stats, ms before the model, route, tool steps, model, last turn's total) and he ends replies with one line of it. Other modes never see it. modes.json goes to v3 (a custom mode called "development" is renamed, not lost). (3) Greetings already skip tools (`smallTalkSkipsTools`, on in fastpath.json); checked live: 0 steps, no tool.
+- **Bench fix:** `engine.bench_turns` read the answer one level too shallow (answers showed blank); added a GPU-stats prompt.
+- **After numbers: not measured yet.** The app needs a rebuild + restart from this branch (or after a merge) first, then run `python -m engine.bench_turns --label after-cached-stats`.
 
 ## HANDOFF: Section 26 merge + gateway (branch `claude/gabagoul-section-status-225cdd`), updated 11-27 20:05
 
@@ -143,9 +150,11 @@ For the next session (Claude Ultra, Monday). Nothing is merged into main or push
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
+| Tony cached stats + Development mode (claude/tony-latency-cached-stats-874357) | Phone turns get time/weather/stats from the cache; Development preset with DEV DEBUG | Committed, not merged. Next: rebuild + restart, then the after bench |
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- Tony cached stats branch: OK to rebuild the desktop app from it and restart, to measure "after"? (It restarts Tony.)
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
 - Director Part 6 larger items need your call before building: talk-to-edit (new incremental actions), three speeds incl. Full AI, storyboard first, performance-aware comping (needs Scene Reader data), NetBird private link (gateway), Instagram posting (hosting), tool pill (agents.rs). Part 7 boosters not started.
@@ -263,6 +272,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| claude/tony-latency-cached-stats-874357 | cargo lib 1,718 pass, 5 fail = 2 known CRLF (allm, buildhub) + 3 real-browser under load (taskworker::quality 70/70 with --test-threads=1); tsc clean; vitest modes/voice/os/settings/tony-mode 1,268/1,268; pytest bench 9/9. Live bench before: first word median 0.59 s (12 turns) | 11-28 14:45 |
 | Phone APK, main 4866634 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK; `adb install -r` Success; app process up, plugins loaded, no FATAL/panic in logcat. Screen not checked (phone locked) | 11-27 18:01 |
 | section-26-engine (2b44e0f, origin/main 3d2e38d merged) | pytest 1,975 pass, 1 skip; cargo lib 1,715 pass, 3 known (2 real-browser under load, 1 CRLF scan: allm); vitest 3,498/3,498; tsc clean; release build OK (11 m 51 s) | 11-27 18:15 |
 | section-26-engine (756feda) | full pytest 1,841 pass, 1 skip; engine tests 101 + switch 5; test_gateway_tony 80/80; vitest engine 6/6, tsc clean; cargo lib 1,630 pass, 7 fail = 5 load-sensitive real-browser + 2 known CRLF (none in code I changed); pipelines 4/4; GPU bench + CPU smoke 3/3 | 11-27 12:40 |

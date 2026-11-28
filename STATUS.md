@@ -81,7 +81,7 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 
 | Session | Working on | Current step |
 |---|---|---|
-| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Stopped at a clean commit (usage limit). Done: Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications, 27.6 battery / data saver (Settings → Appearance; Auto / Always on / Off; pauses 3D views with "Show anyway", live captions, wallpaper rotation; motion runs calm). Saver card re-checked in the browser (paused card, Show anyway, no crash). Phone APK rebuilt from this branch (9f97041) and installed on the S22 (your OK, 11-27 20:16). Phone fixes from your S22 test (11-27 evening): hold-to-switch no longer turns into Android text selection (3714750); the "Page 1 / Page 2" pill is gone, replaced by a right-edge handle + slide-out (auto-hides after 4 s) and left / right swipes between pages with a short page label; the System widget on the phone shows Mortadella through the gateway (240cb74; live after the gateway restart, until then it says so). APK rebuilt from 70c07ab and installed on the S22 (20:33). Real-touch test NOT done: the injected touches (adb input) landed in Samsung search / Settings because you were using the phone; stopped, nothing else touched. Next: your hand test (list in the chat), then 27.5 location reminders, Section 28 coins, Section 29 encryption / PIN plan (wait for Nic's OK), 27B later. Not merged; ask before merging to main |
+| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Stopped at a clean commit (usage limit). Done: Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications, 27.6 battery / data saver (Settings → Appearance; Auto / Always on / Off; pauses 3D views with "Show anyway", live captions, wallpaper rotation; motion runs calm). Saver card re-checked in the browser (paused card, Show anyway, no crash). Phone APK rebuilt from this branch (9f97041) and installed on the S22 (your OK, 11-27 20:16). Phone fixes from your S22 test (11-27 evening): hold-to-switch no longer turns into Android text selection (3714750); the "Page 1 / Page 2" pill is gone, replaced by a right-edge handle + slide-out (auto-hides after 4 s) and left / right swipes between pages with a short page label; the System widget on the phone shows Mortadella through the gateway (240cb74; live after the gateway restart, until then it says so). APK rebuilt from 70c07ab and installed on the S22 (20:33). 11-28 batch: hold-to-switch wheel + magnifier + native haptics (2c78073), dragging up moves forward (8129281); Maps widget draws a real map (the box was 0 px tall: 4ef3877) with you / bookings / saved places; Tony's routes open the Maps widget, ETAs say "estimate", "To my phone" hand-off and the phone's Show on map / Open in Google Maps (b48fb73); rename to Gabagoul, package id unchanged (92cd6a1); CAMERA + location in the manifest and a typed pairing code next to the QR (c692448); floating map in picture-in-picture, off by default (eea24e7). APK from 8129281 installed on the S22 11-28 14:46 and checked with real touch (adb draganddrop / swipe / tap, app in front): wheel follows the thumb and lands (Agents shown big mid-slide, released on Comms); swipe left → "Page 2 · 2/3"; edge handle opens the page list and it hides after ~4 s; Maps on the phone shows the map with your location dot; camera, location, notifications and vibrate granted; no crash. Needs the gateway restart: Mortadella stats, typed pairing code, 100 MB videos. Next: 27.5 location reminders, Section 28 coins, Section 29 encryption / PIN plan (wait for Nic's OK), 27B later. Not merged; ask before merging to main |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
 | Gabagoul functional pass (section-pass-batch3) | Overnight 11-27 batch (15, 14.6-14.7, 16.2/16.3/16.6, S20.10) | Merged into main, not pushed. Left: 21 setup walkthroughs; parked items below |
@@ -263,15 +263,15 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-27 20:34 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 14:48 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/ui-fixes-round-4f8159` | 1 | `2eccbda` 2026-11-27 feat(layout): sub-pages for every section (UI fixes 1) | 1 files |
-| `claude/login-widget-navigation-8ae672` | 10 | `70c07ab` 2026-11-27 fix(phone): page switcher hides behind a right-edge handle; swipe b... | 1 files |
-| `section-26-engine` | 1 | `492853e` 2026-11-27 feat(engine): keeper restarts the engine sidecar after a reboot; ha... | clean |
+| `claude/login-widget-navigation-8ae672` | 18 | `8129281` 2026-11-28 fix(phone): hold-to-switch drags forward when the thumb slides up | 1 files |
+| `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | clean |
+| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 31 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
@@ -279,10 +279,10 @@ _Refreshed 2026-11-27 20:34 by `python scripts/update_status.py`._
 
 **Latest on main**
 
-- `0a3cb36` 2026-11-27 docs(status): handoff: S26 merged on this branch, tests, switches changed, gateway restart plan
-- `8852576` 2026-11-27 fix(engine): tests never read the live engine.json; gateway Tony reads the switch from its own config dir
-- `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, Tony's fast path (every switch off)
-- `1611bde` 2026-11-27 docs: section-pass master doc in docs/ (PDF + text copy); STATUS: drop finished 6 and 23 from Not started, clear stale push question
-- `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on the S22
-- `4866634` 2026-11-27 docs(status): section-pass merged into main (f555484) and pushed
+- `528fcd0` 2026-11-28 Merge the router test update from claude/tony-honesty-6769c2
+- `b3cfa97` 2026-11-28 Merge the live-test fixes from claude/tony-honesty-6769c2
+- `f206e19` 2026-11-28 Merge main (7e20279: latency pass, UI fixes, S26 keeper) into the Tony honesty fixes
+- `dcafde8` 2026-11-28 test(tony): live eval covers the phone path (inbox sink) and fast replies off
+- `3b4b18b` 2026-11-28 fix(tony): guard phone Tony + Learning mode; no router mode switch; name probe; sign-offs
+- `4daaa28` 2026-11-28 fix(tts): no emoji or markdown to ElevenLabs (honesty fix 6, switch ttsClean)
 <!-- /AUTO:BRANCHES -->

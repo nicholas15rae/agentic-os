@@ -264,6 +264,19 @@ export interface MapCanvasProps {
    * a route that arrives meanwhile is fitted when the canvas is shown again. Default true.
    */
   active?: boolean;
+  /** Places drawn on the map besides the route: you, upcoming bookings / job sites, saved places. */
+  points?: MapPoint[];
+}
+
+/** A tappable place on the map (MapCanvas). */
+export interface MapPoint {
+  key: string;
+  lat: number;
+  lng: number;
+  label: string;
+  kind: "me" | "trip" | "saved";
+  /** Tapping it (e.g. route there). */
+  onPick?: () => void;
 }
 
 /** TripList.tsx: the Upcoming tab (next 48 h). */

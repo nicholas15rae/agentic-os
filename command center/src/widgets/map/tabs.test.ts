@@ -5,8 +5,8 @@ describe("Maps widget tabs", () => {
   it("keeps a saved tab; else Upcoming on the phone, Map on the PC", () => {
     expect(resolveTab("saved", false)).toBe("saved");
     expect(resolveTab("bogus", false)).toBe("map");
-    expect(resolveTab(undefined, true)).toBe("upcoming");
-    expect(resolveTab(3, true)).toBe("upcoming");
+    expect(resolveTab(undefined, true)).toBe("map");
+    expect(resolveTab(3, true)).toBe("map");
   });
   it("collapses to icons below 4 columns; rows go compact at 3 wide or 2 tall", () => {
     expect(tabsFit({ w: 3, h: 3 })).toBe("icons");

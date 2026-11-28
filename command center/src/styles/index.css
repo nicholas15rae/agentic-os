@@ -369,6 +369,11 @@ html:is([data-motion="calm"], [data-motion="off"])
 .sysmap-ctl[aria-pressed="true"] { border-color: rgba(251, 146, 60, 0.7); color: #fdba74; }
 .sysmap-drawer { animation: sysmap-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); transform: translateZ(0); }
 @keyframes sysmap-in { from { transform: translateX(24px); opacity: 0; } }
+/* Maps widget places (MapCanvas points): you, upcoming bookings / job sites, saved places. */
+.map-point { width: 16px; height: 16px; border-radius: 999px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); cursor: pointer; padding: 0; }
+.map-point-me { background: #3b82f6; box-shadow: 0 0 0 6px rgba(59,130,246,.25); cursor: default; }
+.map-point-trip { background: #ff7a2f; width: 18px; height: 18px; }
+.map-point-saved { background: #00e5c3; width: 13px; height: 13px; }
 /* Hold-to-switch: while a hold is armed or the list is up, nothing is selectable and Android's
    copy menu / callout can't open (QuickSwitcher toggles the class). */
 .qs-holding, .qs-holding * { user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none !important; }

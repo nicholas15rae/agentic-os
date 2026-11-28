@@ -13,7 +13,7 @@ const HOME: [number, number] = [-79.3832, 43.6532]; // Toronto, until a route ar
 const SRC = "route";
 const PIN_COLOR = { origin: "#00e5c3", stop: "#ffd166", destination: "#ff7a2f" } as const;
 
-export default function MapCanvas({ className = "", active = true }: MapCanvasProps) {
+export default function MapCanvas({ className = "", active = true, points }: MapCanvasProps) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
@@ -80,6 +80,35 @@ export default function MapCanvas({ className = "", active = true }: MapCanvasPr
     if (b) m.fitBounds(b, { padding: 40, maxZoom: 15, duration: 600 });
   }, [route, rev, ready]);
 
+  // You, upcoming bookings / job sites and saved places (each tappable). With no route showing,
+  // the view frames them once.
+  const pointMarkers = useRef<maplibregl.Marker[]>([]);
+  const framed = useRef(false);
+  const pointsKey = (points ?? []).map((p) => `${p.key}@${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join("|");
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    pointMarkers.current.forEach((mk) => mk.remove());
+    pointMarkers.current = [];
+    for (const p of points ?? []) {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = `map-point map-point-${p.kind}`;
+      el.setAttribute("aria-label", p.kind === "me" ? "You are here" : `${p.label}${p.onPick ? ": route there" : ""}`);
+      el.title = p.label;
+      if (p.onPick) el.addEventListener("click", (e) => (e.stopPropagation(), p.onPick?.()));
+      pointMarkers.current.push(new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(m));
+    }
+    if (!framed.current && !useMapRoute.getState().route && (points?.length ?? 0) > 0 && activeRef.current) {
+      framed.current = true;
+      const lngs = points!.map((p) => p.lng);
+      const lats = points!.map((p) => p.lat);
+      if (points!.length === 1) m.jumpTo({ center: [lngs[0], lats[0]], zoom: 12 });
+      else m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 40, maxZoom: 13, duration: 0 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointsKey, ready]);
+
   // Shown again: take the real size back, then fit a route that arrived while hidden.
   useEffect(() => {
     const m = map.current;
@@ -94,7 +123,10 @@ export default function MapCanvas({ className = "", active = true }: MapCanvasPr
 
   return (
     <div className={`relative min-h-[120px] flex-1 overflow-hidden r-12 border border-white/[0.07] ${className}`}>
-      <div ref={box} className="absolute inset-0" />
+      {/* Inline, not `absolute inset-0`: maplibre-gl.css sets `.maplibregl-map { position: relative }`
+          on this same element, which beat the Tailwind classes and collapsed the map to 0 px tall
+          (the "connected but no map" bug). */}
+      <div ref={box} style={{ position: "absolute", inset: 0 }} />
       {mapError && <p className="absolute inset-x-2 bottom-2 r-8 bg-canvas/80 px-2 py-1 fs-11 text-alert">{mapError}</p>}
     </div>
   );

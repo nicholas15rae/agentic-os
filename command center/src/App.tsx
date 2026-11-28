@@ -29,6 +29,9 @@ import { SecurityGate } from "@/features/security/SecurityGate";
 import { installPageLinks } from "@/core/widgets/page-links";
 import { installWallTone } from "@/features/wallpaper/wall-tone";
 import { installUiPull, installUiPush } from "@/features/appearance/ui-sync";
+import { isOverLock, startQuickWatch, useQuick } from "@/features/quick/quick-store";
+import { QuickMode } from "@/features/quick/QuickMode";
+import { useQuickLaunch } from "@/features/quick/useQuickLaunch";
 
 // Heavier tabs load on demand.
 const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.Element> | (() => React.JSX.Element)> = {
@@ -69,6 +72,13 @@ const MobileHud = lazy(() => import("@/features/hud/MobileHud").then((m) => ({ d
 const HUD_VIEW = typeof location !== "undefined" && new URLSearchParams(location.search).get("view") === "hud";
 
 export default function App() {
+  // Lock-screen quick launch (Android): while a quick launch is live over the locked phone, only
+  // the quick screen exists; until the first answer about it, nothing shows (never the app over
+  // the lock screen, not even for a frame).
+  useEffect(startQuickWatch, []);
+  const quick = useQuick((s) => s.view);
+  if (isAndroidApp() && !quick) return <div className="h-dvh bg-[#07090d]" />;
+  if (isOverLock(quick)) return <QuickMode />;
   // The app only mounts while the Rust session is unlocked (desktop / mobile app; the PWA
   // passes through and the gateway keeps its protected modules read-only).
   return <SecurityGate>{HUD_VIEW ? <HudApp /> : <MainApp />}</SecurityGate>;
@@ -105,6 +115,7 @@ function MainApp() {
   // Layout step 6: the desktop shares its layouts and themes; the phone follows them.
   useEffect(() => (isDesktopApp() ? installUiPush() : installUiPull()), []);
   useKillSwitchHotkey(); // Ctrl+Shift+X: trading E-stop from any section
+  useQuickLaunch(); // lock-screen quick launch: settings to Android, the lock-screen token, a waiting private ask
   useEffect(installSpotifyReauthNotice, []); // toast when Rust opens a Spotify consent tab by itself
   useEffect(bootOps, []); // business registry + review-digest badge
   useEffect(installPageLinks, []); // page presets: a page ↔ Tony's mode, a page's own wallpaper

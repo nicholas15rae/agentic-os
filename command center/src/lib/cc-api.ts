@@ -6,7 +6,7 @@
  * Writes are optimistic; reads poll with `?since=` so only changed rows move.
  */
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { gateway, GatewayError, authHeader } from "@/lib/gateway";
+import { gateway, GatewayError, authHeader, requestToken } from "@/lib/gateway";
 import type { MapPlace } from "@/lib/platform";
 import { useSettings } from "@/stores/settings";
 
@@ -104,7 +104,7 @@ export const cc = {
     const fd = new FormData();
     fd.append("file", blob, name);
     const base = useSettings.getState().gatewayUrl.replace(/\/+$/, "");
-    const res = await fetch(`${base}/api/cc/files`, { method: "POST", body: fd, headers: authHeader(useSettings.getState().gatewayToken) });
+    const res = await fetch(`${base}/api/cc/files`, { method: "POST", body: fd, headers: authHeader(requestToken()) });
     if (!res.ok) throw new GatewayError((await res.json().catch(() => ({}))).detail ?? `Upload failed (${res.status})`, res.status);
     return res.json();
   },

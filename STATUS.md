@@ -1,12 +1,13 @@
 # STATUS
 
-Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
+Updated 2026-11-28 15:00. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
 ## 1. Done
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Phone fixes: lock-screen quick launch. Two launcher entries (Tony quick 1 / 2) for the side key and back-tap, each set in Settings → Appearance → Lock-screen quick launch (Tony voice, Tony Vision, live translate, three-option picker, off; default 1 = Tony, 2 = picker; picker options and order editable). Native picker over the lock screen; the phone stays locked. Lock-screen token (gateway scope `lockscreen`: Tony turns, speech, translate only); lock-screen turns get no tools / delegation / recall on the desktop, and messages, email, calendar, Finance, vault, trading and contacts ask for the fingerprint first (phone, gateway and desktop each check). Vision shows "coming soon"; its stage-then-confirm flow is ready for Section 33. S22 setup: docs/phone-lock-screen-quick-launch.md | claude/lock-screen-quick-launch (on the phone-fixes tip 2c78073) | see log | No |
 | Tony latency: byte-stable system msg, TURN CONTEXT block | feat/language-hub | 35e30e5 | Yes (4073bd9) |
 | App crash hardening: panic.log, restarts wait for WebView2 to exit, scripts\restart-desktop-app.ps1 | feat/language-hub | 1cd5333 | Yes (4bc4e2d), pushed to origin; live since the 22:26 restart |
 | Engine R stops reporting refused orders as trades | claude/practical-elbakyan | 8bd7990 | Yes (3fe4835) |
@@ -92,6 +93,7 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
 
 ## 3. Waiting on you
+- Lock-screen quick launch (claude/lock-screen-quick-launch): the S22 has the APK (11-28 14:50). (1) Open the app once unlocked. (2) Settings → Advanced features → Side button → Double press → Open app → Tony quick 1. (3) Second gesture: Good Lock → install RegiStar → Back-Tap → Double tap → Open app → Tony quick 2 (or Side button → Press and hold, if it lists apps). (4) The gateway and the desktop app need a restart onto this branch's code before the lock-screen token can be issued and before the desktop holds lock-screen turns to no tools; until then Tony can't be reached from the lock screen (it fails closed). Merge into the phone-fixes branch / main when you say.
 - Login / widgets / phone branch (claude/login-widget-navigation-8ae672): (1) The S22 now runs this branch's APK. Android may be asking to allow notifications: tap Allow. Then try it: share a photo or a link from another app → "Send to Tony"; hold the bottom bar and slide. The desktop app still runs main, so the PC keypad and forwarded reports wait for a desktop rebuild. (2) Shared videos need the gateway restart (already pending for Finance records) to lift the 15 MB cap to 100 MB. (3) Shared scripts and Director media land in Documents tagged for Scene Reader / the Director; the Director page and Scene Reader don't list them yet (other sessions own those pages). (4) Merge into main when you say.
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
@@ -204,6 +206,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| claude/lock-screen-quick-launch | tsc clean; vitest 3,544/3,544 (10 new); pytest 1,880 passed, 1 skipped (17 new lock-screen + 1 gateway Tony; 1 embed timing test failed under the APK build's load and passed alone); cargo 75 targeted incl. 5 new; APK built (arm64 debug, 433 MB, both launcher entries + showWhenLocked in the manifest) and `adb install -r` Success on the S22 (One UI 8.0, Android 16). Not tried by hand: the side key, the picker, the fingerprint prompt (phone was in use; gateway not restarted) | 11-28 14:50 |
 | Phone APK from claude/login-widget-navigation-8ae672 9f97041 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK (Kotlin ShareTargetPlugin compiled; 431 MB); `adb install -r` Success; Android lists the app for SEND image/jpeg and application/pdf; VIBRATE granted; app up, polls share-target `pending`, created 7 notification channels, registered action types + action listener; crash buffer empty. Not tried by hand: a real share, the hold gesture, a notification tap | 11-27 20:18 |
 | claude/login-widget-navigation-8ae672 (+ 27.2 notifications) | tsc clean; vitest 3,520/3,520 (8 new notification-rule tests). Not tried on the phone (needs the APK) or with a live desktop report (needs the app rebuilt) | 11-27 19:59 |
 | claude/login-widget-navigation-8ae672 (+ 27.1 share to Tony) | tsc clean; vitest 3,512/3,512; cargo share_target 2/2; pytest upload tests 2/2 (new: a phone video uploads). Confirm card checked in the browser at phone width with fake items. The Kotlin plugin and share-sheet entry are NOT compiled or tried yet: they need the APK rebuild (asking first) | 11-27 19:54 |
@@ -263,15 +266,15 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-27 20:34 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 14:52 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/ui-fixes-round-4f8159` | 1 | `2eccbda` 2026-11-27 feat(layout): sub-pages for every section (UI fixes 1) | 1 files |
-| `claude/login-widget-navigation-8ae672` | 10 | `70c07ab` 2026-11-27 fix(phone): page switcher hides behind a right-edge handle; swipe b... | 1 files |
-| `section-26-engine` | 1 | `492853e` 2026-11-27 feat(engine): keeper restarts the engine sidecar after a reboot; ha... | clean |
+| `claude/login-widget-navigation-8ae672` | 19 | `28e36e8` 2026-11-28 docs(status): 11-28 phone batch installed on the S22 and checked wi... | clean |
+| `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | clean |
+| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 32 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
@@ -279,10 +282,10 @@ _Refreshed 2026-11-27 20:34 by `python scripts/update_status.py`._
 
 **Latest on main**
 
-- `0a3cb36` 2026-11-27 docs(status): handoff: S26 merged on this branch, tests, switches changed, gateway restart plan
-- `8852576` 2026-11-27 fix(engine): tests never read the live engine.json; gateway Tony reads the switch from its own config dir
-- `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, Tony's fast path (every switch off)
-- `1611bde` 2026-11-27 docs: section-pass master doc in docs/ (PDF + text copy); STATUS: drop finished 6 and 23 from Not started, clear stale push question
-- `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on the S22
-- `4866634` 2026-11-27 docs(status): section-pass merged into main (f555484) and pushed
+- `3501f99` 2026-11-28 docs(status): Tony honesty merged into main 528fcd0, app rebuilt + restarted, gateway on main with the engine
+- `528fcd0` 2026-11-28 Merge the router test update from claude/tony-honesty-6769c2
+- `b3cfa97` 2026-11-28 Merge the live-test fixes from claude/tony-honesty-6769c2
+- `f206e19` 2026-11-28 Merge main (7e20279: latency pass, UI fixes, S26 keeper) into the Tony honesty fixes
+- `dcafde8` 2026-11-28 test(tony): live eval covers the phone path (inbox sink) and fast replies off
+- `3b4b18b` 2026-11-28 fix(tony): guard phone Tony + Learning mode; no router mode switch; name probe; sign-offs
 <!-- /AUTO:BRANCHES -->

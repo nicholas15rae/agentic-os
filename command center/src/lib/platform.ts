@@ -27,6 +27,12 @@ export const platform: Platform = isTauri() ? "desktop" : "pwa";
  *  command once; `LOCKED` / `HARD_LOCKED` refresh the security status (the lock screen takes over). */
 export async function native<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!isTauri()) throw new Error(`native command "${cmd}" is desktop-only`);
+  // Lock-screen quick launch: over the locked phone the quick screen runs no app commands (Rust's
+  // gate refuses them too: quick_launch::quick_refusal).
+  if (!cmd.startsWith("security_") && cmd !== "haptic") {
+    const { quickOverLock } = await import("@/features/quick/quick-store");
+    if (quickOverLock()) throw new Error("QUICK_LOCKED: the phone is locked; unlock it for that");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   try {
     return await invoke<T>(cmd, args);

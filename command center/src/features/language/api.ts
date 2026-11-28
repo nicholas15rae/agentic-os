@@ -4,7 +4,7 @@
  * Both reach the same `<repo>/data/language-hub/library.db` and the same local voice stack.
  */
 import { cmd, nativeRaw } from "@/lib/platform";
-import { authHeader, gateway, GatewayError } from "@/lib/gateway";
+import { authHeader, gateway, GatewayError, requestToken } from "@/lib/gateway";
 import { isDesktopApp, useSettings } from "@/stores/settings";
 import type { LangEntry, LangEntryPatch, LangStatus, LangTrack, NewLangEntry, SttResult, VoiceEngineInfo, VoiceOption } from "./contract";
 
@@ -46,7 +46,7 @@ export const langApi = {
     const agentField = opts.agent ? { agent: opts.agent } : {};
     const res = await fetch(`${base()}/api/cc/lang/tts`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeader(useSettings.getState().gatewayToken) },
+      headers: { "Content-Type": "application/json", ...authHeader(requestToken()) },
       body: JSON.stringify({ text, lang, ...extra, ...agentField }),
     });
     if (!res.ok) throw new GatewayError(String((await res.json().catch(() => ({}))).detail ?? res.status), res.status);

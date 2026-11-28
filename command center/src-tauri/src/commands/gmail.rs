@@ -233,8 +233,9 @@ pub(crate) async fn tool(state: &DispatchState, os: &OsState, name: &str, args: 
             let limit = arg_num(args, "limit", 10, 25);
             let scope = os.snapshot().gmail.inbox_scope;
             let (query, inbox) = scoped_query(query, &scope, args.get("inbox").and_then(Value::as_str));
-            let data = script(state, "search", json!({ "query": query, "limit": limit, "start": 0 }), 15).await?;
-            Ok(format_threads(&data, &[], 240, &inbox))
+            // Honesty fix 5: search summaries carry no sender, so the newest hits are read too
+            // ("From: unknown sender" made Tony miss that Chris had replied, live eval 11-28).
+            recent(state, limit, &query, &inbox).await
         }
         "gmail.read_thread" => {
             let id = arg_str(args, "threadId");
@@ -447,23 +448,28 @@ impl ThreadFocus {
 pub(crate) fn thread_focus(text: &str, os_name: &str) -> ThreadFocus {
     static NUM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     const ORD: [&str; 12] = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
+    const TEENS: [&str; 8] = ["thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth"];
     let n = super::routing::normalize(text);
-    let re = NUM.get_or_init(|| regex::Regex::new(r"\b(?:(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|last|latest|final|newest|(\d{1,2})(?:st|nd|rd|th)?) (?:message|email|1|one|reply|mail)|(?:message|email|reply|number) (?:number )?(\d{1,2}))\b").unwrap());
+    let re = NUM.get_or_init(|| regex::Regex::new(&format!(r"\b(?:({ORD}|last|latest|final|newest|(\d{{1,2}})(?:st|nd|rd|th)?) (?:message|email|1|one|reply|mail)|(?:message|email|reply|number) (?:number )?(\d{{1,2}}))\b", ORD = ORDINAL_WORDS)).unwrap());
     let number = re.captures(&n).and_then(|c| {
         if let Some(d) = c.get(2).or_else(|| c.get(3)) {
             return d.as_str().parse().ok();
         }
         let w = c.get(1)?.as_str();
-        match w {
+        let w = w.replace(' ', "");
+        match w.as_str() {
             "last" | "latest" | "final" | "newest" => Some(usize::MAX),
-            _ => ORD.iter().position(|o| *o == w).map(|i| i + 1),
+            "thirtieth" => Some(30),
+            "thirtyfirst" => Some(31),
+            x if x.starts_with("twenty") && x.len() > 6 => ORD.iter().position(|o| *o == &x[6..]).map(|i| i + 21),
+            x => ORD.iter().position(|o| *o == x).map(|i| i + 1).or_else(|| TEENS.iter().position(|o| *o == x).map(|i| i + 13)),
         }
     });
     const GENERIC: [&str; 22] = ["asked", "ask", "said", "says", "mentioned", "talked", "told", "where", "one", "fifth", "first", "second", "third", "fourth", "last", "latest", "number", "week", "weeks", "thread", "part", "bit"];
     let terms = super::honesty::search_terms(text, os_name)
         .split_whitespace()
         .map(|t| t.to_lowercase())
-        .filter(|t| !GENERIC.contains(&t.as_str()) && !ORD.contains(&t.as_str()) && t.parse::<u32>().is_err() && !t.ends_with("th"))
+        .filter(|t| !GENERIC.contains(&t.as_str()) && !ORD.contains(&t.as_str()) && !TEENS.contains(&t.as_str()) && t.parse::<u32>().is_err() && !t.ends_with("th"))
         .collect();
     ThreadFocus { number, terms, last_week: n.contains("last week") }
 }
@@ -474,9 +480,20 @@ pub(crate) fn thread_question(text: &str) -> bool {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let n = super::routing::normalize(text);
     RE.get_or_init(|| {
-        regex::Regex::new(r"\b(?:threads?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|latest|\d{1,2}(?:st|nd|rd|th)?) (?:message|email|1|one|reply)|message (?:number )?\d{1,2}|the (?:1|one) (?:where|about|from|with)|what did (?:\w+ ){1,3}(?:say|write|ask|want|mean|reply|answer|offer|agree)|what (?:was|is) (?:the|his|her|their) (?:rate|answer|reply|offer|address|date|time|plan|budget|location)|did (?:\w+ ){1,3}(?:say|mention|agree|confirm|ask) (?:anything|about|if|whether|when|what)|in (?:that|the|this) (?:email|thread|chain|conversation))\b").unwrap()
+        regex::Regex::new(&(r"\b(?:threads?|(?:".to_string() + ORDINAL_WORDS + r"|last|latest|\d{1,2}(?:st|nd|rd|th)?) (?:message|email|1|one|reply)|message (?:number )?\d{1,2}|the (?:1|one) (?:where|about|from|with)|what did (?:\w+ ){1,3}(?:say|write|ask|want|mean|reply|answer|offer|agree)|what (?:was|is) (?:the|his|her|their) (?:rate|answer|reply|offer|address|date|time|plan|budget|location)|did (?:\w+ ){1,3}(?:say|mention|agree|confirm|ask) (?:anything|about|if|whether|when|what)|in (?:that|the|this) (?:email|thread|chain|conversation)|did (?:\w+ ){1,3}(?:get back|got back|reply|replied|respond|responded|write back|wrote back|answer|answered)|(?:has|have) (?:\w+ ){1,3}(?:gotten back|got back|replied|responded|written back)|did i (?:send|tell|give|mention|say|ask)|what (?:\w+ ){1,4}did (?:\w+ ){1,2}(?:give|send|tell|offer|say|ask|want|need|mention|quote))\b")).unwrap()
     })
     .is_match(&n)
+}
+
+/// Ordinal words 1-31 as `routing::normalize` writes them ("twenty-first" → "twentyfirst").
+pub(crate) const ORDINAL_WORDS: &str = "(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty ?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirtieth|thirty ?first)";
+
+/// The line points at a thread already open ("in that thread", "the fifteenth message", "message 12",
+/// "the one where…"): it reopens the thread read last instead of searching again (pure).
+pub(crate) fn thread_ref(text: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = super::routing::normalize(text);
+    RE.get_or_init(|| regex::Regex::new(&format!(r"\b(?:(?:that|this|same) (?:thread|email|chain|conversation)|(?:{ORDINAL_WORDS}|last|latest|\d{{1,2}}(?:st|nd|rd|th)?) (?:message|email|1|one|reply)|message (?:number )?\d{{1,2}}|the (?:1|one) (?:where|about|from|with))\b")).unwrap()).is_match(&n)
 }
 
 /// The first `[thread ID]` a `gmail.search` / `gmail.recent` result names (pure).
@@ -1665,6 +1682,15 @@ mod tests {
         for t in ["find the thread where I asked Chris about the rate", "what does the fifth message say", "what did Chris say about the buyout", "the one where I asked about parking", "what was his rate in that email"] {
             assert!(thread_question(t), "{t}");
         }
+        // "Did Chris get back to me?" opens the thread: his reply can sit under someone else's newer one.
+        assert!(thread_question("Did Chris get back to me?") && thread_question("has Olivia replied yet"));
+        // The live thread test's misses (11-28).
+        assert_eq!(thread_focus("What did Chris ask for in the fifteenth message?", "Tony").number, Some(15));
+        assert_eq!(thread_focus("the twenty-third message", "Tony").number, Some(23));
+        assert!(thread_question("What did Chris ask for in the fifteenth message?"));
+        assert!(thread_question("What CAVCO number did I send Chris?") && thread_question("What wrap time did Chris give Olivia for December 4th?"));
+        assert!(thread_ref("Where are the fittings, from Sztella's deal memo in that thread?") && thread_ref("what about the fifteenth message"));
+        assert!(!thread_ref("find the thread about the Toronto shoot"));
         for t in ["check my email", "any emails from Sam", "what's the weather"] {
             assert!(!thread_question(t), "{t}");
         }

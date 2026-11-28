@@ -132,11 +132,11 @@ pub fn fact_domain(text: &str, prev_user: Option<&str>) -> Option<Domain> {
     if re(&CONTACTS, r"\b(phone number|(?:his|her|their|whats \w+s) number|number for|email address|contact (?:info|details|card)|address for)\b").is_match(&n) {
         return Some(Domain::Contacts);
     }
-    if re(&MAIL, r"\b(gmail|inbox|e ?mails?|emailed|mail|threads?|replied|reply|replies|respond(?:ed)?|wrote back|write back|got back to me|get back to me|gotten back|sent me|heard back|hear back)\b").is_match(&n) {
+    // `normalize` writes "one" as "1".
+    let pointer = POINTER.get_or_init(|| regex::Regex::new(&format!(r"\b(?:that|this|the) (?:thread|email|message|one|1|reply)\b|\b(?:{}|last|latest|\d{{1,2}}(?:st|nd|rd|th)?) (?:message|email|one|1|reply)\b|\bmessage (?:number )?\d{{1,2}}\b|\bthe (?:one|1) (?:where|about|from|with)\b", super::gmail::ORDINAL_WORDS)).unwrap());
+    if re(&MAIL, r"\b(gmail|inbox|e ?mails?|emailed|mail|threads?|replied|reply|replies|respond(?:ed)?|wrote back|write back|got back to me|get back to me|gotten back|sent me|heard back|hear back|deal memo|did i (?:send|tell|give|mention|say|ask))\b").is_match(&n) || (!pointer.is_match(&n) && super::gmail::thread_question(text)) {
         return Some(Domain::Mail);
     }
-    // `normalize` writes "one" as "1".
-    let pointer = re(&POINTER, r"\b(?:that|this|the) (?:thread|email|message|one|1|reply)\b|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|latest|\d{1,2}(?:st|nd|rd|th)?) (?:message|email|one|1|reply)\b|\bmessage (?:number )?\d{1,2}\b|\bthe (?:one|1) (?:where|about|from|with)\b");
     if pointer.is_match(&n) {
         return prev_user.and_then(|p| fact_domain(p, None));
     }
@@ -222,7 +222,9 @@ pub fn claims(answer: &str, asked: Option<Domain>) -> Option<Domain> {
     static NEGATED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let n = normalize(answer);
     // "I couldn't check…", "I didn't look…": an honest no is never a claim.
-    let honest = re(&NEGATED, r"\b(?:couldnt|cant|cannot|didnt|did not|wasnt able|unable|havent|have not|not able|no access|wont guess|dont have)\b").is_match(&n);
+    // Honest = the CHECK itself is negated ("I couldn't check", "can't pull up"). "I checked the
+    // thread but didn't find it" is still a claim of a check (live thread test 11-28).
+    let honest = re(&NEGATED, r"\b(?:couldnt|cant|cannot|didnt|did not|wasnt able to|unable to|havent|have not|not able to|wont be able to|dont)\s+(?:\w+\s+){0,2}(?:check|look|pull|get into|get to|access|reach|open|search|read|see your|dig)\b|\b(?:no access|wont guess|dont have access|only through|only get into|only check)\b").is_match(&n);
     let checked = re(&CHECKED, r"\bi (?:just |already |quickly )?(?:checked|looked|searched|scanned|went through|pulled up|pulled|found|see|can see|read|took a look|had a look|dug through)\b[^.?!]{0,40}\b(?:inbox|e ?mails?|mail|gmail|thread|calendar|schedule|agenda|bookings?|finance|invoices?|contacts?)\b|\b(?:your|the) (?:inbox|calendar|schedule|thread|gmail) (?:shows|says|has)\b|\blooking at your (?:inbox|calendar|schedule|e ?mails?)\b");
     if !honest {
         if let Some(_) = checked.find(&n) {
@@ -462,6 +464,9 @@ mod tests {
         assert_eq!(claims("Sounds good, have a great meeting at 3 pm!", None), None);
         assert_eq!(claims("Doing well, Nic. What's up?", None), None);
         assert_eq!(claims("Sure, what should the email say?", Some(Domain::Mail)), None);
+        // A check claimed with a "didn't find" is still a check claimed (live thread test 11-28).
+        assert_eq!(claims("I checked the thread but didn't find a specific wrap time Chris gave Olivia.", None), Some(Domain::Mail));
+        assert_eq!(claims("I can't pull up your calendar right now.", Some(Domain::Calendar)), None);
     }
 
     #[test]
@@ -729,5 +734,59 @@ mod live_eval {
             }
             std::fs::write(env("TONY_EVAL_OUT"), serde_json::to_string_pretty(&out).unwrap()).unwrap();
         });
+    }
+}
+
+// ── A weekday that doesn't match its date ─────────────────────────────────────
+
+/// "Monday, Nov 26th" when Nov 26 is a Thursday → "Thursday, Nov 26th" (pure). The model adds a
+/// weekday to a real date from the mail and gets it wrong (live eval 11-28); the calendar decides.
+/// The year is the one that puts the date nearest `today`. Dates without a weekday are left alone.
+pub fn fix_weekdays(answer: &str, today: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun)(day|nesday|sday|urday|rsday)?\b(,?\s+(?:the\s+)?)((?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?)(\s+)(\d{1,2})(st|nd|rd|th)?\b").unwrap()
+    });
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    re.replace_all(answer, |c: &regex::Captures| {
+        let whole = c[0].to_string();
+        let m = c[4].to_lowercase();
+        let Some(mi) = MONTHS.iter().position(|x| m.starts_with(x)) else { return whole };
+        let Ok(d) = c[6].parse::<u32>() else { return whole };
+        let best = [today.year() - 1, today.year(), today.year() + 1]
+            .into_iter()
+            .filter_map(|y| chrono::NaiveDate::from_ymd_opt(y, mi as u32 + 1, d))
+            .min_by_key(|x| (*x - today).num_days().abs());
+        let Some(date) = best else { return whole };
+        let right = DAYS[date.weekday().num_days_from_monday() as usize];
+        let said = c[1].to_lowercase();
+        if right.to_lowercase().starts_with(&said[..3.min(said.len())]) {
+            return whole;
+        }
+        let short = c.get(2).is_none();
+        let day = if short { &right[..3] } else { right };
+        format!("{day}{}{}{}{}{}", &c[3], &c[4], &c[5], &c[6], c.get(7).map(|x| x.as_str()).unwrap_or(""))
+    })
+    .into_owned()
+}
+
+#[cfg(test)]
+mod weekday_tests {
+    use super::fix_weekdays;
+
+    #[test]
+    fn a_wrong_weekday_is_corrected_from_the_calendar() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        assert_eq!(fix_weekdays("Lotto Commercial is booked for Monday, Nov 26th with ML Talent", today), "Lotto Commercial is booked for Thursday, Nov 26th with ML Talent");
+        assert_eq!(fix_weekdays("fitting on Mon Dec 1", today), "fitting on Tue Dec 1");
+        assert_eq!(fix_weekdays("shoot Tue, December 4", today), "shoot Fri, December 4");
+        // Right already, no weekday, or not a date: untouched.
+        assert_eq!(fix_weekdays("Friday, November 27 at 3 pm", today), "Friday, November 27 at 3 pm");
+        assert_eq!(fix_weekdays("due Nov 3rd", today), "due Nov 3rd");
+        assert_eq!(fix_weekdays("see you Monday", today), "see you Monday");
+        // A January date near the year's end is next year's.
+        assert_eq!(fix_weekdays("Sunday, Jan 4", today), "Monday, Jan 4");
     }
 }

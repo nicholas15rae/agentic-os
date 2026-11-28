@@ -38,6 +38,7 @@ import { frozenHold, isSelfRelay, isSubAgentThread, relayThreadFor, routeFor, ro
 import { toggleAction, type TurnOrigin } from "./voice-status";
 import { wakeCommand } from "./wake-word";
 import { needsTap, TAP_LINE } from "@/features/honesty/confirm-rules";
+import { joinBarge } from "./end-of-turn";
 import { tonyFixes } from "@/features/honesty/tony-fixes";
 import { isBareCut, listenTakesReflex, parseReflex, type Reflex, type ReflexCtx } from "./reflex-parse";
 import { detectRoute, detectedRoute, effectiveRoute } from "./audio-route";
@@ -290,6 +291,7 @@ function speechHandlers() {
       if (p === "speech" && convo.active) {
         // Barge-in: you talked over Tony (or over a turn still thinking). Duck, don't stop:
         // the transcript decides (cut / hold / new command) — see onFinal.
+        bargeAt = Date.now();
         convo.barged = true;
         convo.active = false;
         convo.ducked = true;
@@ -319,6 +321,7 @@ function speechHandlers() {
         if (r && takeReflex(r, t)) return;
         // A new command said over Tony (or over a turn still thinking): he stops, the old turn's
         // server stream is dropped and it goes quiet (its bubble stays on screen).
+        let line = t;
         if (overTony || sayDepth > 0) {
           // Over a vocal handoff cue too: a surviving delegated turn would outlive its mic
           // generation and wedge the voice state (review #29, left for Nic to decide).
@@ -326,8 +329,19 @@ function speechHandlers() {
           droppedTasks.supersede();
           cancelStreams();
           supersedeTurn();
+          // Honesty fix 4: you kept talking just after he started. He stopped; what you said
+          // carries your earlier line on, and the joined line is the turn.
+          if (useSettings.getState().vad?.smartEnd !== false) {
+            const joined = joinBarge(lastVoiceLine, t, bargeAt || Date.now(), useSettings.getState().osName || "Tony");
+            if (joined) {
+              store().pushTurn({ who: "system", text: "Joined what you said to your last line.", thread: tonyThread() });
+              line = joined;
+            }
+          }
         }
-        return settleCommand(handleInput(t, { channel: "voice" }), ttsIdle);
+        bargeAt = 0;
+        lastVoiceLine = { text: line, at: Date.now() };
+        return settleCommand(handleInput(line, { channel: "voice" }), ttsIdle);
       }
       settleNoise();
       convo.barged = false;
@@ -366,6 +380,11 @@ function speechHandlers() {
     },
   };
 }
+
+/** Honesty fix 4: your last spoken line and when it ended, and when you started talking over Tony
+ * (a barge-in within `BARGE_JOIN_MS` of that line joins it, `joinBarge`). */
+let lastVoiceLine: { text: string; at: number } | null = null;
+let bargeAt = 0;
 
 /** Start listening for a barge-in while a voice reply plays. */
 function startBargeIn() {

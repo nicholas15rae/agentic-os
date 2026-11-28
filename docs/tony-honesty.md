@@ -47,3 +47,11 @@ Cause found: the live MCP tier is `allow`, so reads weren't raising MCP cards. T
 - A bare "yes" to Tony's offer to look / try again runs the earlier ask.
 - A card that's already approved: the turn is told not to ask again.
 - Send / spend / trade / delete: a spoken "yes" answers him ("Got it. That one needs a tap…") but only a **tap** approves the card; "no" still cancels by voice. Gmail drafts and calendar adds keep their spoken yes (nothing is sent or spent).
+
+## Fix 4 (built; switches in Settings → Voice & Triggers → Voice detection)
+
+- **Smart end of turn** (on): Silero / the level gate find the pause as before. About 300 ms into a pause, one quick caption pass checks the words so far (the newest live caption instead when captions are on, so no extra GPU pass). The result is ready by the end of the pause, so a finished line costs nothing extra. Unfinished ("and", "um", "so", "for the", a 1-2 letter fragment after "from / to / ask…", a trailing comma or "…"): held open up to 1.5 s; speaking again carries on the **same** utterance (one transcription). Finished or unknown: ends at the slider's pause. The hold counts frame time, like the gate.
+- **Patient mode** (off): +0.3 s on every pause, 2 s on an unfinished line.
+- **End-of-speech pause** slider: 0.4 to 2.0 s (was 0.35 to 1.6), default stays 0.7 s.
+- **Barge-in joins** (with Smart end on): talking on within 8 s of your last line, after Tony starts, stops him (as before) and the turn becomes your earlier line plus what you just said. A line that opens like a new command or a correction ("no", "actually", "stop", "wait", "never mind", "Tony…") is its own turn.
+- Hold-to-talk, Brainstorm dictation and the barge-in listen keep their own pauses (no smart end).

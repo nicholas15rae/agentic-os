@@ -5,6 +5,7 @@ import { speechStarted } from "./speech-start";
 import { SileroStream, preloadSilero } from "./silero";
 import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, Gate, dbfs, isQuietFrame, thresholdFor } from "./vad-gate";
 import { PARTIAL_MIN_MS, PARTIAL_QUIET_MS, PartialLoop, newCaptureId, partialMsFrom, replyStreaming, sttPartial, type SpeechTick } from "./stt-partials";
+import { endPauseMs, turnVerdict, type EndVerdict } from "./end-of-turn";
 import { PhoneSttStream, streamFinalMs, streamUrl } from "./stt-stream";
 import { MIC_LOCKED_MSG, MicLockedError, assertMicAllowed, captureClosed, captureOpened, micEnabled, publishMeter, registerCapture, unpublishMeter, type MeterSnapshot } from "./mic-gate";
 import { perSentenceOpts, sentences, stripForSpeech, synthArgs } from "./tts-text";
@@ -137,7 +138,16 @@ interface CaptureOpts {
    * the onset, then each frame up to and including the one that ends the utterance, i.e. exactly
    * what `onUtteranceEnd` then hands over. */
   onSpeechAudio?: (frames: Float32Array[], rate: number) => void;
+  /** Honesty fix 4, smart end of turn: at the end-of-speech pause, what the words so far say. An
+   * unfinished line is held open (up to ~1.5 s, Patient 2 s) for you to go on; speech again
+   * carries on the SAME utterance. Unset: the pause alone ends it, as before. */
+  endCheck?: (audio: () => Float32Array, rate: number) => Promise<EndVerdict>;
+  /** Patient mode: a longer pause everywhere (with `endCheck`). */
+  patient?: boolean;
 }
+
+/** The word check gets this long; then the pause alone decides. */
+const END_CHECK_MS = 900;
 
 const FRAME_SAMPLES = 1024;
 
@@ -227,6 +237,42 @@ export class MicCapture {
     let streamedTo = 0;
     let speechFrames = 0;
     let quietRunMs = 0;
+    // Smart end of turn: the pause was reached, the words are being checked (`deciding`) or the
+    // line sounded unfinished and is held open until `holdUntil`. Speech again cancels it.
+    let pendingEnd: { at: number; holdUntil: number; deciding: boolean; timer?: ReturnType<typeof setTimeout> } | null = null;
+    // The word check starts early in a pause (~300 ms in), so its verdict is ready when the pause
+    // ends and a finished line costs no extra wait. Any speech drops it (the words changed).
+    let early: { verdict?: EndVerdict; promise: Promise<EndVerdict> } | null = null;
+    let quietForCheck = 0;
+    // Frame time (ms), like the gate: the hold never depends on wall-clock jitter.
+    let clock = 0;
+    const startCheck = () => {
+      const from = speechChunk;
+      const e: { verdict?: EndVerdict; promise: Promise<EndVerdict> } = {
+        promise: opts.endCheck!(() => this.audioFrom(from), ac.sampleRate).catch((): EndVerdict => "unknown"),
+      };
+      void e.promise.then((v) => (e.verdict = v));
+      return e;
+    };
+    // Ends the held utterance once its pause is over (frames may have stopped: a timer too).
+    const settle = (p: NonNullable<typeof pendingEnd>, stalled = false) => {
+      if (pendingEnd !== p || this.done) return;
+      const left = p.holdUntil - clock;
+      if (left <= 0 || stalled) {
+        pendingEnd = null;
+        this.finish(ac.sampleRate, opts, speechChunk);
+      } else if (!p.timer) {
+        // Frames normally end the hold; this only fires if they stop (a stalled device).
+        p.timer = setTimeout(() => settle(p, true), left + 400);
+      }
+    };
+    const decide = (p: NonNullable<typeof pendingEnd>, v: EndVerdict) => {
+      if (pendingEnd !== p || !p.deciding) return;
+      p.deciding = false;
+      // The gate already waited `endMs` of quiet; hold the rest of this verdict's pause.
+      p.holdUntil = p.at + Math.max(0, endPauseMs(endMs, v, !!opts.patient) - endMs);
+      settle(p);
+    };
 
     // Neural VAD: once its model is loaded, its latest probability is the gate's AND condition.
     const silero = opts.onUtteranceEnd ? new SileroStream(ac.sampleRate, () => undefined) : null;
@@ -237,6 +283,7 @@ export class MicCapture {
       // A mute that raced this frame: the line is dead, drop the frame and release the mic.
       if (!micEnabled()) return this.stop();
       const { pcm, rms } = e.data;
+      clock += frameMs;
       if (!opts.meterOnly) this.chunks.push(pcm);
       micLevel.current += (Math.min(1, rms * 6) - micLevel.current) * 0.5;
       const neural = !!silero?.ready && !silero.failed;
@@ -264,6 +311,30 @@ export class MicCapture {
       }
       const ev = gate.push(levelDb, prob, thrDb);
       meter.speaking = gate.speaking;
+      if (ev === "start" && pendingEnd) {
+        // You went on after the pause: the same utterance carries on (same start, same audio).
+        pendingEnd = null;
+        early = null;
+        quietForCheck = 0;
+        quietRunMs = 0;
+        return;
+      }
+      if (pendingEnd && !gate.speaking) {
+        // Held open: the audio still streams (the phone's final must match the upload).
+        if (opts.onSpeechAudio && streamedTo < this.chunks.length) {
+          opts.onSpeechAudio(this.chunks.slice(streamedTo), ac.sampleRate);
+          streamedTo = this.chunks.length;
+          if (this.done) return;
+        }
+        if (pendingEnd.deciding && clock - pendingEnd.at > END_CHECK_MS) decide(pendingEnd, "unknown");
+        else if (pendingEnd && !pendingEnd.deciding) settle(pendingEnd);
+        return;
+      }
+      if (opts.endCheck && gate.speaking && ev !== "start") {
+        quietForCheck = isQuietFrame(levelDb, prob, thrDb) ? quietForCheck + frameMs : 0;
+        if (quietForCheck === 0) early = null;
+        else if (!early && Number.isFinite(endMs) && quietForCheck >= Math.min(300, endMs * 0.45)) early = startCheck();
+      }
       if (ev === "start") {
         speechAt = performance.now();
         // Keep ~300 ms of pre-roll before the trigger.
@@ -289,7 +360,21 @@ export class MicCapture {
         opts.onSpeechTick({ speechMs: speechFrames * frameMs, quietMs: quietRunMs, rate: ac.sampleRate, audio: () => this.audioFrom(from) });
         if (this.done) return;
       }
-      if (ev === "end") this.finish(ac.sampleRate, opts, speechChunk);
+      if (ev === "end") {
+        const capped = speechAt > 0 && performance.now() - speechAt >= maxMs;
+        if (!opts.endCheck || capped || !Number.isFinite(endMs)) return this.finish(ac.sampleRate, opts, speechChunk);
+        const mine: NonNullable<typeof pendingEnd> = { at: clock, holdUntil: Infinity, deciding: true };
+        pendingEnd = mine;
+        const check = early ?? startCheck();
+        early = null;
+        quietForCheck = 0;
+        if (check.verdict) decide(mine, check.verdict);
+        else {
+          void check.promise.then((v) => decide(mine, v));
+          // Frames may stop (a test, a stalled device): the check's time limit still ends it.
+          setTimeout(() => decide(mine, "unknown"), END_CHECK_MS);
+        }
+      }
     };
 
     // Safety net if the audio thread stalls (device unplugged…): give up after the max utterance.
@@ -488,8 +573,35 @@ export class WhisperStt implements SttEngine {
         onNoSpeech: () => current() && h.onFinal(""),
         onUtteranceEnd: (pcm, rate) => void this.transcribe(pcm, rate, h),
         ...this.liveHooks(h, current, opts?.partials),
+        ...this.smartEnd(opts),
       })
       .catch((e) => current() && h.onError(e instanceof MicLockedError ? MIC_LOCKED_MSG : micErrorMessage(e)));
+  }
+
+  /** The newest caption of this listen (smart end of turn reads it when no fresh check runs). */
+  private lastCaption = "";
+
+  /**
+   * Honesty fix 4: smart end of turn for a normal listen (not one with its own pause: hold to
+   * talk, Brainstorm, a barge-in). At the pause the clip so far gets one quick caption pass (the
+   * desktop's GPU STT; the newest caption otherwise) and `turnVerdict` decides.
+   */
+  private smartEnd(opts?: SttStartOpts): Pick<CaptureOpts, "endCheck" | "patient"> {
+    const vad = useSettings.getState().vad;
+    if (vad?.smartEnd === false || opts?.endSilenceMs !== undefined || opts?.barge) return {};
+    this.lastCaption = "";
+    return {
+      patient: !!vad?.patient,
+      endCheck: async (audio, rate) => {
+        // Live captions running: their newest caption is the words so far (no extra GPU pass).
+        if (this.partials && this.lastCaption.trim()) return turnVerdict(this.lastCaption);
+        if (!isAndroidApp()) {
+          const r = await Promise.race([sttPartial(encodeWav16k(audio(), rate), newCaptureId()).catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), END_CHECK_MS - 100))]);
+          if (r && !r.off && !r.busy && !r.stale) return turnVerdict(r.text);
+        }
+        return turnVerdict(this.lastCaption);
+      },
+    };
   }
 
   /**
@@ -510,6 +622,7 @@ export class WhisperStt implements SttEngine {
     if (captionsOff && !isAndroidApp()) return {};
     const wanted = () => !captionsOff && (partials?.() ?? false);
     const caption = (t: string, stable: string) => {
+      if (current()) this.lastCaption = t;
       if (current() && micEnabled() && wanted()) h.onPartial(t, stable);
     };
     const pausedNow = () => !wanted() || replyStreaming(useVoice.getState());

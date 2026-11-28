@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { Bookmark, BookmarkPlus, CalendarClock, ExternalLink, Loader2, Map as MapIcon, Navigation, Search, X } from "lucide-react";
+import { Bookmark, BookmarkPlus, CalendarClock, ExternalLink, Loader2, Map as MapIcon, Navigation, Search, Smartphone, X } from "lucide-react";
 import { Empty, WidgetHeader } from "@/components/WidgetHeader";
 import type { WidgetProps } from "@/core/widgets/types";
 import { cmd, isTauri, type MapPlace, type MapRoute } from "@/lib/platform";
@@ -235,11 +235,20 @@ export default function RouteMap({ config, setConfig, size }: WidgetProps<RouteM
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                   <Navigation size={13} className="text-amber" />
                   <span className="min-w-0 text-ink">
-                    <b className="font-mono tabular">{fmtDuration(route.durationS)}</b> · {fmtDistance(route.distanceM)} to {shortLabel(dst.label)}
+                    about <b className="font-mono tabular">{fmtDuration(route.durationS)}</b> <span className="text-ink-3">(estimate, no live traffic)</span> · {fmtDistance(route.distanceM)} to {shortLabel(dst.label)}
                   </span>
                   <button onClick={openInMaps} className="pill-glass ml-auto !h-7 fs-11" title="Turn-by-turn in Google Maps (hand off to your phone)">
                     <ExternalLink size={12} /> {fit === "full" && "Open in Maps"}
                   </button>
+                  {!isAndroidApp() && (
+                    <button
+                      onClick={() => void run(async () => (await (await import("@/features/maps/show-route")).sendRouteToPhone(route), setNote("Sent to your phone: open Gabagoul there for directions.")))}
+                      className="pill-glass !h-7 fs-11"
+                      title="Put these directions on your phone (it offers Show on map / Open in Google Maps)"
+                    >
+                      <Smartphone size={12} /> {fit === "full" && "To my phone"}
+                    </button>
+                  )}
                   <button onClick={() => setSaving((v) => !v)} className="pill-glass !h-7 !px-2 fs-11" aria-label="Save route" title="Save this route">
                     <BookmarkPlus size={12} />
                   </button>

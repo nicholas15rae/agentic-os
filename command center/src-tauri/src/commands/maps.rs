@@ -350,7 +350,7 @@ pub(crate) fn fmt_distance(m: f64) -> String {
 pub(crate) fn route_summary(r: &Route) -> String {
     let names: Vec<&str> = r.waypoints.iter().map(|p| short_label(&p.label)).collect();
     let mut out = format!(
-        "Driving {} → {}: about {} for {}. {}\n",
+        "Driving {} → {}: about {} for {} (an estimate: no live traffic). {}\n",
         names.first().copied().unwrap_or("start"),
         names.last().copied().unwrap_or("destination"),
         fmt_duration(r.duration_s),
@@ -807,7 +807,7 @@ mod tests {
     #[test]
     fn route_summary_has_eta_traffic_note_and_link() {
         let s = route_summary(&parse_osrm(&osrm_fixture(), &pts()).unwrap());
-        assert!(s.starts_with("Driving Union Station, Front Street → 123 King Street West, Toronto: about 13 min for 5.2 km."), "{s}");
+        assert!(s.starts_with("Driving Union Station, Front Street → 123 King Street West, Toronto: about 13 min for 5.2 km (an estimate: no live traffic)."), "{s}");
         assert!(s.contains("no live traffic"));
         assert!(s.contains("2. Turn left onto King Street West (5.1 km)"));
         assert!(s.contains("Open in Maps: https://www.google.com/maps/dir/"));

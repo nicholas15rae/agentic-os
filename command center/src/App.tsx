@@ -17,6 +17,7 @@ import { PageSwitcher } from "@/shell/PageSwitcher";
 import { useNav, type Section } from "@/stores/nav";
 import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
 import { startPhoneWatchers, startReportForwarder } from "@/features/notify/smart-notify";
+import { startHandoffOffers } from "@/features/maps/show-route";
 import { useLayout } from "@/core/widgets/layout-store";
 import { useMyApps } from "@/features/myapps/store";
 import { cc } from "@/lib/cc-api";
@@ -112,6 +113,8 @@ function MainApp() {
   // Section 27.2: the desktop forwards agent reports / urgent trading alerts to the phone; the
   // phone watches money owed, unpaid commissions and bookings.
   useEffect(() => (isDesktopApp() ? startReportForwarder() : isAndroidApp() ? startPhoneWatchers() : undefined), []);
+  // Tony + Maps: directions the PC sent to this phone (Show on map / Open in Google Maps).
+  useEffect(() => (isAndroidApp() ? startHandoffOffers() : undefined), []);
   return (
     <>
       <WallpaperSlideshow />

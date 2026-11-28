@@ -80,5 +80,11 @@ let listening = false;
 export function listenForRoutes(): void {
   if (listening || !isTauri()) return;
   listening = true;
-  void onNativeEvent<MapRoute>("map-route", (r) => useMapRoute.getState().receiveRoute(r));
+  void onNativeEvent<MapRoute>("map-route", (r) => {
+    const before = useMapRoute.getState().rev;
+    useMapRoute.getState().receiveRoute(r);
+    // A new route (Tony's maps.route, e.g. "I've got to get to the Elgin for a gig"): open the
+    // Maps widget with it drawn, wherever Nic is. An echo of the widget's own search changes nothing.
+    if (useMapRoute.getState().rev !== before) void import("./show-route").then((m) => m.showMapsWidget());
+  });
 }

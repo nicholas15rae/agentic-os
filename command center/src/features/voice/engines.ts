@@ -3,7 +3,7 @@ import { useSettings } from "@/stores/settings";
 import { micLevel, useVoice, voiceLevel } from "./voice-store";
 import { speechStarted } from "./speech-start";
 import { SileroStream, preloadSilero } from "./silero";
-import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, Gate, dbfs, isQuietFrame, thresholdFor } from "./vad-gate";
+import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, Gate, dbfs, fastEndFor, isQuietFrame, thresholdFor } from "./vad-gate";
 import { PARTIAL_MIN_MS, PARTIAL_QUIET_MS, PartialLoop, newCaptureId, partialMsFrom, replyStreaming, sttPartial, type SpeechTick } from "./stt-partials";
 import { endPauseMs, turnVerdict, type EndVerdict } from "./end-of-turn";
 import { PhoneSttStream, streamFinalMs, streamUrl } from "./stt-stream";
@@ -34,6 +34,21 @@ export async function transcribeWav(wav: Uint8Array): Promise<string> {
 import type { SpeakOpts, TtsEngine } from "./tts-types";
 import { FallbackTts } from "./tts-fallback";
 import { PinCache, unpinEverywhere } from "./tts-pin";
+import { playStream, streamable, type StreamHandle, type StreamStart } from "./tts-stream";
+import { EarlyFinal } from "./stt-early";
+
+/** Tauri's invoke + Channel for `tts_stream` (loaded lazily, like `native`). */
+async function streamIpc() {
+  const core = await import("@tauri-apps/api/core");
+  return {
+    invoke: (c: string, a: Record<string, unknown>) => core.invoke<StreamStart>(c, a),
+    channel: (on: (b: ArrayBuffer) => void) => {
+      const ch = new core.Channel<ArrayBuffer | number[]>();
+      ch.onmessage = (m) => on(m instanceof ArrayBuffer ? m : new Uint8Array(m).buffer);
+      return ch;
+    },
+  };
+}
 
 // Re-exported so existing importers (`voice-controller.ts` et al.) are unaffected by
 // the split — these three live in their own files so they're testable under Vitest
@@ -227,7 +242,11 @@ export class MicCapture {
     // `Infinity` disables either check (continuous mode never ends on silence or a time cap).
     const endMs = opts.endSilenceMs ?? vad.endSilenceMs;
     const maxMs = opts.maxUtteranceMs ?? vad.maxUtteranceMs;
-    const gate = new Gate(frameMs, endMs, maxMs);
+    // Latency pass: the shorter Silero-checked wait, only for a listen that uses the global pause
+    // (a caller's own pause, e.g. a barge-in or Brainstorm dictation, is left as it is).
+    const lat = useSettings.getState().latency;
+    const fastMs = opts.endSilenceMs === undefined ? fastEndFor(lat?.smartEnd, lat?.smartEndMs, endMs) : null;
+    const gate = new Gate(frameMs, endMs, maxMs, fastMs);
     const meter = this.meter;
     let floorDb = -100;
     let frames = 0;
@@ -548,6 +567,8 @@ export class WhisperStt implements SttEngine {
   /** This capture's live captions (desktop) and its stream to the gateway (phone). */
   private partials: PartialLoop | null = null;
   private stream: PhoneSttStream | null = null;
+  /** Latency pass: Whisper started in your pause (`latency.earlyStt`, desktop only). */
+  private early: EarlyFinal | null = null;
 
   constructor() {
     // Load Silero now so the first utterance is already judged by the neural VAD.
@@ -561,6 +582,16 @@ export class WhisperStt implements SttEngine {
     this.handlers = h;
     h.onPhase?.("waiting");
     const current = () => this.handlers === h;
+    const live = this.liveHooks(h, current, opts?.partials);
+    const early = !isAndroidApp() && useSettings.getState().latency?.earlyStt ? new EarlyFinal((pcm, rate) => transcribeWav(encodeWav16k(pcm, rate))) : null;
+    this.early = early;
+    const captionTick = live.onSpeechTick;
+    const onSpeechTick: CaptureOpts["onSpeechTick"] = early
+      ? (t) => {
+          if (current() && micEnabled()) early.tick(t);
+          captionTick?.(t);
+        }
+      : captionTick;
     this.mic
       .start({
         record: true,
@@ -572,7 +603,8 @@ export class WhisperStt implements SttEngine {
         onSpeechStart: () => current() && h.onPhase?.("speech"),
         onNoSpeech: () => current() && h.onFinal(""),
         onUtteranceEnd: (pcm, rate) => void this.transcribe(pcm, rate, h),
-        ...this.liveHooks(h, current, opts?.partials),
+        ...live,
+        onSpeechTick,
         ...this.smartEnd(opts),
       })
       .catch((e) => current() && h.onError(e instanceof MicLockedError ? MIC_LOCKED_MSG : micErrorMessage(e)));
@@ -665,6 +697,8 @@ export class WhisperStt implements SttEngine {
 
   /** No caption after this, and the phone's stream (if any) is dropped. */
   private endLive() {
+    this.early?.reset();
+    this.early = null;
     this.partials?.close();
     this.partials = null;
     this.stream?.abort();
@@ -710,6 +744,19 @@ export class WhisperStt implements SttEngine {
         return;
       } catch {
         // No stream / an error / too slow: today's single upload below.
+        if (this.handlers !== h) return;
+        if (!micEnabled()) return h.onFinal("");
+      }
+    }
+    // Latency pass: Whisper already decoded this clip in your pause; nothing was said since.
+    const early = this.early?.take(pcm);
+    this.early = null;
+    if (early) {
+      try {
+        const text = await early;
+        if (this.handlers === h) h.onFinal(micEnabled() ? text.trim() : "");
+        return;
+      } catch {
         if (this.handlers !== h) return;
         if (!micEnabled()) return h.onFinal("");
       }
@@ -897,6 +944,8 @@ export class KokoroTts implements TtsEngine {
   /** The source pause() stopped (its onended must replay, not advance — even after a quick resume). */
   private pausedSrc: AudioBufferSourceNode | null = null;
   private waiters: (() => void)[] = [];
+  /** The first sentence while it streams (`latency.streamTts`). */
+  private streaming: StreamHandle | null = null;
 
   duck(on: boolean) {
     this.ducked = on;
@@ -915,6 +964,7 @@ export class KokoroTts implements TtsEngine {
     } catch {
       /* not started */
     }
+    this.streaming?.stop(); // speak() replays the streamed sentence whole on resume
   }
 
   resume() {
@@ -961,8 +1011,29 @@ export class KokoroTts implements TtsEngine {
     // fresh one, so a failing ElevenLabs call trips this line once instead of per sentence.
     const uOpts: SpeakOpts | undefined = opts?.cache || opts?.utteranceId ? opts : { ...opts, utteranceId: crypto.randomUUID() };
     // Fire all synth requests now; play strictly in order as each resolves.
-    const pending = perSentenceOpts(text, uOpts).map(({ s, opts: sOpts }) => this.synth(s, sOpts).then((bytes) => ac.decodeAudioData(bytes)));
+    const parts = perSentenceOpts(text, uOpts);
+    const decoded = (i: number) => this.synth(parts[i].s, parts[i].opts).then((bytes) => ac.decodeAudioData(bytes));
+    // Latency pass: the first sentence streams (its request goes out first, so it leads the
+    // ElevenLabs lane); the rest are fetched whole as before.
+    let stream: StreamHandle | null = null;
+    if (parts.length && !this.paused && streamable(parts[0].opts, !!useSettings.getState().latency?.streamTts, isAndroidApp())) {
+      const ipc = await streamIpc();
+      if (gen !== this.generation) return;
+      const o = parts[0].opts;
+      stream = playStream(ac, gain, { text: parts[0].s, agent: o?.agent, previousText: o?.previousText, utteranceId: o?.utteranceId, model: o?.model }, ipc.invoke, ipc.channel, () => speechStarted());
+      this.streaming = stream;
+    }
+    const pending: Promise<AudioBuffer>[] = parts.map((_, i) => (i === 0 && stream ? (null as unknown as Promise<AudioBuffer>) : decoded(i)));
     try {
+      if (stream) {
+        const r = await stream.done;
+        if (this.streaming === stream) this.streaming = null;
+        if (gen !== this.generation) return;
+        // Declined (another engine, a cooldown…): the old way. Held mid-sentence: replay it whole.
+        if (!r.streamed || !r.buffer) pending[0] = decoded(0);
+        else if (r.stopped) pending[0] = Promise.resolve(r.buffer);
+        else pending.shift();
+      }
       for (let i = 0; i < pending.length; ) {
         const audio = await pending[i];
         if (gen !== this.generation) return;
@@ -977,7 +1048,7 @@ export class KokoroTts implements TtsEngine {
           src.onended = () => resolve(this.pausedSrc !== src);
           this.current = src;
           src.start();
-          if (i === 0) speechStarted();
+          if (i === 0 && !stream) speechStarted();
         });
         if (gen !== this.generation) return;
         if (finished) i++;
@@ -1004,6 +1075,8 @@ export class KokoroTts implements TtsEngine {
       /* already stopped */
     }
     this.current = null;
+    this.streaming?.stop();
+    this.streaming = null;
     voiceLevel.current = 0;
     this.flushWaiters(); // a speak() waiting out a hold ends (its generation is stale)
   }

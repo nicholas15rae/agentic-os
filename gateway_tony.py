@@ -1321,6 +1321,84 @@ def _route_norm(text: Any) -> str:
     return " ".join(kept.split())
 
 
+# ── Honesty fix 1 (test drive 11-27): no pretend tool calls on the phone either ──────────────
+# The desktop's guard lives in honesty.rs; this is its gateway copy (same words, same switch:
+# tony-fixes.json `honestyGuard`, missing = on). Gateway Tony has NO tools, so any inbox / calendar
+# / booking / money / contact ask gets an honest "only through the desktop app" line with no model
+# call, and a reply that still claims a check is replaced before it's posted.
+_HN_BOOKING = re.compile(r"\b(?:booked|bookings?|gigs?|auditions?|callbacks?|call ?sheets?|deal memos?|on hold|avails?)\b")
+_HN_MONEY = re.compile(r"\b(?:owe|owes|owed|owing|invoices?|invoiced|commissions?|unpaid|paid me|been paid|get paid|got paid|pending payments?|how much (?:did|have|do) i (?:make|made|earn|earned)|hst|gst)\b")
+_HN_CAL = re.compile(r"\b(?:calendar|agenda|schedule|scheduled|appointments?|meetings?|am i (?:free|busy)|whats on (?:today|tonight|tomorrow|this|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|what do i have (?:on|today|tonight|tomorrow|this|next)|what have i got (?:on|today|tonight|tomorrow|this|next)|call time|my day (?:look|looking))\b")
+_HN_CONTACTS = re.compile(r"\b(?:phone number|(?:his|her|their|whats \w+s) number|number for|email address|contact (?:info|details|card)|address for)\b")
+_HN_MAIL = re.compile(r"\b(?:gmail|inbox|e ?mails?|emailed|mail|threads?|replied|reply|replies|respond(?:ed)?|wrote back|write back|got back to me|get back to me|gotten back|sent me|heard back|hear back)\b")
+_HN_POINTER = re.compile(r"\b(?:that|this|the) (?:thread|email|message|one|1|reply)\b|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|latest|\d{1,2}(?:st|nd|rd|th)?) (?:message|email|one|1|reply)\b|\bmessage (?:number )?\d{1,2}\b|\bthe (?:one|1) (?:where|about|from|with)\b")
+_HN_ASK = re.compile(r"^(?:(?:hey|ok|okay|so|and|um|uh|also|then|now|alright|yo|tony)\s+)*(?:what|whats|when|whens|where|wheres|who|whos|which|how|hows|did|do|does|is|isnt|are|was|were|has|have|had|can you|could you|would you|will you|any|anything|check|find|look|search|read|show|pull|tell me|give me|go through|open|see if|let me know)\b")
+_HN_NEGATED = re.compile(r"\b(?:couldnt|cant|cannot|didnt|did not|wasnt able|unable|havent|have not|not able|no access|wont guess|dont have|only through|only get into)\b")
+_HN_CHECKED = re.compile(r"\bi (?:just |already |quickly )?(?:checked|looked|searched|scanned|went through|pulled up|pulled|found|see|can see|read|took a look|had a look|dug through)\b[^.?!]{0,40}\b(?:inbox|e ?mails?|mail|gmail|thread|calendar|schedule|agenda|bookings?|finance|invoices?|contacts?)\b|\b(?:your|the) (?:inbox|calendar|schedule|thread|gmail) (?:shows|says|has)\b|\blooking at your (?:inbox|calendar|schedule|e ?mails?)\b")
+_HN_PROMISE = re.compile(r"\b(?:let me (?:check|look|search|pull|see|dig|find|go through|take a look)|give me (?:a|one|1) (?:sec|second|moment|minute)|hang on (?:while|i)|one sec|bear with me|im (?:checking|looking|searching|pulling)|i(?:ll| will) (?:check|look|search|pull|find) (?:that|it|now|for)|checking (?:now|your|that|the|it|on|in)|pulling (?:up|that|your|it)|looking (?:into|through|at) (?:your|that|it|the)|on it)\b")
+_HN_FACT = re.compile(r"\b\d{1,2}(?::\d{2})? ?(?:am|pm)\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight) (?:at|morning|afternoon|evening)\b|\b\d+ (?:dollars|bucks)\b|\byou (?:have|ve got|got) (?:a|an|one|two|three|four|five|\d+) (?:new |unread )?(?:e ?mails?|messages?|meetings?|appointments?|calls?|events?|bookings?|auditions?|invoices?)\b|\b(?:emailed|replied|wrote back|sent you|got back to you|messaged you)\b|\bsubject\b|\b(?:his|her|their) number is\b")
+_HN_NOUN = {"mail": "your inbox", "calendar": "your calendar", "booking": "your booking emails", "money": "your Finance numbers", "contacts": "your contacts"}
+
+
+def honesty_on() -> bool:
+    """tony-fixes.json `honestyGuard` (missing / unreadable = on), beside providers.json."""
+    f = _read_json(_app_dir() / "tony-fixes.json") or {}
+    return f.get("honestyGuard", True) is not False
+
+
+def fact_domain(text: Any, prev_user: Any = None) -> Optional[str]:
+    """honesty.rs fact_domain: mail | calendar | booking | money | contacts | None. A pointer ("the
+    fifth message") follows Nic's previous line."""
+    n = _route_norm(text)
+    if _HN_BOOKING.search(n):
+        return "booking"
+    if _HN_MONEY.search(n):
+        return "money"
+    if _HN_CAL.search(n):
+        return "calendar"
+    if _HN_CONTACTS.search(n):
+        return "contacts"
+    if _HN_MAIL.search(n):
+        return "mail"
+    if _HN_POINTER.search(n) and prev_user:
+        return fact_domain(prev_user)
+    return None
+
+
+def asks(text: Any) -> bool:
+    """honesty.rs asks: a question or a read command, not a statement ("I emailed Chris")."""
+    t = str(text or "")
+    return "?" in t or bool(_HN_ASK.search(_route_norm(t)))
+
+
+def claims(answer: Any, asked: Optional[str]) -> Optional[str]:
+    """honesty.rs claims: the fact kind `answer` claims to have checked or states, or None."""
+    n = _route_norm(answer)
+    honest = bool(_HN_NEGATED.search(n))
+    if not honest and _HN_CHECKED.search(n):
+        return asked or "mail"
+    if not asked:
+        return None
+    if _HN_PROMISE.search(n):
+        return asked
+    if honest:
+        return None
+    if _HN_FACT.search(n) or (asked == "money" and "$" in str(answer)):
+        return asked
+    return None
+
+
+def honest_desktop_line(domain: str) -> str:
+    return f"Nic, I can only check {_HN_NOUN.get(domain, 'that')} through the desktop app, so I won't guess from here. Open the app on the PC and ask me again."
+
+
+def _prev_user(payload: dict) -> str:
+    for m in reversed(_chat_history(payload.get("history"))):
+        if m.get("role") == "user":
+            return str(m.get("content") or "")
+    return ""
+
+
 def needs_desktop_tools(text: Any) -> bool:
     """A2: the line reads Nic's Gmail or Google Calendar ("check my email for bookings", "what's
     on my calendar", "add the shoot to my calendar"), which only the desktop app can reach. A line
@@ -1382,6 +1460,12 @@ def _answer(turn: _Turn, payload: dict, deadline: float) -> None:
     if needs_desktop_tools(payload.get("text")):
         turn.answer, turn.reason = DESKTOP_TOOLS_LINE, "needs-desktop-tools"
         return
+    # Honesty fix 1: every other fact ask too ("did Chris get back to me?", "what have I got Friday?").
+    guard = honesty_on()
+    asked = fact_domain(payload.get("text"), _prev_user(payload)) if guard else None
+    if asked and asks(payload.get("text")):
+        turn.answer, turn.reason = honest_desktop_line(asked), "honesty-no-tools"
+        return
     # A short maintenance window (a reload): wait it out (bounded), then answer normally.
     if not _wait_out_maintenance(turn, deadline):
         return
@@ -1425,6 +1509,12 @@ def _answer(turn: _Turn, payload: dict, deadline: float) -> None:
         turn.reason = f"stream-{type(e).__name__}"
         raw = turn.stream.raw
     answer = clean_answer(raw)
+    # Honesty fix 1: a reply that still claims a check (gateway Tony has no tools) is replaced; the
+    # posted result is the phone's authoritative answer.
+    if answer and guard:
+        d = claims(answer, asked)
+        if d:
+            answer, turn.reason = honest_desktop_line(d), "honesty-guard"
     if answer:
         turn.answer, turn.provider = answer, ("gateway:engine" if _engine_root(root) else "gateway:lmstudio")
     elif not turn.reason:

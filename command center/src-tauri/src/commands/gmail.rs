@@ -493,7 +493,14 @@ pub(crate) fn message_words(body: &str) -> String {
         regex::Regex::new(r"(?im)^\s*(?:--\s*|__+|sent from my \w+.*|get outlook for \w+.*|sent from (?:yahoo|mail|outlook|gmail).*|this (?:e-?mail|message) (?:and any attachments )?(?:is|may be) confidential.*|confidentiality notice.*)$").unwrap()
     });
     let cut = sig.find(&own).map(|m| &own[..m.start()]).unwrap_or(&own);
-    let tidy: Vec<String> = cut.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    // A sign-off line ("Cheers", "*Best regards,*", "Thanks!") after the message's own words ends
+    // it: the name and title block under it are a signature with no "--" line.
+    static SIGN_OFF: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let sign_off = SIGN_OFF.get_or_init(|| regex::Regex::new(r"(?i)^[\s*_]*(?:cheers|best|best regards|kind regards|warm regards|regards|thanks|thank you|many thanks|thanks again|sincerely|warmly|all the best|talk soon|take care|best wishes)[\s*_,.!]*$").unwrap());
+    let lines: Vec<&str> = cut.lines().collect();
+    let first_text = lines.iter().position(|l| !l.trim().is_empty()).unwrap_or(0);
+    let end = lines.iter().enumerate().position(|(i, l)| i > first_text && sign_off.is_match(l)).unwrap_or(lines.len());
+    let tidy: Vec<String> = lines[..end].iter().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
     let mut out = tidy.join("\n");
     while out.contains("\n\n\n") {
         out = out.replace("\n\n\n", "\n\n");
@@ -1601,6 +1608,11 @@ mod tests {
         let w = message_words("Rate is $850.\n\nCheers,\nChris\n--\nChris Doyle | Doyle Talent");
         assert!(w.contains("$850") && !w.contains("Doyle Talent"), "{w}");
         assert!(!message_words("> only quoted\n> stuff").contains("quoted"));
+        // A sign-off with no "--" (the live thread's "Cheers / Chris / *Chris Strikes*Producer…").
+        assert_eq!(message_words("Thanks Nicholas!\n\nCheers\nChris\n*Chris Strikes*Producer - Director - Editor\nhttp://x.com"), "Thanks Nicholas!");
+        assert_eq!(message_words("Thank you kindly!\n\n*Best regards,*\n*Imperious Team*\n*O:416-826-0722*"), "Thank you kindly!");
+        // A message that IS a thank-you keeps its words.
+        assert_eq!(message_words("Thanks!"), "Thanks!");
     }
 
     #[test]
@@ -1662,3 +1674,46 @@ mod tests {
     }
 }
 
+
+/// Honesty fix 2 live check: Nic's threads of 20+ messages (id, subject, count) for the
+/// whole-thread test, read-only. `TONY_EVAL_DIR`: a scratch copy of the config (never the live
+/// folder). `cargo test --lib live_long_threads -- --ignored --nocapture`
+#[cfg(test)]
+mod live_long_threads {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn live_long_threads() {
+        let dir = std::path::PathBuf::from(std::env::var("TONY_EVAL_DIR").unwrap());
+        let live = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("os.agentic.commandcenter");
+        assert_ne!(dir, live);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::copy(live.join("providers.json"), dir.join("providers.json"));
+        tauri::async_runtime::block_on(async {
+            let state = DispatchState::default();
+            state.load_or_init(&dir);
+            // TONY_THREAD_ID: print that thread's messages (number, sender, date, own words).
+            if let Ok(id) = std::env::var("TONY_THREAD_ID") {
+                let d = script(&state, "read_thread", json!({ "threadId": id }), 20).await.unwrap();
+                for (i, m) in d["messages"].as_array().into_iter().flatten().enumerate() {
+                    println!("[#{}] {} · {}\n{}\n", i + 1, first_str(m, &["from"]).unwrap_or("?"), first_str(m, &["date"]).unwrap_or("?"), compact(&message_words(first_str(m, &["body"]).unwrap_or("")), 500));
+                }
+                return;
+            }
+            for q in ["in:inbox newer_than:365d", "in:sent newer_than:365d", "newer_than:730d"] {
+                let data = script(&state, "search", json!({ "query": q, "limit": 50, "start": 0 }), 30).await.unwrap();
+                let ids: Vec<(String, String)> = data["threads"].as_array().into_iter().flatten().filter_map(|t| Some((t["id"].as_str()?.to_string(), t["subject"].as_str().unwrap_or("").to_string()))).collect();
+                println!("{q}: {} threads", ids.len());
+                for (id, subject) in ids {
+                    if let Ok(d) = script(&state, "read_thread", json!({ "threadId": id }), 20).await {
+                        let n = d["messages"].as_array().map(|m| m.len()).unwrap_or(0);
+                        if n >= 12 {
+                            println!("LONG {n} {id} {subject}");
+                        }
+                    }
+                }
+            }
+        });
+    }
+}

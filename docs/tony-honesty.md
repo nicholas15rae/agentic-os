@@ -22,7 +22,9 @@ Fix 4 (end of turn) lives in the webview's voice settings: Smart end of turn, Pa
 2. **Small talk skips tools is not the cause.** It only fires on a whole-line greeting / thanks of 8 words or fewer. **Route Tony to engine** only swaps the chat backend (`engine_route::effective`); the tool prefetch runs the same.
 3. **The cause:** a line without the planner / router trigger words runs **no tool at all**, while his system prompt still lists Gmail and Calendar under TOOLS. `wants_tools` has no "schedule", "thread", "reply", "get back to me"; the Gmail planner needs an email word plus a read verb; the calendar planner needs "calendar" or "agenda". So "find the thread where I asked Chris…", "did Chris get back to me?", "what have I got Friday?" reach the model with no data, and it answers from history and *says* it checked. Nothing checked a reply that claimed a read with no tool behind it. A reply like "let me look for that thread, one sec" promised a lookup that nothing was running, so it looked like a hang.
 4. **Previews only (fix 2):** `gmail.read_thread` returned only the newest message (3,000 chars) plus a list of earlier senders, and the prompt cap per tool is 2,000 chars, so message 5 of 23 was never visible.
-5. **No turn log:** desktop turns weren't stored anywhere with their tools (steps lived only in the chat bubble), so the recorded test couldn't be replayed from logs.
+5. **Learning mode (found in the live eval, 11-28):** the live `modes.json` has Tony in **Learning** (since 11-27 20:57). Learning runs **no tool at all** by design, and the old code skipped every check there too. Asked "check my email", he answered "Got it, checking your emails now…" with nothing running, exactly the test drive. The guard now covers Learning: a fact ask there gets "I can't check your inbox in Learning mode, Nic: it doesn't run any tools. Switch me to Operations or Executive and ask again."
+6. **Engine down with Route Tony on (11-28 morning):** nothing listens on :1238 after the reboot, while `engine.json` has `route_tony: true` and the engine route has no LM Studio fallback, so desktop Tony's turns may be failing right now. Not changed (the gateway / engine are Nic's call). The live eval ran on a copy of the config with Tony on LM Studio (`qwen/qwen3.5-9b`, loaded).
+7. **No turn log:** desktop turns weren't stored anywhere with their tools (steps lived only in the chat bubble), so the recorded test couldn't be replayed from logs.
 
 ## Fix 1 (built)
 
@@ -67,3 +69,10 @@ Cause found: the live MCP tier is `allow`, so reads weren't raising MCP cards. T
 
 - `honesty::speech_clean` runs on every ElevenLabs request (the text and the `previous_text` stitching context): emoji of every kind (pictographs, symbols, flags, skin tones, joiners, variation selectors, keycaps), markdown (bold / italics / strikethrough, headings, bullets, numbered lists, quotes, rules, check boxes, code, links → their text, images), HTML tags and table pipes. "#5" reads "number 5", "→" reads "to", "2 * 3" reads "2 times 3". A reply that is nothing but emoji isn't sent at all.
 - The webview's `stripForSpeech` (every TTS engine) drops the same emoji ranges now.
+
+## Found in the live eval (11-28), fixed
+
+- **Phone Tony with the desktop closed** (`gateway_tony.py`) had no guard: only lines matching its narrow Gmail / Calendar pattern got the "open the desktop app" line. It now has the same rules (`fact_domain`, `asks`, `claims`; switch `honestyGuard` read from tony-fixes.json): a fact ask gets "Nic, I can only check your calendar through the desktop app, so I won't guess from here…" with no model call, and a reply that still claims a check is replaced before it's posted. Needs a gateway restart to take effect.
+- **The router switched Tony's mode** on "Did anyone email me today?" (Gmail off): `tony.set_mode` was offered on every line. Now only on a line about a mode / way of working.
+- **A real correspondent missing from the name book** (Chris Strikes, 24-message thread, not in the newest 12 threads): a name with no match now gets one `from:<name>` Gmail check; mail found = that's who, none = "who do you mean?".
+- **Signatures with no "--" line** ("Cheers / Chris / *Chris Strikes* Producer…") are trimmed at the sign-off.

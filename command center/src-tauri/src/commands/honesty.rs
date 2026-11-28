@@ -194,6 +194,7 @@ pub fn unbacked_note(d: Domain, failure: Option<&str>) -> String {
 /// What Tony says when a claim was blocked or nothing could run (pure, spoken as is).
 pub fn honest_line(d: Domain, failure: Option<&str>) -> String {
     match failure.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(f) if f == LEARNING_NO_TOOLS => format!("I can't check {} in Learning mode, Nic: it doesn't run any tools. Switch me to Operations or Executive and ask again.", d.noun()),
         Some(f) => {
             let f = f.trim_end_matches('.');
             let f = if f.eq_ignore_ascii_case("timed out") || f.ends_with(" timed out") { "the check timed out" } else { f };
@@ -202,6 +203,9 @@ pub fn honest_line(d: Domain, failure: Option<&str>) -> String {
         None => format!("I didn't actually get into {} that time, Nic, so I won't guess. Want me to try again?", d.noun()),
     }
 }
+
+/// The failure reason of a fact ask in Learning mode (it runs no tool by design).
+pub const LEARNING_NO_TOOLS: &str = "Learning mode runs no tools, so switch me to Operations or Executive and ask again";
 
 /// Correction added to a reply that already streamed out before the guard saw it.
 pub fn correction_line(d: Domain) -> String {
@@ -227,7 +231,7 @@ pub fn claims(answer: &str, asked: Option<Domain>) -> Option<Domain> {
     }
     let asked = asked?;
     // "Let me check / give me a sec": a lookup promised in words that nothing is running.
-    if re(&PROMISE, r"\b(?:let me (?:check|look|search|pull|see|dig|find|go through|take a look)|give me (?:a|one|1) (?:sec|second|moment|minute)|hang on (?:while|i)|(?:one|1) sec|bear with me|im (?:checking|looking|searching|pulling)|i(?:ll| will) (?:check|look|search|pull|find) (?:that|it|now|for)|checking (?:now|your|that))\b").is_match(&n) {
+    if re(&PROMISE, r"\b(?:let me (?:check|look|search|pull|see|dig|find|go through|take a look)|give me (?:a|one|1) (?:sec|second|moment|minute)|hang on (?:while|i)|(?:one|1) sec|bear with me|im (?:checking|looking|searching|pulling)|i(?:ll| will) (?:check|look|search|pull|find) (?:that|it|now|for)|checking (?:now|your|that|the|it|on|in)|pulling (?:up|that|your|it)|looking (?:into|through|at) (?:your|that|it|the)|on it)\b").is_match(&n) {
         return Some(asked);
     }
     if honest {
@@ -445,6 +449,10 @@ mod tests {
         assert_eq!(claims("Let me look for that thread, give me a sec.", Some(Domain::Mail)), Some(Domain::Mail));
         assert_eq!(claims("Chris emailed you on Tuesday about the rate.", Some(Domain::Mail)), Some(Domain::Mail));
         assert_eq!(claims("You owe them $450.", Some(Domain::Money)), Some(Domain::Money));
+        // The live eval's first reply (Learning mode, no tool ran).
+        assert_eq!(claims("Got it, checking your emails now, Nic—let me know if there's something specific you're looking for?", Some(Domain::Mail)), Some(Domain::Mail));
+        assert_eq!(claims("On it, pulling up your calendar.", Some(Domain::Calendar)), Some(Domain::Calendar));
+        assert!(honest_line(Domain::Mail, Some(LEARNING_NO_TOOLS)).contains("in Learning mode"));
     }
 
     #[test]
@@ -605,5 +613,104 @@ mod speech_tests {
             assert_eq!(speech_clean(t), t, "{t}");
         }
         assert_eq!(speech_clean("2 * 3 = 6"), "2 times 3 = 6");
+    }
+}
+
+/// Live eval (Nic's test plan, 11-28): real Tony turns against a COPY of the live config (the live
+/// `%APPDATA%` folder and the gateway's mirror are never written), real Gmail read-only (no send
+/// tool is ever offered, nothing is approved). Env:
+///   TONY_EVAL_DIR    scratch folder for the config copy
+///   TONY_EVAL_IN     questions file: one turn per line; a blank line starts a new conversation
+///   TONY_EVAL_OUT    results JSON
+///   TONY_EVAL_FIXES  on | off (tony-fixes.json in the copy)
+///   TONY_EVAL_GMAIL  connected | off (Gmail + Calendar switched off in the copy's os.json)
+///   TONY_EVAL_NAMES  refresh (build the name book into the copy first)
+/// `cargo test --lib live_honesty_eval -- --ignored --nocapture`
+#[cfg(test)]
+mod live_eval {
+    use super::super::agents::{run_os_turn, OsTurnRequest};
+    use super::super::bridge::BridgeState;
+    use super::super::dispatch::{ChatMessage, DispatchState};
+    use super::super::os_core::OsState;
+    use serde_json::{json, Value};
+
+    #[test]
+    #[ignore]
+    fn live_honesty_eval() {
+        let env = |k: &str| std::env::var(k).unwrap_or_default();
+        let live = std::path::PathBuf::from(env("APPDATA")).join("os.agentic.commandcenter");
+        let dir = std::path::PathBuf::from(env("TONY_EVAL_DIR"));
+        assert!(!dir.as_os_str().is_empty() && dir != live, "TONY_EVAL_DIR must be a scratch folder");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["providers.json", "os.json", "engine.json", "fastpath.json", "permissions.json", "businesses.json", "modes.json", "handoff-cues.json", "name-hints.json"] {
+            let _ = std::fs::copy(live.join(f), dir.join(f));
+        }
+        let on = env("TONY_EVAL_FIXES") != "off";
+        let fixes = if on { super::TonyFixes::default() } else { super::TonyFixes { honesty_guard: false, full_threads: false, reads_no_confirm: false, name_match: false, tts_clean: false } };
+        super::write(&dir, &fixes).unwrap();
+        // The built-in engine isn't running on this PC right now: the copy sends Tony to LM Studio.
+        if env("TONY_EVAL_ENGINE") != "on" {
+            let p = dir.join("engine.json");
+            if let Ok(t) = std::fs::read_to_string(&p) {
+                let mut v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).unwrap();
+                v["route_tony"] = json!(false);
+                v["route_agents"] = json!(false);
+                v["enabled"] = json!(false);
+                std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+            }
+        }
+        if env("TONY_EVAL_GMAIL") == "off" {
+            let p = dir.join("os.json");
+            let t = std::fs::read_to_string(&p).unwrap();
+            let mut v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).unwrap();
+            for m in v["mcps"].as_array_mut().unwrap() {
+                if m["id"] == "gmail" || m["id"] == "calendar" {
+                    m["enabled"] = json!(false);
+                }
+            }
+            std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        }
+        let questions = std::fs::read_to_string(env("TONY_EVAL_IN")).unwrap().trim_start_matches('\u{feff}').to_string();
+        // TONY_EVAL_MODE: run the copy in that Tony mode (default: the live one).
+        if !env("TONY_EVAL_MODE").is_empty() {
+            let p = dir.join("modes.json");
+            let t = std::fs::read_to_string(&p).unwrap();
+            let mut v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).unwrap();
+            v["active_mode_id"] = json!(env("TONY_EVAL_MODE"));
+            std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        }
+        tauri::async_runtime::block_on(async {
+            let state = DispatchState::default();
+            state.load_or_init(&dir);
+            let os = OsState::default();
+            os.load_or_init(&dir, &dir);
+            let bridge = BridgeState::default();
+            if env("TONY_EVAL_NAMES") == "refresh" {
+                match super::super::names::refresh(&state, &os).await {
+                    Ok(b) => println!("NAME BOOK: {} names", b.names.len()),
+                    Err(e) => println!("NAME BOOK failed: {e}"),
+                }
+            }
+            let mut out = Vec::new();
+            for convo in questions.replace('\r', "").split("\n\n") {
+                let mut history: Vec<ChatMessage> = Vec::new();
+                for q in convo.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+                    let req: OsTurnRequest = serde_json::from_value(json!({ "text": q, "role": "general", "history": history.iter().map(|m| json!({ "role": m.role, "content": m.content })).collect::<Vec<_>>() })).unwrap();
+                    let t0 = std::time::Instant::now();
+                    let r = run_os_turn(&state, &os, &bridge, req, None).await;
+                    let ms = t0.elapsed().as_millis() as u64;
+                    let (answer, steps, tool) = match &r {
+                        Ok(r) => (r.answer.clone(), r.steps.iter().map(|s| json!({ "kind": s.kind, "to": s.to, "ok": s.ok, "ms": s.ms as u64, "text": s.text.chars().take(1500).collect::<String>() })).collect::<Vec<_>>(), r.tool.clone()),
+                        Err(e) => (format!("ERROR: {e}"), vec![], None),
+                    };
+                    println!("Q: {q}\nA: {answer}\n   tool={tool:?} {ms}ms\n");
+                    history.push(ChatMessage::new("user", q.to_string()));
+                    history.push(ChatMessage::new("assistant", answer.clone()));
+                    out.push(json!({ "q": q, "answer": answer, "tool": tool, "ms": ms, "steps": steps }));
+                }
+            }
+            std::fs::write(env("TONY_EVAL_OUT"), serde_json::to_string_pretty(&out).unwrap()).unwrap();
+        });
     }
 }

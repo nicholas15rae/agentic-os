@@ -931,6 +931,7 @@ fn router_line_needs(server: &str, text: &str, norm: &str) -> bool {
     static FILES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static GIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static MEDIA: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MODE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = |cell: &'static std::sync::OnceLock<regex::Regex>, pat: &str| cell.get_or_init(|| regex::Regex::new(pat).unwrap());
     match server {
         "weather" => re(&WEATHER, r"\b(weather|forecast|temperature|rain(ing|y)?|snow(ing|y)?|wind(y)?|sunny|degrees|umbrella|humid(ity)?|outside)\b").is_match(norm),
@@ -942,6 +943,9 @@ fn router_line_needs(server: &str, text: &str, norm: &str) -> bool {
         "git" => re(&GIT, r"\b(git|repo|repository|commits?|branch(es)?|diff)\b").is_match(norm),
         // Tony's read-only infrastructure status: only on a line about the droplet, Docker, n8n…
         super::infra_status::SERVER => infra_line(norm),
+        // Tony's own mode switch: only on a line about a mode or a way of working. Offered on every
+        // line, the router picked it for "did anyone email me today?" with Gmail off (live eval 11-28).
+        "tony" => re(&MODE, r"\b(modes?|coach|coaching|executive|builder|brainstorm(?:ing)?|learning|surface|solo|operations|gabagool|act like|be my|switch (?:to|into|over)|lets just chat|just chat|high level|strategy|motivat\w*)\b").is_match(norm),
         "shotcut" | "media-forge" => re(&MEDIA, r"\b(video|videos|edit|editing|render|clips?|reels?|captions?|thumbnails?|photos?|timeline|shotcut|media|footage|transcribe|scenes?|self tape)\b").is_match(norm),
         other => router_keyword_ok(other, norm),
     }
@@ -1995,6 +1999,23 @@ async fn prefetch_core(
                     let _ = out.call(state, os, bridge, "gmail.search", &json!({ "query": query, "limit": 5 }), approved, agent, Duration::from_secs(15)).await;
                     return out;
                 }
+                NamePlan::Probe { query, ask } => {
+                    // Not in the book: one look for mail FROM that name (the book only holds the
+                    // newest senders). Mail found = that's who; none = ask, never a broader guess.
+                    out.steps.push(step("verify", "os", "gmail.search", format!("name not in the book: checking for mail {query}"), true, 0));
+                    let found = out.call(state, os, bridge, "gmail.search", &json!({ "query": query, "limit": 5 }), approved, agent, Duration::from_secs(15)).await;
+                    if found.as_deref().is_some_and(|r| !r.starts_with("No emails found")) {
+                        out.name_note = Some("NAME: that name isn't in Nic's contacts, but Gmail has mail from it (above); use only that.".into());
+                        return out;
+                    }
+                    if out.failure.is_none() {
+                        out.block.clear();
+                        out.used = None;
+                        out.verbatim = Some(ask);
+                        out.verbatim_reason = Some("name check (asked instead of guessing)");
+                    }
+                    return out;
+                }
                 NamePlan::Ask(line) => {
                     out.steps.push(step("verify", "os", "names", "name not sure: asked Nic instead of searching a guess", true, 0));
                     out.verbatim = Some(line);
@@ -2108,8 +2129,10 @@ async fn honesty_tail(state: &DispatchState, os: &OsState, bridge: &BridgeState,
 pub(crate) enum NamePlan {
     /// Search by the matched sender; `note` tells Tony which name he used.
     Search { query: String, note: String },
-    /// Ask Nic (unsure, or nobody close): a fixed reply, no search.
+    /// Ask Nic (unsure between two): a fixed reply, no search.
     Ask(String),
+    /// Nobody close in the book: look for mail FROM that name only; no hit = `ask`.
+    Probe { query: String, ask: String },
 }
 
 /// Honesty fix 5 (reads the local name book): None when the line isn't a mail ask about a named
@@ -2131,7 +2154,11 @@ pub(crate) fn name_plan_with(book: &super::names::NameBook, text: &str, prev_use
     Some(match super::names::match_name(&heard, book) {
         NameMatch::Use(e) => NamePlan::Search { query: super::names::sender_query(&e, &super::honesty::search_terms(text, os_name)), note: super::names::used_note(&heard, &e) },
         NameMatch::Two(a, b) => NamePlan::Ask(super::names::ask_two_line(&heard, &a, &b)),
-        NameMatch::Unknown => NamePlan::Ask(super::names::ask_unknown_line(&heard)),
+        NameMatch::Unknown => {
+            let who = if heard.contains(' ') { format!("from:\"{heard}\"") } else { format!("from:{heard}") };
+            let rest = super::honesty::search_terms(text, os_name).split_whitespace().filter(|w| !heard.split(' ').any(|h| h.eq_ignore_ascii_case(w))).collect::<Vec<_>>().join(" ");
+            NamePlan::Probe { query: if rest.is_empty() { who } else { format!("{who} {rest}") }, ask: super::names::ask_unknown_line(&heard) }
+        }
     })
 }
 
@@ -2843,9 +2870,11 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     // Honesty fix 1: what answered this turn, what Nic asked about, and whether that has a tool
     // result behind it. An unbacked ask holds the reply back (no streaming) until it is checked.
     let ok_tools: Vec<String> = pre.steps.iter().filter(|s| s.kind == "tool" && s.ok && s.to != "router").map(|s| s.to.clone()).collect();
-    let pre_failure = pre.failure.as_ref().map(|(_, e)| e.clone());
+    // Learning mode runs no tool at all: a fact ask there is answered honestly too (test drive 11-27:
+    // Tony was in Learning when he "checked" Gmail).
+    let pre_failure = pre.failure.as_ref().map(|(_, e)| e.clone()).or_else(|| learning.then(|| super::honesty::LEARNING_NO_TOOLS.to_string()));
     let pre_name_note = pre.name_note.clone();
-    let asked = if role == "general" && fixes.honesty_guard && comms_thread.is_none() && !learning { super::honesty::fact_domain(&plan_text, prev_user.as_deref()) } else { None };
+    let asked = if role == "general" && fixes.honesty_guard && comms_thread.is_none() { super::honesty::fact_domain(&plan_text, prev_user.as_deref()) } else { None };
     let unbacked = asked.filter(|d| !ok_tools.iter().any(|t| d.backed_by(t)));
     {
         let offered: Vec<String> = pre.tools.iter().map(|t| t.name.clone()).collect();
@@ -3275,7 +3304,7 @@ APPROVED: Nic already approved this on its card. Never ask him to confirm it aga
         None => ensure_prose(state, os, &msgs, content).await,
     };
     // Honesty fix 1: a reply that claims a check, or states a fact, that no tool backed this turn.
-    let answer_text = if role == "general" && fixes.honesty_guard && !learning {
+    let answer_text = if role == "general" && fixes.honesty_guard {
         let (a, blocked) = guard_reply(answer_text, asked, &ok_tools, held, pre_failure.as_deref());
         if let Some(d) = blocked {
             steps.push(step("verify", "os", "user", format!("honesty guard: the reply claimed {} with no tool result this turn, so it was {}", d.noun(), if held { "replaced" } else { "corrected" }), false, 0));
@@ -7390,7 +7419,12 @@ mod turn_context_tests {
         // Unsure: the top two, no search.
         assert!(matches!(name_plan_with(&book, "any emails from Kat?", None, &tools, "Tony"), Some(NamePlan::Ask(l)) if l.contains("Katie Brennan") && l.contains("Kate Brenner")));
         // Nobody close: ask, never search a guess.
-        assert!(matches!(name_plan_with(&book, "did Rodrigo reply?", None, &tools, "Tony"), Some(NamePlan::Ask(l)) if l.contains("won't search a guess")));
+        // Nobody close in the book: only mail FROM that name is looked for; none = ask.
+        assert!(matches!(name_plan_with(&book, "did Rodrigo reply?", None, &tools, "Tony"), Some(NamePlan::Probe { query, ask }) if query == "from:Rodrigo" && ask.contains("won't search a guess")));
+        // The router never gets Tony's mode switch for an email question (live eval 11-28).
+        let offered = router_offer(&tools_of(&["tony.set_mode", "gmail.recent"]), "Did anyone email me today?", "Tony").iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(offered, ["gmail.recent"]);
+        assert_eq!(router_offer(&tools_of(&["tony.set_mode"]), "act like my coach for a bit", "Tony").len(), 1);
         // Not a mail ask, no name, no book, or no Gmail search: the normal path.
         assert!(name_plan_with(&book, "what's the weather", None, &tools, "Tony").is_none());
         assert!(name_plan_with(&book, "check my email", None, &tools, "Tony").is_none());

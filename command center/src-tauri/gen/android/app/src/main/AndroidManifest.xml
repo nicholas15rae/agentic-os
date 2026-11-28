@@ -7,6 +7,14 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Hold-to-switch: the light haptic tick (navigator.vibrate needs it in the WebView). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Pairing QR scan (and receipt photos): the WebView's camera request is passed to Android
+         only for a permission declared here; without it the scanner was denied with no prompt. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Maps "you are here" and location reminders (Section 27.5); asked at first use. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

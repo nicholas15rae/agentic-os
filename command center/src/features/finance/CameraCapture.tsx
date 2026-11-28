@@ -38,7 +38,15 @@ export function CameraCapture({ mode, onCapture, onQr }: { mode: "document" | "q
           setLive(true);
         }
       })
-      .catch((e) => setErr(e?.name === "NotAllowedError" ? "Camera permission denied." : "No camera available."));
+      .catch((e) =>
+        setErr(
+          e?.name === "NotAllowedError"
+            ? mode === "qr"
+              ? "Camera permission denied. Allow Camera for Gabagoul in Android Settings → Apps, or type the code shown on the desktop."
+              : "Camera permission denied. Allow Camera for Gabagoul in Android Settings → Apps."
+            : "No camera available.",
+        ),
+      );
     return () => {
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());

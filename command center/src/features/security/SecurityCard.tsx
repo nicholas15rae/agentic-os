@@ -9,6 +9,8 @@ import { DevicesCard } from "./Devices";
 import { AUDIT_FILTERS, clampMinutes, filterAudit, IDLE_LOCK_LIMITS, REAUTH_LIMITS, type AuditFilter } from "./audit-filter";
 import { encodeQr, qrSvgPath } from "./qr";
 import { CameraCapture } from "@/features/finance/CameraCapture";
+import { gateway } from "@/lib/gateway";
+import { formatPairCode, isShortPairCode, makePairCode, normPairCode } from "./pair-code";
 
 /** The desktop's pairing QR text (companion.rs `pair_payload`). */
 const isPairingCode = (t: string) => t.trim().startsWith("gbgpair1|");
@@ -53,7 +55,12 @@ export function SecurityCard() {
     setBusy(true);
     setMsg(null);
     try {
-      setStatus(await withStepUp(() => securityApi.companionStoreKey(code.trim())));
+      // A typed 8-character code: trade it at the gateway for the same payload the QR carries.
+      let payload = code.trim();
+      if (isShortPairCode(payload)) {
+        payload = (await gateway<{ payload: string }>("/api/security/companion/pair-claim", { method: "POST", body: JSON.stringify({ code: normPairCode(payload) }) })).payload;
+      }
+      setStatus(await withStepUp(() => securityApi.companionStoreKey(payload)));
       setKey("");
       setMsg("Paired: this device can now approve desktop unlocks.");
     } catch (e) {
@@ -91,15 +98,16 @@ export function SecurityCard() {
       {(phone || status.companionDevice) && (
         <div className="mt-3 flex gap-2">
           <Input
-            type="password"
+            type={isShortPairCode(key) || key.length <= 9 ? "text" : "password"}
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            placeholder="Pairing code from the desktop's QR, or a key from `gabagool-cli pair-companion`"
-            className="font-mono"
+            placeholder="Code shown on the desktop (ABCD-2345), or scan its QR"
+            className="font-mono uppercase"
             autoComplete="off"
-            aria-label="Companion pairing key"
+            autoCapitalize="characters"
+            aria-label="Pairing code"
           />
-          <button className="pill-glass" disabled={busy || key.trim().length < 32} onClick={() => void pair()}>
+          <button className="pill-glass" disabled={busy || !(isShortPairCode(key) || key.trim().length >= 32)} onClick={() => void pair()}>
             {busy ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />} Pair
           </button>
           {phone && (
@@ -242,6 +250,13 @@ function PairingQr({ paired }: { paired: boolean }) {
   const [left, setLeft] = useState(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  // Hidden or expired: take the typed code back off the gateway too.
+  useEffect(() => {
+    if (qr || !code) return;
+    setCode(null);
+    void gateway("/api/security/companion/pair-cancel", { method: "POST", body: "{}" }).catch(() => undefined);
+  }, [qr, code]);
   useEffect(() => {
     if (!qr) return;
     const tick = () => {
@@ -262,7 +277,17 @@ function PairingQr({ paired }: { paired: boolean }) {
     setBusy(true);
     setNote(null);
     try {
-      setQr(await withStepUp(() => securityApi.companionPairQr()));
+      const q = await withStepUp(() => securityApi.companionPairQr());
+      setQr(q);
+      // The typed fallback: park the same payload at the gateway under a short code.
+      const c = makePairCode();
+      try {
+        await gateway("/api/security/companion/pair-offer", { method: "POST", body: JSON.stringify({ code: c, payload: q.payload, expiresAt: q.expiresAt }) });
+        setCode(c);
+      } catch {
+        setCode(null);
+        setNote("The typed code needs the gateway's next restart; scan the QR for now.");
+      }
     } catch (e) {
       setNote(errText(e));
     } finally {
@@ -282,9 +307,19 @@ function PairingQr({ paired }: { paired: boolean }) {
           <svg viewBox={`0 0 ${svg.viewBox} ${svg.viewBox}`} className="size-48 rounded-md bg-white" role="img" aria-label="Companion pairing QR code" shapeRendering="crispEdges">
             <path d={svg.path} fill="#000" />
           </svg>
-          <span className="font-mono text-ink-3" aria-live="polite">
-            expires in {left}s
-          </span>
+          <div className="space-y-1">
+            {code && (
+              <>
+                <p className="text-ink-3">Or type this on the phone:</p>
+                <p className="select-all font-mono text-2xl tracking-widest text-amber-light" aria-label={`Pairing code ${code.split("").join(" ")}`}>
+                  {formatPairCode(code)}
+                </p>
+              </>
+            )}
+            <p className="font-mono text-ink-3" aria-live="polite">
+              expires in {left}s
+            </p>
+          </div>
         </div>
       )}
       {note && <p className="mt-1 text-ink-3">{note}</p>}

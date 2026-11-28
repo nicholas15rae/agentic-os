@@ -675,6 +675,77 @@ def _require_loopback(request: Request):
         raise HTTPException(403, "desktop (loopback) only")
 
 
+# Typed pairing code, the fallback for the QR. The desktop parks its one-time pairing payload here
+# under a short code; the phone types the code and takes the payload once. Memory only (never on
+# disk), one offer at a time, gone after its 2-minute life or the first claim; 5 wrong codes in a
+# row wipe the offer. The payload is the same one the QR carries, so the desktop still finishes the
+# pairing only after the phone's first fingerprint approval.
+PAIR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
+PAIR_CODE_LEN = 8
+PAIR_MAX_FAILS = 5
+_PAIR: dict[str, Any] = {"hash": None, "payload": None, "exp": 0.0, "fails": 0}
+_PAIR_LOCK = threading.Lock()
+
+
+def norm_pair_code(code: Any) -> str:
+    """'abcd-2345 ' → 'ABCD2345' (pure)."""
+    return "".join(ch for ch in str(code or "").upper() if ch not in " -")
+
+
+def valid_pair_code(code: str) -> bool:
+    return len(code) == PAIR_CODE_LEN and all(ch in PAIR_CODE_ALPHABET for ch in code)
+
+
+def _pair_hash(code: str) -> str:
+    return hashlib.sha256(("gbgpaircode|" + code).encode()).hexdigest()
+
+
+@router.post("/companion/pair-offer")
+async def companion_pair_offer(request: Request):
+    """Desktop (loopback only): park the pairing payload under a short code."""
+    _require_loopback(request)
+    b = await request.json()
+    code, payload = norm_pair_code(b.get("code")), str(b.get("payload", ""))
+    exp = float(b.get("expiresAt") or 0)
+    if not valid_pair_code(code):
+        raise HTTPException(400, "bad pairing code")
+    if not payload.startswith("gbgpair1|") or len(payload) > 2000:
+        raise HTTPException(400, "bad pairing payload")
+    exp = min(exp or _now() + 120, _now() + 180)
+    with _PAIR_LOCK:
+        _PAIR.update(hash=_pair_hash(code), payload=payload, exp=exp, fails=0)
+    return {"ok": True, "expiresAt": exp}
+
+
+@router.post("/companion/pair-cancel")
+async def companion_pair_cancel(request: Request):
+    _require_loopback(request)
+    with _PAIR_LOCK:
+        _PAIR.update(hash=None, payload=None, exp=0.0, fails=0)
+    return {"ok": True}
+
+
+@router.post("/companion/pair-claim")
+async def companion_pair_claim(request: Request):
+    """Phone: trade the typed code for the pairing payload, once."""
+    b = await request.json()
+    code = norm_pair_code(b.get("code"))
+    with _PAIR_LOCK:
+        live = _PAIR["hash"] is not None and _now() <= float(_PAIR["exp"])
+        if not live:
+            _PAIR.update(hash=None, payload=None, exp=0.0, fails=0)
+            raise HTTPException(404, "No pairing code is waiting. Show one on the desktop (Settings → Security).")
+        if not valid_pair_code(code) or not hmac.compare_digest(_pair_hash(code), str(_PAIR["hash"])):
+            _PAIR["fails"] = int(_PAIR["fails"]) + 1
+            if _PAIR["fails"] >= PAIR_MAX_FAILS:
+                _PAIR.update(hash=None, payload=None, exp=0.0, fails=0)
+                raise HTTPException(429, "Too many wrong codes: that pairing code is cancelled. Show a new one on the desktop.")
+            raise HTTPException(404, "That code doesn't match. Check it on the desktop.")
+        payload = _PAIR["payload"]
+        _PAIR.update(hash=None, payload=None, exp=0.0, fails=0)
+    return {"payload": payload}
+
+
 @router.post("/companion/request")
 async def companion_request(request: Request):
     _require_loopback(request)

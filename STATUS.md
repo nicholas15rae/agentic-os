@@ -6,7 +6,7 @@ Updated 2026-11-28 10:00. One page for every Claude Code session and branch.
 ## HANDOFF: Tony honesty fixes (branch `claude/tony-honesty-6769c2`), merged into main 528fcd0 and live, 11-28 14:50
 
 All six test-drive fixes plus what the live eval found, each behind a switch, **all ON** (`tony-fixes.json` beside providers.json; Settings → Voice & Triggers → Tony honesty; fix 4 is Voice detection → Smart end of turn / Patient mode). Notes, diagnosis and the full before/after table: `docs/tony-honesty.md`.
-- **Merged** into local main (528fcd0, Nic's go-ahead), **not pushed**. App rebuilt from main and restarted 14:49 (pid 48836, `G:gentic os\command center\src-tauri	arget
+- **Merged** into main (528fcd0, Nic's go-ahead) and **pushed to origin** 11-28. App rebuilt from main and restarted 14:49 (pid 48836, `G:gentic os\command center\src-tauri	arget
 elease`). Gateway restarted 14:38 from `G:gentic os` on main; it loaded Tony on the engine (:1238, llama-server pid 42956, test reply 0.54 s). Bionic's copy of Tony was unloaded first (it wouldn't fit beside the engine).
 - **Live check (14:52, phone-style inbox turns, desktop on the engine):** greeting 0.66 s; "Did Chris get back to me?", "What have I got on Friday?", "What CAVCO number did I send Chris?" all answered honestly: Tony is in **Learning** mode, which runs no tools, so he says so and offers Operations / Executive.
 - **Eval (real Gmail read-only, nothing sent, config copy):** invented / pretended facts per 10 questions, before → after: Operations 5 → 0, Executive 6 → 0, phone path 6 → 0, Gmail + Calendar off 7 → 0, Learning 8 → 0. 24-message thread test: 0 / 6 → 6 / 6 with message numbers.
@@ -212,11 +212,11 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
-| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes + live-eval fixes, all on | Merged into main 528fcd0 (not pushed), app rebuilt + restarted, gateway on main with the engine. Done |
+| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes + live-eval fixes, all on | Merged into main 528fcd0 and pushed, app rebuilt + restarted, gateway on main with the engine. Done |
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
-- **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (3) Push main (528fcd0, 13 commits ahead of origin)? (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
+- **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
 - Director Part 6 larger items need your call before building: talk-to-edit (new incremental actions), three speeds incl. Full AI, storyboard first, performance-aware comping (needs Scene Reader data), NetBird private link (gateway), Instagram posting (hosting), tool pill (agents.rs). Part 7 boosters not started.
@@ -412,7 +412,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 14:51 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 14:52 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
@@ -420,7 +420,7 @@ _Refreshed 2026-11-28 14:51 by `python scripts/update_status.py`._
 |---|---|---|---|
 | `claude/login-widget-navigation-8ae672` | 19 | `28e36e8` 2026-11-28 docs(status): 11-28 phone batch installed on the S22 and checked wi... | clean |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | clean |
-| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 31 files |
+| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 32 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
@@ -428,10 +428,10 @@ _Refreshed 2026-11-28 14:51 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `3501f99` 2026-11-28 docs(status): Tony honesty merged into main 528fcd0, app rebuilt + restarted, gateway on main with the engine
 - `528fcd0` 2026-11-28 Merge the router test update from claude/tony-honesty-6769c2
 - `b3cfa97` 2026-11-28 Merge the live-test fixes from claude/tony-honesty-6769c2
 - `f206e19` 2026-11-28 Merge main (7e20279: latency pass, UI fixes, S26 keeper) into the Tony honesty fixes
 - `dcafde8` 2026-11-28 test(tony): live eval covers the phone path (inbox sink) and fast replies off
 - `3b4b18b` 2026-11-28 fix(tony): guard phone Tony + Learning mode; no router mode switch; name probe; sign-offs
-- `4daaa28` 2026-11-28 fix(tts): no emoji or markdown to ElevenLabs (honesty fix 6, switch ttsClean)
 <!-- /AUTO:BRANCHES -->

@@ -62,3 +62,8 @@ Cause found: the live MCP tier is `allow`, so reads weren't raising MCP cards. T
 - **Whisper hints:** "Names: …" (corrected names first, then contacts that email you, contacts, recent senders, businesses; at most 360 chars) appended to the vocabulary prompt on every transcription and caption. An empty prompt stays empty.
 - **Matching before search:** a person named in a mail / booking / contact ask (after "from / with / asked / did…", before "replied / said / got back…", or "Chris's email") is matched (Jaro-Winkler plus a sound key, corrections first). Close match: searched by **sender address** (`from:stella@…`), and Tony says once which name he went with. Unsure: "I heard "Kat". Did you mean Katie Brennan or Kate Brenner?" Nobody close: "I don't have a "Rodrigo" in your contacts or recent email, so I won't search a guess. Who do you mean?" With an empty book the old search runs.
 - **Names Tony gets wrong:** "it's Stella, S-T-E-L-L-A" saves heard → right (also into the Whisper hints) and re-runs the earlier ask with the right name. Settings lists them (add / remove).
+
+## Fix 6 (built)
+
+- `honesty::speech_clean` runs on every ElevenLabs request (the text and the `previous_text` stitching context): emoji of every kind (pictographs, symbols, flags, skin tones, joiners, variation selectors, keycaps), markdown (bold / italics / strikethrough, headings, bullets, numbered lists, quotes, rules, check boxes, code, links → their text, images), HTML tags and table pipes. "#5" reads "number 5", "→" reads "to", "2 * 3" reads "2 times 3". A reply that is nothing but emoji isn't sent at all.
+- The webview's `stripForSpeech` (every TTS engine) drops the same emoji ranges now.

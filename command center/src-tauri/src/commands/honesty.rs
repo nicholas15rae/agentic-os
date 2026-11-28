@@ -519,3 +519,91 @@ mod tests {
         }
     }
 }
+
+// ── Fix 6: nothing but words to ElevenLabs ───────────────────────────────────
+
+/// An emoji / pictograph / its joiners (pure): pictographs, symbols, dingbats, arrows-as-icons,
+/// flags (regional indicators), skin tones, variation selectors, ZWJ, keycaps and tag characters.
+fn emoji_char(c: char) -> bool {
+    matches!(c as u32,
+        0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF | 0x1F1E6..=0x1F1FF
+        | 0xFE00..=0xFE0F | 0x200D | 0x20E3 | 0xE0020..=0xE007F | 0x3030 | 0x303D | 0x3297 | 0x3299
+        | 0x2190..=0x21FF | 0x25A0..=0x25FF | 0x2700..=0x27BF | 0x2934 | 0x2935)
+}
+
+/// Text for ElevenLabs (pure): no emoji, no markdown, no HTML tags, no table pipes; links read as
+/// their text, "#5" as "number 5", "→" as "to". Words and ordinary punctuation are kept.
+pub fn speech_clean(text: &str) -> String {
+    static RULES: std::sync::OnceLock<Vec<(regex::Regex, &'static str)>> = std::sync::OnceLock::new();
+    let rules = RULES.get_or_init(|| {
+        [
+            (r"(?s)```.*?```", " "),
+            (r"`([^`]*)`", "$1"),
+            (r"!\[[^\]]*\]\([^)]*\)", " "),
+            (r"\[([^\]]+)\]\([^)]*\)", "$1"),
+            (r"(?m)^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$", " "),
+            (r"(?m)^\s*(?:[-*_]\s*){3,}$", " "),
+            (r"(?m)^\s{0,3}#{1,6}\s+", ""),
+            (r"(?m)^\s*>+\s?", ""),
+            (r"(?m)^\s*(?:[-*+•]|\d{1,3}[.)])\s+", ""),
+            (r"(?m)^\s*\[[ xX]\]\s+", ""),
+            (r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?/?>", " "),
+            (r"(\*\*|__)(.+?)(?:\*\*|__)", "$2"),
+            (r"~~(.+?)~~", "$1"),
+            (r"(?:^|(?P<l>[\s(]))[*_](?P<w>[^*_\n]+?)[*_](?:(?P<r>[\s).,!?;:])|$)", "$l$w$r"),
+            (r"#(\d)", "number $1"),
+            (r"(\d)[ \t]*\*[ \t]*(\d)", "$1 times $2"),
+            (r"[ \t]*\|[ \t]*", ", "),
+            (r"\s*→\s*", " to "),
+        ]
+        .into_iter()
+        .map(|(p, r)| (regex::Regex::new(p).unwrap(), r))
+        .collect()
+    });
+    // "A → B" reads "A to B" (before the arrow range goes with the emoji).
+    let mut s: String = text.replace('→', " to ").chars().filter(|c| !emoji_char(*c)).collect();
+    for (re, rep) in rules {
+        s = re.replace_all(&s, *rep).into_owned();
+    }
+    // Stray markdown characters left on their own.
+    let s: String = s.chars().map(|c| if matches!(c, '*' | '`' | '~' | '#') { ' ' } else { c }).collect();
+    let s = s
+        .split('\n')
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(|c: char| c == ',' || c == ' ').to_string())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    s.trim_matches(|c: char| c == ',' || c.is_whitespace()).replace(" ,", ",").replace(",,", ",")
+}
+
+#[cfg(test)]
+mod speech_tests {
+    use super::speech_clean;
+
+    #[test]
+    fn emoji_never_reach_elevenlabs() {
+        assert_eq!(speech_clean("Got it, Nic! 👍🏽 Booked for Friday 🎬✨"), "Got it, Nic! Booked for Friday");
+        assert_eq!(speech_clean("Flag 🇨🇦 and family 👨‍👩‍👧 and keycap 5️⃣ done ✅"), "Flag and family and keycap 5 done");
+        assert_eq!(speech_clean("☀️ Sunny, ⭐ great"), "Sunny, great");
+    }
+
+    #[test]
+    fn markdown_never_reaches_elevenlabs() {
+        assert_eq!(speech_clean("**Chris** replied in *message 5*: the rate is `$850`."), "Chris replied in message 5: the rate is $850.");
+        assert_eq!(speech_clean("## Today\n- Shoot at 7 AM\n- Call Sam\n1. Pack"), "Today\nShoot at 7 AM\nCall Sam\nPack");
+        assert_eq!(speech_clean("See [the call sheet](https://x.y/z) ~~not this~~"), "See the call sheet not this");
+        assert_eq!(speech_clean("> quoted line\n---\nAfter"), "quoted line\nAfter");
+        assert_eq!(speech_clean("| Day | Time |\n|---|---|\n| Fri | 7 AM |"), "Day, Time\nFri, 7 AM");
+        assert_eq!(speech_clean("In message #5 <b>Chris</b> said yes"), "In message number 5 Chris said yes");
+        assert_eq!(speech_clean("Toronto → Pinewood"), "Toronto to Pinewood");
+        assert_eq!(speech_clean("```rust\nfn x() {}\n```\nDone"), "Done");
+    }
+
+    #[test]
+    fn plain_speech_is_untouched() {
+        for t in ["Hey Nic, nothing new from Chris. Want me to try again?", "It's 5:30 pm, 3 degrees out.", "snake_case stays, 2 times 3 = 6"] {
+            assert_eq!(speech_clean(t), t, "{t}");
+        }
+        assert_eq!(speech_clean("2 * 3 = 6"), "2 times 3 = 6");
+    }
+}

@@ -353,7 +353,16 @@ pub async fn synthesize(state: &DispatchState, p: &Provider, text: &str, voice_i
     let (key, _) = api_key(state, p);
     let key = key.ok_or_else(|| ElevenError::local(format!("no ElevenLabs key — set {ENV_KEY} or run the ElevenLabs onboarding")))?;
     let model = model_override.filter(|m| !m.is_empty()).unwrap_or_else(|| if p.model.is_empty() || p.model == "-" { "eleven_v4" } else { p.model.as_str() });
-    let (query, body) = tts_request(model, text, p.language.as_deref(), previous_text, None);
+    // Honesty fix 6: no emoji or markdown ever reaches ElevenLabs (the stitching context too).
+    let (text, previous_text) = if super::honesty::current(state).tts_clean {
+        (super::honesty::speech_clean(text), previous_text.map(super::honesty::speech_clean).filter(|t| !t.is_empty()))
+    } else {
+        (text.to_string(), previous_text.map(String::from))
+    };
+    if text.trim().is_empty() {
+        return Err(ElevenError::local("nothing to say once emoji and markdown were removed"));
+    }
+    let (query, body) = tts_request(model, &text, p.language.as_deref(), previous_text.as_deref(), None);
     let res = state
         .http
         .post(format!("{}/v1/text-to-speech/{voice_id}/stream?{query}", base(p)))

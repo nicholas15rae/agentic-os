@@ -10,6 +10,7 @@ import { useCueScheduler } from "@/features/cues/cue-runtime";
 import { installSpotifyReauthNotice } from "@/features/integrations/spotify-connect";
 import { Toasts } from "@/components/Toasts";
 import { ShareSheet } from "@/features/share/ShareSheet";
+import { FloatingMap } from "@/features/maps/FloatingMap";
 import { TopBar } from "@/shell/TopBar";
 import { MobileTabs, SideRail } from "@/shell/Navigation";
 import { ReelDock } from "@/shell/ReelDock";
@@ -135,6 +136,7 @@ function MainApp() {
       {section === "command" && <PageSwitcher mobile />}
       <VoiceHUD />
       <ShareSheet />
+      <FloatingMap />
       <ConfirmCard />
       <Toasts />
     </>

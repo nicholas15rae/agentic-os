@@ -230,6 +230,9 @@ pub fn run() {
     // Hold-to-switch haptics through Android's own feedback (commands::haptics).
     #[cfg(mobile)]
     let builder = builder.plugin(commands::haptics::plugin());
+    // Floating map (picture-in-picture): commands::pip.
+    #[cfg(mobile)]
+    let builder = builder.plugin(commands::pip::plugin());
     builder
         .plugin(tauri_plugin_notification::init())
         // Director Suite file picker: open-file dialogs only (capability `dialog:allow-open`).
@@ -544,6 +547,8 @@ pub fn run() {
             commands::share_target::share_read,
             commands::share_target::share_discard,
             commands::haptics::haptic,
+            commands::pip::pip_set,
+            commands::pip::pip_state,
             secrets::secret_status,
             secrets::secret_delete,
             dispatch::providers_list,

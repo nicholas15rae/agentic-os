@@ -81,7 +81,7 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 
 | Session | Working on | Current step |
 |---|---|---|
-| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Stopped at a clean commit (usage limit). Done: Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications, 27.6 battery / data saver (Settings → Appearance; Auto / Always on / Off; pauses 3D views with "Show anyway", live captions, wallpaper rotation; motion runs calm). Next: re-check the saver's paused card in the browser (a render loop was fixed but not re-checked), then 27.5 location reminders, Section 28 coins, Section 29 encryption / PIN plan (wait for Nic's OK), 27B later. Not merged; ask before merging to main |
+| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Stopped at a clean commit (usage limit). Done: Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications, 27.6 battery / data saver (Settings → Appearance; Auto / Always on / Off; pauses 3D views with "Show anyway", live captions, wallpaper rotation; motion runs calm). Saver card re-checked in the browser (paused card, Show anyway, no crash). Phone APK rebuilt from this branch (9f97041) and installed on the S22 (your OK, 11-27 20:16). Next: 27.5 location reminders, Section 28 coins, Section 29 encryption / PIN plan (wait for Nic's OK), 27B later. Not merged; ask before merging to main |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
 | Gabagoul functional pass (section-pass-batch3) | Overnight 11-27 batch (15, 14.6-14.7, 16.2/16.3/16.6, S20.10) | Merged into main, not pushed. Left: 21 setup walkthroughs; parked items below |
@@ -92,7 +92,7 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
 
 ## 3. Waiting on you
-- Login / widgets / phone branch (claude/login-widget-navigation-8ae672): (1) OK to rebuild the phone APK from this branch? Share to Tony, the hold-to-switch buzz and the new Kotlin share plugin only work (and are only compile-checked) after it. (2) Shared videos need the gateway restart (already pending for Finance records) to lift the 15 MB cap to 100 MB. (3) Shared scripts and Director media land in Documents tagged for Scene Reader / the Director; the Director page and Scene Reader don't list them yet (other sessions own those pages). (4) Merge into main when you say.
+- Login / widgets / phone branch (claude/login-widget-navigation-8ae672): (1) The S22 now runs this branch's APK. Android may be asking to allow notifications: tap Allow. Then try it: share a photo or a link from another app → "Send to Tony"; hold the bottom bar and slide. The desktop app still runs main, so the PC keypad and forwarded reports wait for a desktop rebuild. (2) Shared videos need the gateway restart (already pending for Finance records) to lift the 15 MB cap to 100 MB. (3) Shared scripts and Director media land in Documents tagged for Scene Reader / the Director; the Director page and Scene Reader don't list them yet (other sessions own those pages). (4) Merge into main when you say.
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
 - Director Part 6 larger items need your call before building: talk-to-edit (new incremental actions), three speeds incl. Full AI, storyboard first, performance-aware comping (needs Scene Reader data), NetBird private link (gateway), Instagram posting (hosting), tool pill (agents.rs). Part 7 boosters not started.
@@ -204,6 +204,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| Phone APK from claude/login-widget-navigation-8ae672 9f97041 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK (Kotlin ShareTargetPlugin compiled; 431 MB); `adb install -r` Success; Android lists the app for SEND image/jpeg and application/pdf; VIBRATE granted; app up, polls share-target `pending`, created 7 notification channels, registered action types + action listener; crash buffer empty. Not tried by hand: a real share, the hold gesture, a notification tap | 11-27 20:18 |
 | claude/login-widget-navigation-8ae672 (+ 27.2 notifications) | tsc clean; vitest 3,520/3,520 (8 new notification-rule tests). Not tried on the phone (needs the APK) or with a live desktop report (needs the app rebuilt) | 11-27 19:59 |
 | claude/login-widget-navigation-8ae672 (+ 27.1 share to Tony) | tsc clean; vitest 3,512/3,512; cargo share_target 2/2; pytest upload tests 2/2 (new: a phone video uploads). Confirm card checked in the browser at phone width with fake items. The Kotlin plugin and share-sheet entry are NOT compiled or tried yet: they need the APK rebuild (asking first) | 11-27 19:54 |
 | claude/login-widget-navigation-8ae672 (+ widget icons, hold-to-switch) | tsc clean; vitest 3,505/3,505. Browser at phone width: phone window switcher swaps sheets; hold on the bottom bar opens the list (17 items), sliding highlights, release lands on Finance; a short tap still opens its tab; More → Switch list → Travel opens that home page. Not checked on the phone (no APK build) | 11-27 19:47 |
@@ -262,18 +263,14 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-27 20:04 by `python scripts/update_status.py`._
+_Refreshed 2026-11-27 20:18 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/login-widget-navigation-8ae672` | 33 | `455c359` 2026-11-27 feat(phone): Section 27.2 smart notifications | 10 files |
-| `section-26-engine` | 70 | `492853e` 2026-11-27 feat(engine): keeper restarts the engine sidecar after a reboot; ha... | clean |
-| `claude/gabagoul-section-status-225cdd` | 72 | `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, T... | 3 files |
-| `claude/phone-apk-agentic-os-764f34` | 28 | `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on ... | clean |
-| `feat/language-hub` | 27 | `4866634` 2026-11-27 docs(status): section-pass merged into main (f555484) and pushed | clean |
-| `section-pass` | 25 | `f8ce963` 2026-11-27 Merge main (8bb443a: kill switch + options guard) into section-pass | no worktree |
+| `claude/login-widget-navigation-8ae672` | 6 | `9f97041` 2026-11-27 feat(phone): Section 27.6 battery and data saver | 1 files |
+| `section-26-engine` | 1 | `492853e` 2026-11-27 feat(engine): keeper restarts the engine sidecar after a reboot; ha... | clean |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
@@ -281,10 +278,10 @@ _Refreshed 2026-11-27 20:04 by `python scripts/update_status.py`._
 
 **Latest on main**
 
-- `3d2e38d` 2026-11-27 Merge claude/gifted-pascal-abdde6 (GPU session) into main, keeping main's STATUS.md
-- `8bb443a` 2026-11-27 docs(status): trading bridge restarted 17:17 on the kill-switch code
-- `cf44451` 2026-11-27 docs(status): kill switch shipped (8647df7), app restarted 16:25; bridge restart waits on Nic
-- `73ed487` 2026-11-27 docs(status): system.status live check on the 10:41 app, combined main tests
-- `8647df7` 2026-11-27 Merge the kill switch + options guard hardening (claude/practical-elbakyan-0f96f1) into main
-- `4e69152` 2026-11-27 docs(status): app restarted on main 0418649, system.status live and checked
+- `0a3cb36` 2026-11-27 docs(status): handoff: S26 merged on this branch, tests, switches changed, gateway restart plan
+- `8852576` 2026-11-27 fix(engine): tests never read the live engine.json; gateway Tony reads the switch from its own config dir
+- `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, Tony's fast path (every switch off)
+- `1611bde` 2026-11-27 docs: section-pass master doc in docs/ (PDF + text copy); STATUS: drop finished 6 and 23 from Not started, clear stale push question
+- `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on the S22
+- `4866634` 2026-11-27 docs(status): section-pass merged into main (f555484) and pushed
 <!-- /AUTO:BRANCHES -->

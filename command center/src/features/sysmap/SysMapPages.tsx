@@ -3,6 +3,7 @@ import { PAGES, useSysMap } from "./sysmap-store";
 import { SchematicFlowchart } from "./SchematicFlowchart";
 import { DeepInspector } from "./DeepInspector";
 import { PHONE_LITE } from "@/lib/phone-lite";
+import { SaverPause } from "@/components/SaverPause";
 
 /** three.js + R3F for Page 3 live in their own chunk, fetched only when Page 3 opens. */
 const OrbitalEcosystem = lazy(() => import("./OrbitalEcosystem"));
@@ -80,11 +81,13 @@ export function SysMapCanvasPage({ page }: { page: 2 | 3 }) {
       {page === 2 || PHONE_LITE ? (
         <SchematicFlowchart />
       ) : (
-        <GlBoundary>
-          <Suspense fallback={<p className="grid h-full place-items-center fs-12 text-ink-3">Loading the orbital map…</p>}>
-            <OrbitalEcosystem />
-          </Suspense>
-        </GlBoundary>
+        <SaverPause what="The 3D orbital map" id="orbital">
+          <GlBoundary>
+            <Suspense fallback={<p className="grid h-full place-items-center fs-12 text-ink-3">Loading the orbital map…</p>}>
+              <OrbitalEcosystem />
+            </Suspense>
+          </GlBoundary>
+        </SaverPause>
       )}
       <DeepInspector />
     </div>

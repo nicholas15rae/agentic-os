@@ -33,6 +33,7 @@ export async function transcribeWav(wav: Uint8Array): Promise<string> {
 import type { SpeakOpts, TtsEngine } from "./tts-types";
 import { FallbackTts } from "./tts-fallback";
 import { PinCache, unpinEverywhere } from "./tts-pin";
+import { saverState } from "@/lib/saver";
 
 // Re-exported so existing importers (`voice-controller.ts` et al.) are unaffected by
 // the split — these three live in their own files so they're testable under Vitest
@@ -502,7 +503,8 @@ export class WhisperStt implements SttEngine {
    */
   private liveHooks(h: SttHandlers, current: () => boolean, partials?: () => boolean): Pick<CaptureOpts, "onSpeechTick" | "onSpeechAudio"> {
     const { vad, gatewayUrl } = useSettings.getState();
-    const everyMs = partialMsFrom(vad?.partialMs);
+    // Section 27.6: the battery / data saver pauses live captions (the final transcript still comes).
+    const everyMs = saverState().active ? 0 : partialMsFrom(vad?.partialMs);
     // Captions off: the desktop runs no caption loop; the phone still streams (partials off) so
     // the gateway's final comes from audio it already has instead of a WAV upload over NetBird.
     // Captions are opt-in per listen (`opts.partials`, default no).

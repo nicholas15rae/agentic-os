@@ -81,7 +81,7 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 
 | Session | Working on | Current step |
 |---|---|---|
-| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications done. Next: 27.6 battery / data saver, then 27.5 location. Not merged; ask before merging to main |
+| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Stopped at a clean commit (usage limit). Done: Section 25, widget app icons, hold-to-switch, 27.1 share, 27.2 notifications, 27.6 battery / data saver (Settings → Appearance; Auto / Always on / Off; pauses 3D views with "Show anyway", live captions, wallpaper rotation; motion runs calm). Next: re-check the saver's paused card in the browser (a render loop was fixed but not re-checked), then 27.5 location reminders, Section 28 coins, Section 29 encryption / PIN plan (wait for Nic's OK), 27B later. Not merged; ask before merging to main |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
 | Gabagoul functional pass (section-pass-batch3) | Overnight 11-27 batch (15, 14.6-14.7, 16.2/16.3/16.6, S20.10) | Merged into main, not pushed. Left: 21 setup walkthroughs; parked items below |
@@ -262,15 +262,15 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-27 19:58 by `python scripts/update_status.py`._
+_Refreshed 2026-11-27 20:04 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/login-widget-navigation-8ae672` | 32 | `b820115` 2026-11-27 feat(phone): Section 27.1 Share to Tony (Android share sheet) | 6 files |
+| `claude/login-widget-navigation-8ae672` | 33 | `455c359` 2026-11-27 feat(phone): Section 27.2 smart notifications | 10 files |
 | `section-26-engine` | 70 | `492853e` 2026-11-27 feat(engine): keeper restarts the engine sidecar after a reboot; ha... | clean |
-| `claude/gabagoul-section-status-225cdd` | 72 | `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, T... | 1 files |
+| `claude/gabagoul-section-status-225cdd` | 72 | `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, T... | 3 files |
 | `claude/phone-apk-agentic-os-764f34` | 28 | `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on ... | clean |
 | `feat/language-hub` | 27 | `4866634` 2026-11-27 docs(status): section-pass merged into main (f555484) and pushed | clean |
 | `section-pass` | 25 | `f8ce963` 2026-11-27 Merge main (8bb443a: kill switch + options guard) into section-pass | no worktree |

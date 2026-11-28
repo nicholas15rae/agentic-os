@@ -29,6 +29,7 @@ import { GlassOpacitySlider } from "@/features/os/OsControls";
 import { AppearanceStudio } from "./settings/AppearanceStudio";
 import { NavigationCard } from "./settings/NavigationSettings";
 import { PhoneNotificationsCard } from "./settings/NotifySettings";
+import { SaverCard } from "./settings/SaverSettings";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
 import { SecurityCard } from "@/features/security/SecurityCard";
 
@@ -175,6 +176,7 @@ export function SettingsContent() {
         <>
           <AppearanceStudio />
           <NavigationCard />
+          <SaverCard />
           <Card title="Ultra glass" hint="Opacity of every widget in Ultra-glass mode. 0–5 % is a crystal-clear floating HUD over the wallpaper.">
             <GlassOpacitySlider />
           </Card>

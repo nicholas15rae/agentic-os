@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { WidgetProps } from "@/core/widgets/types";
 import { Empty, Meter, StatusDot, WidgetHeader } from "@/components/WidgetHeader";
 import { cmd, isTauri } from "@/lib/platform";
@@ -5,12 +6,15 @@ import { api } from "@/lib/gateway";
 import { usePoll } from "@/lib/use-poll";
 import { useServicesHealth } from "@/features/services/use-health";
 
-export default function SystemStats({ config }: WidgetProps<{ pollMs: number }>) {
-  return isTauri() ? <DesktopStats pollMs={config.pollMs} /> : <GatewayStats />;
+export default function SystemStats({ config, setBadge }: WidgetProps<{ pollMs: number }>) {
+  return isTauri() ? <DesktopStats pollMs={config.pollMs} setBadge={setBadge} /> : <GatewayStats />;
 }
 
-function DesktopStats({ pollMs }: { pollMs: number }) {
+function DesktopStats({ pollMs, setBadge }: { pollMs: number; setBadge?: (b: string | null) => void }) {
   const { data, error } = usePoll(() => cmd("system_stats"), pollMs);
+  // App-icon live value: CPU load.
+  const cpu = data ? Math.round(data.cpuPct) : null;
+  useEffect(() => setBadge?.(cpu == null ? null : `${cpu}%`), [cpu, setBadge]);
   if (error) return <Empty>Telemetry error: {error}</Empty>;
   if (!data) return <WidgetHeader title="System" />;
   const memPct = (data.memUsedMb / data.memTotalMb) * 100;

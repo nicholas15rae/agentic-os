@@ -5,7 +5,7 @@ import { getWidget } from "./registry";
 import { GRID_COLS, GRID_ROWS, activeItems, type WidgetWindow } from "./layout-store";
 import { useSurface } from "./surface-context";
 import { LOCKED_MIN_SCALE } from "./locks";
-import { gridItems } from "./floating";
+import { frontWindow, gridItems } from "./floating";
 import { useDefaultFrame } from "@/features/appearance/use-tokens";
 import { isLockedWidget } from "./registry";
 import { placePushing } from "./pages";
@@ -488,7 +488,8 @@ function WidgetBody({ inst, def, legible, forceFull }: { inst: WidgetInstance; d
 
 /** Icon mode: an app-sized tile with the widget's icon, name and badge / live value. */
 function IconTile({ inst, def, onOpen }: { inst: WidgetInstance; def: WidgetDefinition<any>; onOpen: () => void }) {
-  const badge = useWidgetBadges((s) => s.badges[inst.instanceId]);
+  const live = useWidgetBadges((s) => s.badges[inst.instanceId]);
+  const badge = inst.look?.badge === false ? undefined : live;
   const Icon = def.icon;
   return (
     <button onClick={onOpen} className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-center" aria-label={`Open ${def.title}${badge ? ` (${badge})` : ""}`} title={def.title}>
@@ -581,6 +582,16 @@ function StylePanel({ inst, def, wallpaperId, anchor, onClose }: { inst: WidgetI
           </button>
         ))}
       </Row>
+      {inst.display === "icon" && (
+        <Row label="Badge">
+          <button className={seg(look.badge !== false)} onClick={() => setLook(inst.instanceId, { badge: true })} title="Unread count, temperature, CPU… on the icon">
+            Show
+          </button>
+          <button className={seg(look.badge === false)} onClick={() => setLook(inst.instanceId, { badge: false })}>
+            Hide
+          </button>
+        </Row>
+      )}
       <Row label="Frame">
         {FRAMES.map((f) => (
           <button key={f.id} className={seg(frame === f.id)} onClick={() => setLook(inst.instanceId, { frame: f.id })}>
@@ -655,20 +666,27 @@ function WidgetWindows() {
   const pages = useLayout((s) => s.pages);
   const phone = useMediaQuery("(max-width: 767px)");
   const all = pages.flatMap((p) => p.items);
-  const shown = phone ? windows.slice(-1) : windows;
+  // Phone: one full-screen sheet (the front one); the others wait in its switcher strip.
+  const front = frontWindow(windows);
+  const shown = phone ? (front ? [front] : []) : windows;
+  const others = phone ? windows.filter((w) => w !== front) : [];
   return (
     <>
       {shown.map((w) => {
         const inst = all.find((i) => i.instanceId === w.instanceId);
         const def = inst && getWidget(inst.widgetId);
         if (!inst || !def) return null;
-        return <WidgetWindowFrame key={w.instanceId} w={w} inst={inst} def={def} phone={phone} />;
+        return <WidgetWindowFrame key={w.instanceId} w={w} inst={inst} def={def} phone={phone} others={others.flatMap((o) => {
+          const oi = all.find((i) => i.instanceId === o.instanceId);
+          const od = oi && getWidget(oi.widgetId);
+          return od ? [{ instanceId: o.instanceId, def: od }] : [];
+        })} />;
       })}
     </>
   );
 }
 
-function WidgetWindowFrame({ w, inst, def, phone }: { w: WidgetWindow; inst: WidgetInstance; def: WidgetDefinition<any>; phone: boolean }) {
+function WidgetWindowFrame({ w, inst, def, phone, others = [] }: { w: WidgetWindow; inst: WidgetInstance; def: WidgetDefinition<any>; phone: boolean; others?: { instanceId: string; def: WidgetDefinition<any> }[] }) {
   const useLayout = useSurface();
   const { moveWindow, closeWindow, openWindow } = useLayout.getState();
   const drag = useRef<{ mode: DragMode; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number } | null>(null);
@@ -691,9 +709,7 @@ function WidgetWindowFrame({ w, inst, def, phone }: { w: WidgetWindow; inst: Wid
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      const ws = useLayout.getState().windows;
-      const front = ws.reduce<WidgetWindow | null>((a, b) => (!a || b.z > a.z ? b : a), null);
-      if (front?.instanceId === w.instanceId) closeWindow(w.instanceId);
+      if (frontWindow(useLayout.getState().windows)?.instanceId === w.instanceId) closeWindow(w.instanceId);
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -715,6 +731,18 @@ function WidgetWindowFrame({ w, inst, def, phone }: { w: WidgetWindow; inst: Wid
           <X size={14} />
         </button>
       </div>
+      {phone && others.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto border-b border-white/5 px-3 py-2" role="tablist" aria-label="Other open windows">
+          {others.map((o) => {
+            const OIcon = o.def.icon;
+            return (
+              <button key={o.instanceId} role="tab" aria-selected={false} onClick={() => openWindow(o.instanceId)} className="pill-glass shrink-0 !h-9 gap-1.5 fs-11">
+                <OIcon size={13} className="text-teal" aria-hidden /> {o.def.title}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="min-h-0 flex-1 p-4">
         <WidgetBody inst={inst} def={def} legible={false} forceFull />
       </div>

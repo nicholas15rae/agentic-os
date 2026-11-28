@@ -20,6 +20,8 @@ export interface WidgetLook {
   align?: Align;
   /** Glass opacity 0–1, per wallpaper id (a widget can read differently on each wallpaper). */
   opacity?: Record<string, number>;
+  /** App-icon mode: false hides the icon's badge / live value (shown by default). */
+  badge?: boolean;
 }
 
 export const SCALE_MIN = 0.6;

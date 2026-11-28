@@ -3,7 +3,20 @@
 Updated 2026-11-28 10:00. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
-## RESTART STEPS: Nic's one final restart (written 11-27 22:20 by `claude/section-26-merge-latency-61c93b`)
+## HANDOFF: Tony honesty fixes (branch `claude/tony-honesty-6769c2`), merged into main 528fcd0 and live, 11-28 14:50
+
+All six test-drive fixes plus what the live eval found, each behind a switch, **all ON** (`tony-fixes.json` beside providers.json; Settings → Voice & Triggers → Tony honesty; fix 4 is Voice detection → Smart end of turn / Patient mode). Notes, diagnosis and the full before/after table: `docs/tony-honesty.md`.
+- **Merged** into local main (528fcd0, Nic's go-ahead), **not pushed**. App rebuilt from main and restarted 14:49 (pid 48836, `G:gentic os\command center\src-tauri	arget
+elease`). Gateway restarted 14:38 from `G:gentic os` on main; it loaded Tony on the engine (:1238, llama-server pid 42956, test reply 0.54 s). Bionic's copy of Tony was unloaded first (it wouldn't fit beside the engine).
+- **Live check (14:52, phone-style inbox turns, desktop on the engine):** greeting 0.66 s; "Did Chris get back to me?", "What have I got on Friday?", "What CAVCO number did I send Chris?" all answered honestly: Tony is in **Learning** mode, which runs no tools, so he says so and offers Operations / Executive.
+- **Eval (real Gmail read-only, nothing sent, config copy):** invented / pretended facts per 10 questions, before → after: Operations 5 → 0, Executive 6 → 0, phone path 6 → 0, Gmail + Calendar off 7 → 0, Learning 8 → 0. 24-message thread test: 0 / 6 → 6 / 6 with message numbers.
+- The restart script also stopped a **debug** `command-center.exe` from `target-director\debug` (pid 44096, started 14:3x): another session's dev app, if it was in use.
+
+## RESTART STEPS: run 11-28 14:30-14:50 by `claude/tony-honesty-6769c2` (written 11-27 22:20 by `claude/section-26-merge-latency-61c93b`)
+
+Done, adapted to after this morning's reboot: no sidecar was running (steps 1-2 skipped), engine data re-copied and the stale engine.pid removed (3), `G:gentic os` checked out on main (4), Bionic's Tony unloaded, gateway restarted (5), engine loaded and answering (6), app rebuilt from main and restarted (7). The original steps below are kept for reference.
+
+### Original steps (11-27 22:20)
 
 State: Section 26 is merged into main, keeper 492853e included. `G:\agentic-os-engine\data\engine\` was copied to `G:\agentic os\data\engine\` at 22:10. The switches haven't been touched: engine on, Route Tony on, fast path all on. **None of the steps below has been run.** Run them in PowerShell, in order:
 
@@ -199,10 +212,11 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
-| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes, one switch each (`tony-fixes.json`, all on), notes in docs/tony-honesty.md | Fixes 1 (no pretend tool calls), 2 (whole threads), 3 (confirmation loops), 4 (end of turn), 5 (misheard names), 6 (clean speech) committed; live tests next. Nothing merged, no rebuild, gateway untouched |
+| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes + live-eval fixes, all on | Merged into main 528fcd0 (not pushed), app rebuilt + restarted, gateway on main with the engine. Done |
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (3) Push main (528fcd0, 13 commits ahead of origin)? (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
 - Director Part 6 larger items need your call before building: talk-to-edit (new incremental actions), three speeds incl. Full AI, storyboard first, performance-aware comping (needs Scene Reader data), NetBird private link (gateway), Instagram posting (hosting), tool pill (agents.rs). Part 7 boosters not started.
@@ -320,6 +334,8 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| main 528fcd0 (Tony honesty merged with the latency pass) | tsc clean; vitest 3,585/3,585; pytest 1,984 pass, 1 skip; cargo lib 1,756 pass (+2 known CRLF: allm, buildhub); release build OK; live: 4 phone-style turns honest on the engine | 11-28 14:52 |
+| Tony honesty live eval (claude/tony-honesty-6769c2) | real Gmail read-only, 10 questions per setup: invented before → after Operations 5→0, Executive 6→0, phone 6→0, off 7→0, Learning 8→0; 24-message thread 0/6 → 6/6 with message numbers | 11-28 11:00 |
 | latency pass step 4 (stable history) | cargo lib 1,718 pass; 6 failed = 2 known CRLF scans (allm, buildhub) + 4 real-browser tests under load (taskworker::quality 70/70 alone); stable_history 2/2, fastpath 5/5; vitest 3,568/3,568; tsc clean | 11-28 09:55 |
 | latency pass step 3 (smart end) | vitest 3,568/3,568 (+6 vad-fast-end, vad-gate 11/11 unchanged); tsc clean; Settings → Voice & Triggers → Latency checked in the browser preview (renders; toggle enables the 300-650 ms select) | 11-28 09:45 |
 | latency pass step 2 (early Whisper) | vitest 3,562/3,562 (+5 stt-early); tsc clean. Bench (`early --end 500/700`): 0.54 → 0.17 s / 0.51 → 0 s. Not checked in the app | 11-28 09:40 |
@@ -396,16 +412,15 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 09:52 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 14:51 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/section-26-merge-latency-61c93b` | 4 | `42e1a62` 2026-11-28 feat(tony): history window moves in steps so the engine keeps it ca... | 1 files |
-| `claude/tony-honesty-6769c2` | 2 | `b5f3d12` 2026-11-28 fix(tony): read whole threads, not previews (honesty fix 2, switch ... | 6 files |
-| `claude/login-widget-navigation-8ae672` | 15 | `c692448` 2026-11-27 fix(phone): camera for QR pairing, plus a typed pairing code | 6 files |
-| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 7 files |
+| `claude/login-widget-navigation-8ae672` | 19 | `28e36e8` 2026-11-28 docs(status): 11-28 phone batch installed on the S22 and checked wi... | clean |
+| `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | clean |
+| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 31 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
@@ -413,10 +428,10 @@ _Refreshed 2026-11-28 09:52 by `python scripts/update_status.py`._
 
 **Latest on main**
 
-- `b803a9f` 2026-11-28 Merge origin/main (UI fixes round) into the Section 26 keeper merge
-- `4d2fb0d` 2026-11-28 Merge section-26-engine: engine keeper restarts the sidecar after a reboot
-- `0a3cb36` 2026-11-27 docs(status): handoff: S26 merged on this branch, tests, switches changed, gateway restart plan
-- `8852576` 2026-11-27 fix(engine): tests never read the live engine.json; gateway Tony reads the switch from its own config dir
-- `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, Tony's fast path (every switch off)
-- `1611bde` 2026-11-27 docs: section-pass master doc in docs/ (PDF + text copy); STATUS: drop finished 6 and 23 from Not started, clear stale push question
+- `528fcd0` 2026-11-28 Merge the router test update from claude/tony-honesty-6769c2
+- `b3cfa97` 2026-11-28 Merge the live-test fixes from claude/tony-honesty-6769c2
+- `f206e19` 2026-11-28 Merge main (7e20279: latency pass, UI fixes, S26 keeper) into the Tony honesty fixes
+- `dcafde8` 2026-11-28 test(tony): live eval covers the phone path (inbox sink) and fast replies off
+- `3b4b18b` 2026-11-28 fix(tony): guard phone Tony + Learning mode; no router mode switch; name probe; sign-offs
+- `4daaa28` 2026-11-28 fix(tts): no emoji or markdown to ElevenLabs (honesty fix 6, switch ttsClean)
 <!-- /AUTO:BRANCHES -->

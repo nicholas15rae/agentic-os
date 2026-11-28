@@ -5378,12 +5378,15 @@ mod tests {
         tools.push(super::super::mcp::ToolInfo { name: "shotcut.probe_media".into(), description: "x".into(), server: "shotcut".into(), args: vec![] });
         tools.push(super::super::mcp::ToolInfo { name: super::super::mcp::TONY_SET_MODE.into(), description: "x".into(), server: "tony".into(), args: vec!["mode".into()] });
         let names = |line: &str| router_offer(&tools, line, "Tony").iter().map(|t| t.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names("search the web for the best pizza in town"), vec!["web.search", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("will it rain tomorrow in Lisbon"), vec!["weather.current", "time.now", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names(r"read C:\ai-hub\README.md"), vec!["fs.list", "fs.read", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("fetch https://example.com/docs"), vec!["fetch.url", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("what's the git status of the repo"), vec!["git.status", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("what do you remember about the Corner Bakery project"), vec!["kg.search", super::super::mcp::TONY_SET_MODE]);
+        assert_eq!(names("search the web for the best pizza in town"), vec!["web.search"]);
+        assert_eq!(names("will it rain tomorrow in Lisbon"), vec!["weather.current", "time.now"]);
+        assert_eq!(names(r"read C:\ai-hub\README.md"), vec!["fs.list", "fs.read"]);
+        assert_eq!(names("fetch https://example.com/docs"), vec!["fetch.url"]);
+        assert_eq!(names("what's the git status of the repo"), vec!["git.status"]);
+        assert_eq!(names("what do you remember about the Corner Bakery project"), vec!["kg.search"]);
+        // Tony's mode switch only on a line about a mode (live eval 11-28: it switched to Coach on
+        // "did anyone email me today?").
+        assert!(names("act like my coach for a bit").contains(&super::super::mcp::TONY_SET_MODE.to_string()));
         assert!(names("render the self tape clip").contains(&"shotcut.probe_media".to_string()));
         assert!(!names("search the web for pizza").contains(&"shotcut.probe_media".to_string()));
         // The keyword-gated servers keep their gates.

@@ -672,6 +672,10 @@ mod live_eval {
             std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         }
         let questions = std::fs::read_to_string(env("TONY_EVAL_IN")).unwrap().trim_start_matches('\u{feff}').to_string();
+        // TONY_EVAL_FASTPATH=off: the copy's fast replies all off (the live file has them on).
+        if env("TONY_EVAL_FASTPATH") == "off" {
+            std::fs::write(dir.join("fastpath.json"), r#"{"smallTalkSkipsTools":false,"instantCues":false,"statsCache":false}"#).unwrap();
+        }
         // TONY_EVAL_MODE: run the copy in that Tony mode (default: the live one).
         if !env("TONY_EVAL_MODE").is_empty() {
             let p = dir.join("modes.json");
@@ -698,7 +702,20 @@ mod live_eval {
                 for q in convo.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
                     let req: OsTurnRequest = serde_json::from_value(json!({ "text": q, "role": "general", "history": history.iter().map(|m| json!({ "role": m.role, "content": m.content })).collect::<Vec<_>>() })).unwrap();
                     let t0 = std::time::Instant::now();
-                    let r = run_os_turn(&state, &os, &bridge, req, None).await;
+                    // TONY_EVAL_SINK=1: the phone's path (an inbox turn the desktop answers, streamed
+                    // into a sink like pipeline.rs InboxDeltas); what the phone was streamed is kept.
+                    let streamed = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+                    let r = if env("TONY_EVAL_SINK") == "1" {
+                        let s2 = streamed.clone();
+                        let sink: super::super::agents::AnswerSink = std::sync::Arc::new(move |d: &str| s2.lock().unwrap().push_str(d));
+                        super::super::agents::run_os_turn_streaming(&state, &os, &bridge, req, None, Some(sink)).await
+                    } else {
+                        run_os_turn(&state, &os, &bridge, req, None).await
+                    };
+                    let streamed = streamed.lock().unwrap().clone();
+                    if !streamed.is_empty() {
+                        println!("   (phone was streamed: {streamed})");
+                    }
                     let ms = t0.elapsed().as_millis() as u64;
                     let (answer, steps, tool) = match &r {
                         Ok(r) => (r.answer.clone(), r.steps.iter().map(|s| json!({ "kind": s.kind, "to": s.to, "ok": s.ok, "ms": s.ms as u64, "text": s.text.chars().take(1500).collect::<String>() })).collect::<Vec<_>>(), r.tool.clone()),
@@ -707,7 +724,7 @@ mod live_eval {
                     println!("Q: {q}\nA: {answer}\n   tool={tool:?} {ms}ms\n");
                     history.push(ChatMessage::new("user", q.to_string()));
                     history.push(ChatMessage::new("assistant", answer.clone()));
-                    out.push(json!({ "q": q, "answer": answer, "tool": tool, "ms": ms, "steps": steps }));
+                    out.push(json!({ "q": q, "answer": answer, "tool": tool, "ms": ms, "steps": steps, "streamed": streamed }));
                 }
             }
             std::fs::write(env("TONY_EVAL_OUT"), serde_json::to_string_pretty(&out).unwrap()).unwrap();

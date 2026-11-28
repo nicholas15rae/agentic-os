@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Fingerprint, KeyRound, Loader2, Lock, ShieldAlert, Smartphone, Terminal } from "lucide-react";
 import { describeSecurityError, parseSecurityError, securityApi, type SecurityStatus } from "./api";
+import { PinPad } from "./PinPad";
 import { useSecurity } from "./store";
 
 const REASON: Record<string, string> = {
@@ -19,12 +20,11 @@ const REASON: Record<string, string> = {
  */
 export function LockScreen({ status }: { status: SecurityStatus }) {
   const setStatus = useSecurity((s) => s.setStatus);
-  const [pin, setPin] = useState("");
+  const [wrong, setWrong] = useState(0);
   const [busy, setBusy] = useState<"pin" | "bio" | "companion" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<{ id: string; expiresAt: number; code: string } | null>(null);
   const [, tick] = useState(0);
-  const pinRef = useRef<HTMLInputElement>(null);
   const s = status.session;
   const hard = status.hardLocked || s.reason === "hard-lock";
   const lockoutLeft = s.lockoutUntil ? Math.max(0, Math.ceil(s.lockoutUntil - Date.now() / 1000)) : 0;
@@ -50,7 +50,6 @@ export function LockScreen({ status }: { status: SecurityStatus }) {
           if (r.state !== "pending") {
             if (r.state === "approved") {
               setStatus(await securityApi.status());
-              pinRef.current?.focus();
             } else setError(r.state === "denied" ? "Denied on your phone." : "The phone didn't answer in time.");
             break;
           }
@@ -71,7 +70,7 @@ export function LockScreen({ status }: { status: SecurityStatus }) {
     };
   }, [waiting, setStatus]);
 
-  const unlock = async () => {
+  const unlock = async (pin: string) => {
     if (!pin || busy) return;
     setBusy("pin");
     setError(null);
@@ -79,9 +78,11 @@ export function LockScreen({ status }: { status: SecurityStatus }) {
       setStatus(await securityApi.unlockPin(pin));
     } catch (e) {
       setError(describeSecurityError(e));
-      if (parseSecurityError(e)?.code === "LOCKED_OUT") setStatus(await securityApi.status());
+      setWrong((n) => n + 1);
+      // A wrong PIN may have started a short pause (Section 25) or the full lockout: show it.
+      const code = parseSecurityError(e)?.code;
+      if (code === "LOCKED_OUT" || code === "BAD_PIN") setStatus(await securityApi.status().catch(() => status));
     } finally {
-      setPin("");
       setBusy(null);
     }
   };
@@ -91,7 +92,6 @@ export function LockScreen({ status }: { status: SecurityStatus }) {
     setError(null);
     try {
       setStatus(await securityApi.biometric());
-      pinRef.current?.focus();
     } catch (e) {
       if (parseSecurityError(e)?.code !== "BIOMETRIC_CANCELLED") setError(describeSecurityError(e));
     } finally {
@@ -184,32 +184,20 @@ export function LockScreen({ status }: { status: SecurityStatus }) {
               </div>
             )}
 
-            <form
-              className="mt-4 flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void unlock();
-              }}
-            >
-              <input
-                ref={pinRef}
-                type="password"
-                inputMode="numeric"
-                autoComplete="off"
-                autoFocus
-                aria-label="PIN"
-                placeholder="PIN"
-                maxLength={32}
-                value={pin}
-                disabled={lockoutLeft > 0 || busy === "pin"}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                className="glass-thin h-11 min-w-0 flex-1 rounded-full px-4 text-center font-mono tracking-[0.4em] text-ink outline-none"
-              />
-              <button type="submit" className="pill-glass !h-11" disabled={!pin || !!busy || lockoutLeft > 0} aria-label="Unlock">
-                {busy === "pin" ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
-              </button>
-            </form>
-            {lockoutLeft > 0 && <p className="mt-2 fs-11 text-alert">Locked out — try again in {lockoutLeft}s.</p>}
+            {/* Section 25: phone-style keypad; the last digit unlocks (no Enter key or text field). */}
+            <PinPad
+              length={status.pinLength ?? null}
+              minLength={status.pinMinLength}
+              disabled={lockoutLeft > 0 || (!!busy && busy !== "pin")}
+              busy={busy === "pin"}
+              shake={wrong}
+              onSubmit={(p) => void unlock(p)}
+            />
+            {lockoutLeft > 0 && (
+              <p className="mt-3 fs-11 text-alert" role="alert">
+                {lockoutLeft > 60 ? "Too many wrong PINs." : "Wrong PIN a few times."} Try again in {lockoutLeft}s.
+              </p>
+            )}
           </>
         )}
         {error && <p className="mt-3 fs-11 text-alert" role="alert">{error}</p>}

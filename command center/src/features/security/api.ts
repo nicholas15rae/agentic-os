@@ -36,6 +36,8 @@ export interface SecurityStatus {
   hardLockReason: string | null;
   pinSet: boolean;
   pinMinLength: number;
+  /** Section 25: the PIN's length once a correct entry recorded it (keypad auto-unlock); null = unknown. */
+  pinLength?: number | null;
   biometricAvailable: boolean;
   companionEnabled: boolean;
   companionPaired: boolean;

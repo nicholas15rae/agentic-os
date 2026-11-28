@@ -369,6 +369,9 @@ html:is([data-motion="calm"], [data-motion="off"])
 .sysmap-ctl[aria-pressed="true"] { border-color: rgba(251, 146, 60, 0.7); color: #fdba74; }
 .sysmap-drawer { animation: sysmap-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); transform: translateZ(0); }
 @keyframes sysmap-in { from { transform: translateX(24px); opacity: 0; } }
+/* Hold-to-switch: while a hold is armed or the list is up, nothing is selectable and Android's
+   copy menu / callout can't open (QuickSwitcher toggles the class). */
+.qs-holding, .qs-holding * { user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none !important; }
 /* Section 25: the keypad's dots shake once on a wrong PIN (one-shot, not a loop). */
 .pin-shake { animation: pinshake 0.35s ease-in-out; }
 @keyframes pinshake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }

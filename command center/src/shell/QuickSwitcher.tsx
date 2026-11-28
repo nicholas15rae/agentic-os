@@ -12,6 +12,10 @@ interface Geo {
   rowH: number;
 }
 
+const stopNative = (e: TouchEvent) => {
+  if (e.cancelable) e.preventDefault();
+};
+
 const tick = () => {
   try {
     navigator.vibrate?.(8);
@@ -39,7 +43,10 @@ export function useQuickSwitch() {
   const live = useRef({ hi: null as number | null, mode: null as Mode | null, geo: null as Geo | null, targets });
   live.current.targets = targets;
   const press = useRef<{ x: number; y: number; id: number; el: HTMLElement; timer: number } | null>(null);
-  const suppressClick = useRef(false);
+  /** The current finger on the bar (for a plain tap). */
+  const down = useRef<{ x: number; y: number; target: HTMLElement; moved: boolean; touch: boolean } | null>(null);
+  const barEl = useRef<HTMLElement | null>(null);
+  const nativeBlocked = useRef(false);
 
   const setHigh = (i: number | null) => {
     if (live.current.hi === i) return;
@@ -60,6 +67,7 @@ export function useQuickSwitch() {
     const g = layout(barTop);
     live.current.mode = m;
     live.current.geo = g;
+    window.getSelection()?.removeAllRanges();
     setGeo(g);
     setMode(m);
     const cur = currentIndex(live.current.targets, useNav.getState().section, useLayout.getState().activePage);
@@ -68,6 +76,7 @@ export function useQuickSwitch() {
   }, []);
 
   const close = useCallback(() => {
+    document.documentElement.classList.remove("qs-holding");
     live.current.mode = null;
     live.current.hi = null;
     setMode(null);
@@ -88,13 +97,30 @@ export function useQuickSwitch() {
     press.current = null;
   };
 
+  /** While a hold is armed or the list is up: no text selection, copy menu or callout anywhere. */
+  const quiet = (on: boolean) => document.documentElement.classList.toggle("qs-holding", on);
+
+  const toTap = () => {
+    quiet(false);
+    live.current.mode = "tap";
+    setMode("tap");
+  };
+
   const barProps = {
     onPointerDown: (e: RPointerEvent<HTMLElement>) => {
+      down.current = { x: e.clientX, y: e.clientY, target: e.target as HTMLElement, moved: false, touch: e.pointerType === "touch" };
       if (!prefs.hold || live.current.mode) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       const el = e.currentTarget;
       const id = e.pointerId;
       clearPress();
+      // Capture now: every move of this finger comes here, even once the list covers the bar.
+      try {
+        el.setPointerCapture(id);
+      } catch {
+        /* not an active pointer (synthetic) */
+      }
+      quiet(true);
       press.current = {
         x: e.clientX,
         y: e.clientY,
@@ -102,52 +128,76 @@ export function useQuickSwitch() {
         el,
         timer: window.setTimeout(() => {
           press.current = null;
-          try {
-            el.setPointerCapture(id);
-          } catch {
-            /* released already */
-          }
-          suppressClick.current = true;
           tick();
           open("hold", el.getBoundingClientRect().top);
         }, HOLD_MS),
       };
     },
     onPointerMove: (e: RPointerEvent<HTMLElement>) => {
+      const d = down.current;
+      if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > MOVE_CANCEL_PX) d.moved = true;
       const p = press.current;
-      if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > MOVE_CANCEL_PX) clearPress();
+      if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > MOVE_CANCEL_PX) {
+        clearPress();
+        quiet(false);
+      }
       const g = live.current.geo;
       if (live.current.mode === "hold" && g) setHigh(indexAtY(e.clientY, g.top, g.rowH, live.current.targets.length));
     },
     onPointerUp: () => {
-      clearPress();
-      if (live.current.mode !== "hold") return;
-      const i = live.current.hi;
-      const t = i != null ? live.current.targets[i] : undefined;
-      if (t) land(t);
-      else {
-        // Let go without reaching the list: it stays open for taps.
-        live.current.mode = "tap";
-        setMode("tap");
-      }
-    },
-    onPointerCancel: () => {
+      const d = down.current;
+      down.current = null;
+      const pending = !!press.current;
       clearPress();
       if (live.current.mode === "hold") {
-        live.current.mode = "tap";
-        setMode("tap");
+        const i = live.current.hi;
+        const t = i != null ? live.current.targets[i] : undefined;
+        if (t) {
+          quiet(false);
+          land(t);
+        } else toTap(); // let go without reaching the list: it stays open for taps
+        return;
       }
+      quiet(false);
+      // A plain tap: the native click is blocked (touchstart is cancelled to stop Android's
+      // long-press selection), so press the tab ourselves.
+      if (pending && d && d.touch && !d.moved && nativeBlocked.current) d.target.closest<HTMLButtonElement>("button")?.click();
     },
-    onClickCapture: (e: RMouseEvent) => {
-      if (!suppressClick.current) return;
-      suppressClick.current = false;
-      e.preventDefault();
-      e.stopPropagation();
+    onPointerCancel: () => {
+      down.current = null;
+      clearPress();
+      if (live.current.mode === "hold") toTap();
+      else quiet(false);
     },
     onContextMenu: (e: RMouseEvent) => e.preventDefault(),
   };
 
-  useEffect(() => () => clearPress(), []);
+  /**
+   * Android WebView: a held finger starts text selection / the copy menu at ~500 ms and cancels the
+   * touch, which killed the slide. Cancelling `touchstart` on the bar stops that native long-press
+   * outright (pointer events still arrive); taps are then clicked in onPointerUp.
+   */
+  const barRef = useCallback(
+    (el: HTMLElement | null) => {
+      barEl.current?.removeEventListener("touchstart", stopNative);
+      barEl.current = el;
+      nativeBlocked.current = false;
+      if (el && prefs.hold) {
+        el.addEventListener("touchstart", stopNative, { passive: false });
+        nativeBlocked.current = true;
+      }
+    },
+    [prefs.hold],
+  );
+
+  useEffect(
+    () => () => {
+      clearPress();
+      document.documentElement.classList.remove("qs-holding");
+      barEl.current?.removeEventListener("touchstart", stopNative);
+    },
+    [],
+  );
 
   // Esc / arrows in the tap list.
   useEffect(() => {
@@ -172,7 +222,7 @@ export function useQuickSwitch() {
         )
       : null;
 
-  return { barProps, overlay, openList, holdOn: prefs.hold };
+  return { barProps, barRef, overlay, openList, holdOn: prefs.hold };
 }
 
 function SwitchList({
@@ -200,7 +250,14 @@ function SwitchList({
   }, [mode]);
   const cur = currentIndex(targets, section, activePage);
   return (
-    <div className="fixed inset-0 z-[60] bg-[#07090c]/90 backdrop-blur-sm" onClick={onClose} data-quick-switch>
+    // While sliding, touches pass through to the bar (it holds the finger); in tap mode a tap on the
+    // backdrop closes it. Never selectable, no copy menu, no native panning.
+    <div
+      className={`fixed inset-0 z-[60] touch-none select-none bg-[#07090c]/90 backdrop-blur-sm [-webkit-touch-callout:none] ${mode === "hold" ? "pointer-events-none" : ""}`}
+      onClick={onClose}
+      onContextMenu={(e) => e.preventDefault()}
+      data-quick-switch
+    >
       <p className="absolute inset-x-4 text-center fs-11 text-ink-2" style={{ top: Math.max(8, geo.top - 24) }}>
         {mode === "hold" ? "Slide up, let go to open" : "Tap where to go"}
       </p>

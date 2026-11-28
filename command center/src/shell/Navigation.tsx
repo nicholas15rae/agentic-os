@@ -107,6 +107,7 @@ export function MobileTabs() {
         aria-label="Sections"
         data-quick-switch-bar
         className="glass-thin fixed inset-x-0 bottom-0 z-40 flex touch-none select-none justify-around border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] [-webkit-touch-callout:none] md:hidden"
+        ref={qs.barRef}
         {...qs.barProps}
       >
         {primary.map(({ id, label, icon: Icon }) => (

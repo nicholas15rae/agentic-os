@@ -227,6 +227,9 @@ pub fn run() {
     // Section 27.1: Gabagoul in Android's share sheet (commands::share_target).
     #[cfg(mobile)]
     let builder = builder.plugin(commands::share_target::plugin());
+    // Hold-to-switch haptics through Android's own feedback (commands::haptics).
+    #[cfg(mobile)]
+    let builder = builder.plugin(commands::haptics::plugin());
     builder
         .plugin(tauri_plugin_notification::init())
         // Director Suite file picker: open-file dialogs only (capability `dialog:allow-open`).
@@ -540,6 +543,7 @@ pub fn run() {
             commands::share_target::share_pending,
             commands::share_target::share_read,
             commands::share_target::share_discard,
+            commands::haptics::haptic,
             secrets::secret_status,
             secrets::secret_delete,
             dispatch::providers_list,

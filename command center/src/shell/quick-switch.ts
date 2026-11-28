@@ -53,6 +53,44 @@ export function rowHeight(n: number, space: number): number {
   return Math.max(ROW_MIN, Math.min(ROW_MAX, Math.floor(space / n)));
 }
 
+// --- Wheel (hold mode): the list follows the thumb ---------------------------------------------
+// `pos` is a fractional index. Moving the thumb moves `pos` by one item per WHEEL_ROW px, faster
+// when the thumb moves fast (momentum), and the list is drawn so item `pos` sits under the thumb.
+// Holding the thumb near the top or bottom keeps the list rolling (edge auto-scroll).
+
+/** Row height in hold mode (px): big targets. */
+export const WHEEL_ROW = 56;
+/** Px of thumb travel per item at slow speed. */
+export const SCRUB_PX = 34;
+
+/** Speed boost for a fast thumb (px/ms): 1× when slow, up to 3.5×. Pure. */
+export function scrubGain(pxPerMs: number): number {
+  return 1 + Math.min(2.5, Math.max(0, (Math.abs(pxPerMs) - 0.35) * 2.2));
+}
+
+/** New `pos` after the thumb moved `dy` px (down = positive) in `dt` ms. Pure. */
+export function scrubPos(pos: number, dy: number, dt: number, n: number): number {
+  if (n <= 0) return 0;
+  const gain = scrubGain(dt > 0 ? dy / dt : 0);
+  return Math.min(n - 1, Math.max(0, pos + (dy / SCRUB_PX) * gain));
+}
+
+/** The item `pos` lands on. Pure. */
+export const posIndex = (pos: number, n: number) => (n <= 0 ? null : Math.min(n - 1, Math.max(0, Math.round(pos))));
+
+/** Top of the list (px) so item `pos` is centred on `anchorY`. Pure. */
+export const wheelTop = (pos: number, anchorY: number, rowH = WHEEL_ROW) => anchorY - (pos + 0.5) * rowH;
+
+/** Where the highlighted row sits: the thumb, kept inside [minY, maxY]. Pure. */
+export const anchorFor = (thumbY: number, minY: number, maxY: number) => Math.min(maxY, Math.max(minY, thumbY));
+
+/** Edge auto-scroll speed (items / s): negative near the top, positive near the bottom, 0 between. Pure. */
+export function edgeSpeed(thumbY: number, minY: number, maxY: number, zone = 70, max = 9): number {
+  if (thumbY < minY + zone) return -max * Math.min(1, (minY + zone - thumbY) / zone);
+  if (thumbY > maxY - zone) return max * Math.min(1, (thumbY - (maxY - zone)) / zone);
+  return 0;
+}
+
 /** Which row the finger is over (rows stacked down from `top`), or null outside the list. */
 export function indexAtY(y: number, top: number, rowH: number, n: number): number | null {
   if (n <= 0 || y < top) return null;

@@ -42,7 +42,11 @@ export function NavigationCard() {
       <div className="mt-3 space-y-2 border-t border-white/5 pt-3 text-sm text-ink-2">
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={p.hold} onChange={(e) => p.setHold(e.target.checked)} />
-          Phone: press and hold the bottom bar, slide, let go to switch (a light buzz as each item passes)
+          Phone: press and hold the bottom bar, slide, let go to switch
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={p.haptics} onChange={(e) => p.setHaptics(e.target.checked)} />
+          Haptics while switching: a light tick per item, a firmer one on landing (the phone's touch-feedback setting also applies)
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={p.pages} onChange={(e) => p.setPages(e.target.checked)} />

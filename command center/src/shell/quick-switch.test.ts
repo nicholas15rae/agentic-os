@@ -9,7 +9,7 @@ vi.hoisted(() => {
 
 import { SECTIONS } from "@/stores/nav";
 import { moveInOrder, orderAll, orderedSections } from "@/stores/nav-prefs";
-import { ROW_MAX, ROW_MIN, buildTargets, currentIndex, indexAtY, rowHeight } from "./quick-switch";
+import { ROW_MAX, ROW_MIN, SCRUB_PX, anchorFor, buildTargets, currentIndex, edgeSpeed, indexAtY, posIndex, rowHeight, scrubGain, scrubPos, wheelTop } from "./quick-switch";
 
 describe("navigation order (one list for rail, More and hold-to-switch)", () => {
   it("keeps the default order when nothing is saved", () => {
@@ -32,6 +32,37 @@ describe("navigation order (one list for rail, More and hold-to-switch)", () => 
     const vis = orderedSections({ order: [], hidden: ["trading", "settings"] }).map((s) => s.id);
     expect(vis).not.toContain("trading");
     expect(vis).toContain("settings");
+  });
+});
+
+describe("hold-to-switch wheel", () => {
+  it("one item per SCRUB_PX at a slow thumb, more when fast (momentum)", () => {
+    expect(scrubPos(5, -SCRUB_PX, 1000, 17)).toBeCloseTo(4); // up = earlier items
+    expect(scrubPos(5, SCRUB_PX, 1000, 17)).toBeCloseTo(6);
+    const slow = 5 - scrubPos(5, -60, 1000, 17);
+    const fast = 5 - scrubPos(5, -60, 40, 17);
+    expect(fast).toBeGreaterThan(slow * 2);
+    expect(scrubGain(10)).toBe(3.5);
+  });
+
+  it("stays inside the list", () => {
+    expect(scrubPos(0, -500, 10, 17)).toBe(0);
+    expect(scrubPos(16, 500, 10, 17)).toBe(16);
+    expect(posIndex(3.4, 17)).toBe(3);
+    expect(posIndex(3.6, 17)).toBe(4);
+    expect(posIndex(1, 0)).toBeNull();
+  });
+
+  it("draws the item under the thumb, kept on screen", () => {
+    expect(wheelTop(4, 500, 56)).toBe(500 - 4.5 * 56);
+    expect(anchorFor(900, 100, 700)).toBe(700);
+    expect(anchorFor(50, 100, 700)).toBe(100);
+  });
+
+  it("rolls near the edges only", () => {
+    expect(edgeSpeed(400, 100, 700)).toBe(0);
+    expect(edgeSpeed(100, 100, 700)).toBeLessThan(0);
+    expect(edgeSpeed(700, 100, 700)).toBeGreaterThan(0);
   });
 });
 

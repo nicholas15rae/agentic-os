@@ -17,9 +17,11 @@ export interface NavPrefs {
   pages: boolean;
   /** Hold-and-slide on the phone's bottom bar (the tap list stays available either way). */
   hold: boolean;
+  /** Haptic ticks while sliding and a firmer one on landing (the phone's own setting also applies). */
+  haptics: boolean;
 }
 
-export const DEFAULT_NAV_PREFS: NavPrefs = { order: [], hidden: [], pages: true, hold: true };
+export const DEFAULT_NAV_PREFS: NavPrefs = { order: [], hidden: [], pages: true, hold: true, haptics: true };
 
 type Sec = (typeof SECTIONS)[number];
 
@@ -59,6 +61,7 @@ interface NavPrefsStore extends NavPrefs {
   toggleHidden: (id: FixedSection) => void;
   setPages: (on: boolean) => void;
   setHold: (on: boolean) => void;
+  setHaptics: (on: boolean) => void;
   reset: () => void;
 }
 
@@ -71,8 +74,9 @@ export const useNavPrefs = create<NavPrefsStore>()(
         set((s) => (NEVER_HIDDEN.includes(id) ? s : { hidden: s.hidden.includes(id) ? s.hidden.filter((h) => h !== id) : [...s.hidden, id] })),
       setPages: (pages) => set({ pages }),
       setHold: (hold) => set({ hold }),
+      setHaptics: (haptics) => set({ haptics }),
       reset: () => set({ ...DEFAULT_NAV_PREFS }),
     }),
-    { name: "cc.nav-prefs", partialize: ({ order, hidden, pages, hold }) => ({ order, hidden, pages, hold }) },
+    { name: "cc.nav-prefs", partialize: ({ order, hidden, pages, hold, haptics }) => ({ order, hidden, pages, hold, haptics }) },
   ),
 );

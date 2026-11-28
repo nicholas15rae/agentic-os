@@ -32,7 +32,7 @@ export function TopStatusBar({ className = "" }: { className?: string }) {
   return (
     <header className={`flex flex-wrap items-center gap-x-4 gap-y-2 r-14 border border-holo/20 bg-[rgba(7,11,17,0.82)] px-4 py-2.5 shadow-[0_0_24px_-12px_rgba(0,210,255,0.35)] ${className}`}>
       <h1 className="label-caps w-full min-w-0 truncate !fs-11 text-holo xl:w-auto">
-        {osName.toUpperCase()} OS <span className="text-ink-3">//</span> <span className="text-ink">Gabagool Command Center</span>
+        {osName.toUpperCase()} OS <span className="text-ink-3">//</span> <span className="text-ink">Gabagoul</span>
       </h1>
 
       <dl className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-x-5 gap-y-1 xl:justify-center">

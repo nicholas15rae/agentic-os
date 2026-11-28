@@ -138,7 +138,7 @@ function ExitButton() {
     }
   };
   return (
-    <button type="button" onClick={() => void exit()} disabled={busy} aria-label="Exit Command Center (full shutdown)" title={EXIT_TITLE} className={`${railBtn} hover:!bg-alert/10 hover:!text-alert`}>
+    <button type="button" onClick={() => void exit()} disabled={busy} aria-label="Exit Gabagoul (full shutdown)" title={EXIT_TITLE} className={`${railBtn} hover:!bg-alert/10 hover:!text-alert`}>
       {busy ? <Loader2 size={17} className="animate-spin" /> : <Power size={17} />}
     </button>
   );

@@ -116,7 +116,7 @@ export function SecurityCard() {
             onCapture={() => undefined}
             onQr={(t) => {
               if (!isPairingCode(t)) {
-                if (t) setMsg("That QR isn't a Command Center pairing code. Show one on the desktop: Settings → Security → Pair phone with QR.");
+                if (t) setMsg("That QR isn't a Gabagoul pairing code. Show one on the desktop: Settings → Security → Pair phone with QR.");
                 return;
               }
               setScan(false);

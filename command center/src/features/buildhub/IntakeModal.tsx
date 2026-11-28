@@ -186,7 +186,7 @@ export function IntakeModal({ notes, onClose }: { notes: IntakeNote[]; onClose: 
           <fieldset className="r-12 border border-white/[0.06] bg-white/[0.02] p-3">
             <label className="flex cursor-pointer items-center gap-2 fs-13 text-ink">
               <input type="checkbox" checked={mount} onChange={(e) => setMount(e.target.checked)} className="accent-amber" />
-              <PanelLeft size={13} className="text-amber-soft" /> Add as Command Center page
+              <PanelLeft size={13} className="text-amber-soft" /> Add as Gabagoul page
               <span className="fs-11 text-ink-3">(mount in the left sidebar under My Apps)</span>
             </label>
             {mount && (

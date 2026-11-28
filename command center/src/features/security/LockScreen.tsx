@@ -5,7 +5,7 @@ import { PinPad } from "./PinPad";
 import { useSecurity } from "./store";
 
 const REASON: Record<string, string> = {
-  startup: "Sign in to open the Command Center.",
+  startup: "Sign in to open Gabagoul.",
   idle: "Locked after inactivity.",
   reauth: "Hourly re-verification.",
   manual: "Locked.",
@@ -113,12 +113,12 @@ export function LockScreen({ status }: { status: SecurityStatus }) {
   return (
     // Flex, not grid + place-items: an auto grid track grew to the card's max-w-sm (384px) and
     // pushed it off a 360px phone screen.
-    <div className="flex h-dvh items-center justify-center overflow-y-auto bg-[#0b0d11] p-4" role="main" aria-label="Command Center locked">
+    <div className="flex h-dvh items-center justify-center overflow-y-auto bg-[#0b0d11] p-4" role="main" aria-label="Gabagoul locked">
       <div className="glass w-full max-w-sm r-22 p-6 text-center">
         <div className={`mx-auto grid h-14 w-14 place-items-center rounded-full ${hard ? "bg-alert/20 text-alert" : "bg-teal/15 text-teal"}`}>
           {hard ? <ShieldAlert size={26} /> : <Lock size={24} />}
         </div>
-        <h1 className="mt-3 text-lg font-semibold text-ink">{hard ? "Hard locked" : "Command Center locked"}</h1>
+        <h1 className="mt-3 text-lg font-semibold text-ink">{hard ? "Hard locked" : "Gabagoul locked"}</h1>
         <p className="mt-1 text-xs leading-relaxed text-ink-3">{REASON[s.reason ?? "startup"] ?? "Locked."}</p>
 
         {hard ? (

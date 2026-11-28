@@ -87,7 +87,7 @@ export function LockNowButton() {
   return (
     <button
       onClick={() => void securityApi.lock().then(setStatus)}
-      title="Lock the Command Center now (resuming needs biometrics or your phone, plus the PIN)"
+      title="Lock Gabagoul now (resuming needs biometrics or your phone, plus the PIN)"
       aria-label="Lock now"
       className="glass-thin flex h-11 w-11 items-center justify-center rounded-full text-ink-2 transition-colors hover:text-ink"
     >
@@ -125,7 +125,7 @@ function CompanionApprovals() {
         for (const q of fresh) {
           if (notified.has(q.id)) continue;
           notified.add(q.id);
-          void smartNotify("approvals", { key: `approval:${q.id}`, title: "Command Center approval", body: `${q.device} wants to ${describePurpose(q.purpose)}. Open the app to approve with your fingerprint.` });
+          void smartNotify("approvals", { key: `approval:${q.id}`, title: "Gabagoul approval", body: `${q.device} wants to ${describePurpose(q.purpose)}. Open the app to approve with your fingerprint.` });
         }
         setReqs(fresh);
       } catch {

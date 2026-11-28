@@ -158,7 +158,7 @@ pub fn asks(text: &str, os_name: &str) -> bool {
 /// "Chris Toronto shoot". Empty = nothing to search on (read the newest mail instead).
 pub fn search_terms(text: &str, os_name: &str) -> String {
     const STOP: &[&str] = &[
-        "a", "about", "after", "again", "all", "also", "am", "an", "and", "any", "anything", "are", "as", "at", "back", "be", "been", "before", "can", "check", "could", "did", "do", "does", "email", "emailed", "emails", "e", "find", "for", "from", "get", "gmail", "go", "got", "gotten", "had", "has", "have", "he", "hear", "heard", "her", "him", "his", "how", "i", "if", "in", "inbox", "is", "it", "its", "just", "know", "last", "latest", "let", "look", "mail", "me", "message", "messages", "my", "new", "of", "on", "one", "or", "please", "pull", "read", "recent", "replied", "reply", "replies", "respond", "responded", "said", "say", "search", "see", "sent", "she", "show", "so", "some", "tell", "that", "the", "their", "them", "then", "there", "they", "this", "thread", "threads", "to", "up", "us", "was", "we", "week", "were", "what", "whats", "when", "where", "which", "who", "whos", "why", "will", "with", "wrote", "write", "would", "yet", "you", "your", "um", "uh", "hey", "ok", "okay", "tony",
+        "a", "about", "after", "again", "all", "also", "am", "an", "and", "any", "anything", "are", "as", "ask", "asked", "at", "back", "be", "been", "before", "can", "check", "could", "did", "do", "does", "email", "emailed", "emails", "e", "find", "for", "from", "get", "gmail", "go", "got", "gotten", "had", "has", "have", "he", "hear", "heard", "her", "him", "his", "how", "i", "if", "in", "inbox", "is", "it", "its", "just", "know", "last", "latest", "let", "look", "mail", "me", "mention", "mentioned", "message", "messages", "my", "new", "of", "on", "one", "or", "please", "pull", "read", "recent", "replied", "reply", "replies", "respond", "responded", "said", "say", "search", "see", "sent", "she", "show", "so", "some", "talked", "tell", "told", "that", "the", "their", "them", "then", "there", "they", "this", "thread", "threads", "to", "up", "us", "was", "we", "week", "were", "what", "whats", "when", "where", "which", "who", "whos", "why", "will", "with", "wrote", "write", "would", "yet", "you", "your", "um", "uh", "hey", "ok", "okay", "tony",
     ];
     let core = super::routing::strip_address(text, os_name);
     let mut out: Vec<String> = Vec::new();
@@ -370,7 +370,7 @@ mod tests {
     #[test]
     fn search_terms_keep_names_and_content_words() {
         assert_eq!(search_terms("Did Chris get back to me about the Toronto shoot?", "Tony"), "Chris Toronto shoot");
-        assert_eq!(search_terms("Tony, find the thread where I asked Chris about the rate", "Tony"), "asked Chris rate");
+        assert_eq!(search_terms("Tony, find the thread where I asked Chris about the rate", "Tony"), "Chris rate");
         assert_eq!(search_terms("check my email", "Tony"), "");
         assert_eq!(search_terms("any emails from Stella's agent", "Tony"), "Stella agent");
     }

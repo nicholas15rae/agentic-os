@@ -1472,6 +1472,9 @@ fn deterministic_plan(text: &str, tools: &[super::mcp::ToolInfo], os_name: &str)
 fn tool_block_cap(name: &str) -> usize {
     if name == super::gmail::BOOKING_SCAN {
         super::gmail::BOOKING_SCAN_MAX
+    } else if name == "gmail.read_thread" {
+        // Honesty fix 2: a whole thread, numbered (gmail::format_full_thread keeps itself under this).
+        super::gmail::THREAD_CAP
     } else {
         2000
     }
@@ -2004,7 +2007,10 @@ async fn prefetch_tools(
     // read: read it now (one call), or say exactly why it can't be read. Tony never answers it from
     // memory or the TOOLS list alone.
     if super::mcp::is_tony(agent) && out.used.is_none() && out.failure.is_none() && out.pending_spotify.is_none() && out.verbatim.is_none() && super::honesty::current(state).honesty_guard && !action_shaped(text, &cfg.os_name) && super::honesty::asks(text, &cfg.os_name) {
-        if let Some(d) = super::honesty::fact_domain(text, prev_user) {
+        // A bare pointer at the thread read last ("what about the fifth message?") reopens that
+        // thread below (fix 2) instead of searching again.
+        let reopen = super::honesty::fact_domain(text, None).is_none() && super::gmail::thread_question(text) && super::gmail::last_thread().is_some() && super::honesty::current(state).full_threads;
+        if let Some(d) = super::honesty::fact_domain(text, prev_user).filter(|_| !reopen) {
             match honesty_fallback(d, text, prev_user, &tools, &cfg.os_name, chrono::Local::now().date_naive()) {
                 Some((name, args)) => {
                     let left = deadline.saturating_duration_since(Instant::now());
@@ -2028,7 +2034,38 @@ async fn prefetch_tools(
             }
         }
     }
+    // ── Honesty fix 2 ── a question about what a thread SAYS opens it and reads every message:
+    // the top hit of this turn's search, or (a pointer like "the fifth message") the thread read
+    // last. Never only the inbox preview.
+    if super::mcp::is_tony(agent) && out.pending_spotify.is_none() && out.verbatim.is_none() && tools.iter().any(|t| t.name == "gmail.read_thread") && super::honesty::current(state).full_threads {
+        if let Some(args) = thread_read_plan(text, prev_user, out.used.as_deref(), &out.block, super::gmail::last_thread().as_deref(), &cfg.os_name) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let secs = if left < Duration::from_secs(5) { Duration::from_secs(10) } else { left.min(Duration::from_secs(15)) };
+            let _ = out.call(state, os, bridge, "gmail.read_thread", &args, approved, agent, secs).await;
+        }
+    }
     out
+}
+
+/// Honesty fix 2 (pure): the `gmail.read_thread` call for a line that asks what a thread says, or
+/// None. `used` / `block`: this turn's last tool and its data so far; `last`: the thread read last
+/// (a pointer line with no new search reopens it).
+pub(crate) fn thread_read_plan(text: &str, prev_user: Option<&str>, used: Option<&str>, block: &str, last: Option<&str>, os_name: &str) -> Option<Value> {
+    if used == Some("gmail.read_thread") || !super::gmail::thread_question(text) {
+        return None;
+    }
+    let mut focus = super::gmail::thread_focus(text, os_name);
+    let searched = matches!(used, Some("gmail.search") | Some("gmail.recent"));
+    let id = if searched { super::gmail::first_thread_id(block) } else { None };
+    // A pointer with no thread words of its own ("what about the fifth message?") belongs to the
+    // previous ask: its words help find the right message too.
+    if focus.terms.is_empty() {
+        if let Some(p) = prev_user {
+            focus.terms = super::gmail::thread_focus(p, os_name).terms;
+        }
+    }
+    let id = id.or_else(|| if used.is_none() { last.map(String::from) } else { None })?;
+    Some(focus.to_args(&id))
 }
 
 // ── The turn ────────────────────────────────────────────────────────────────
@@ -7182,4 +7219,23 @@ mod turn_context_tests {
         // A weather result doesn't back an inbox claim.
         assert!(guard_reply("I checked your inbox, all quiet.".into(), Some(Domain::Mail), &["weather.current".into()], true, None).1.is_some());
     }
+
+    #[test]
+    fn thread_read_plan_opens_the_hit_or_the_last_thread() {
+        let block = "\n\n[LIVE MCP TOOL DATA - gmail (x)]:\n2 email thread(s):\n1. From: Chris · Subject: \"Toronto\" [thread abc123]\n2. From: Sam [thread def456]";
+        // The search hit, with the pointer's words.
+        let a = thread_read_plan("find the thread where I asked Chris about the rate", None, Some("gmail.search"), block, None, "Tony").unwrap();
+        assert_eq!(a["threadId"], "abc123");
+        assert!(a["terms"].as_str().unwrap().contains("rate"));
+        // A bare pointer reopens the last thread, the number and the earlier words with it.
+        let a = thread_read_plan("what about the fifth message?", Some("find the thread with Chris about the rate"), None, "", Some("t9"), "Tony").unwrap();
+        assert_eq!((a["threadId"].as_str(), a["focus"].as_u64()), (Some("t9"), Some(5)));
+        assert!(a["terms"].as_str().unwrap().contains("rate"));
+        // A plain inbox check never opens a thread; nor does a turn that already read one.
+        assert!(thread_read_plan("check my email", None, Some("gmail.recent"), block, None, "Tony").is_none());
+        assert!(thread_read_plan("what did the fifth message say", None, Some("gmail.read_thread"), block, Some("t9"), "Tony").is_none());
+        // Nothing found and nothing read before: nothing to open.
+        assert!(thread_read_plan("what does the fifth message say", None, None, "", None, "Tony").is_none());
+    }
 }
+

@@ -31,3 +31,9 @@ Fix 4 (end of turn) lives in the webview's voice settings: Smart end of turn, Pa
 - No tool result behind it: the turn context says so outright, the reply is **held** (not streamed), then checked. A claim ("I checked your inbox", "you have a meeting at 3 pm", "Chris emailed you", "let me look, one sec") is replaced with the honest line: "I couldn't check your inbox just now, Nic: <reason>. Want me to try again?" A reply that already streamed out is corrected at the end.
 - Every tool call keeps its hard timeout; one that runs past 4 s says "Still checking your email, one sec." (desktop voice); a timeout is reported as "the check timed out".
 - Turn log: `os-turn-tools` records (tools offered, tools called, status, ms; names and sizes only, never mail text) in the pipelines log, plus one System Map line per turn (Dev X-Ray) and an `os-turn-guard` record when the guard fires.
+
+## Fix 2 (built)
+
+- `gmail.read_thread` (switch on) returns every message in order, numbered `[#N]`, with quoted history and signatures trimmed (`gmail::message_words`, built on the booking scan's `latest_text`), plus a note: answer only from these, name the message number, and say so when the answer isn't in the thread. Its prompt cap is 9,000 chars (was 2,000).
+- Long threads (over the cap): a one-line index of **every** message, then the full words of the ones the question points at: the number ("the fifth message", "message 12", "the last one"), the words ("the one where I asked Chris about the buyout"; a name that's in half the thread doesn't count), "last week's" (5-13 days old); otherwise the first and the newest. This is an extractive pick on the PC, not a model summary, so it adds no model time.
+- A question about what a thread says ("find the thread where…", "what did Chris say about…", "in that email") opens the top search hit; a bare pointer ("what about the fifth message?") reopens the thread read last (30 min).

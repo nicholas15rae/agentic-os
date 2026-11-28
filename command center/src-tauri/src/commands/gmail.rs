@@ -242,6 +242,11 @@ pub(crate) async fn tool(state: &DispatchState, os: &OsState, name: &str, args: 
                 return Err("gmail.read_thread needs a threadId from gmail.recent or gmail.search".into());
             }
             let data = script(state, "read_thread", json!({ "threadId": id }), 15).await?;
+            // Honesty fix 2: every message, numbered, quotes and signatures trimmed.
+            if super::honesty::current(state).full_threads {
+                remember_thread(id);
+                return Ok(format_full_thread(&data, &ThreadFocus::from_args(args), THREAD_CAP, chrono::Local::now().date_naive()));
+            }
             Ok(format_thread(&data))
         }
         BOOKING_SCAN => {
@@ -395,6 +400,205 @@ fn format_thread(data: &Value) -> String {
         s.push_str(&format!("\nEarlier messages from: {}", earlier.join(", ")));
     }
     s
+}
+
+// ── Honesty fix 2: whole threads ───────────────────────────────────────────────
+
+/// How much of a whole-thread read reaches Tony's prompt (vs 2,000 for any other tool).
+pub(crate) const THREAD_CAP: usize = 9000;
+/// One message's own words are cut at this many characters.
+const THREAD_MSG_MAX: usize = 2500;
+
+/// Where in a thread Nic is pointing: a message number ("the fifth message"; `usize::MAX` =
+/// the last), words to look for ("the one where I asked Chris about the rate"), "last week's".
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ThreadFocus {
+    pub number: Option<usize>,
+    pub terms: Vec<String>,
+    pub last_week: bool,
+}
+
+impl ThreadFocus {
+    /// From `gmail.read_thread` args (`focus`, `terms`, `lastWeek`).
+    pub(crate) fn from_args(args: &Value) -> Self {
+        let number = args.get("focus").and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())).map(|n| n as usize).filter(|n| *n > 0);
+        let terms = args.get("terms").and_then(Value::as_str).unwrap_or("").split_whitespace().map(|t| t.to_lowercase()).filter(|t| t.len() > 1).take(8).collect();
+        Self { number, terms, last_week: args.get("lastWeek").and_then(Value::as_bool).unwrap_or(false) }
+    }
+
+    pub(crate) fn to_args(&self, thread_id: &str) -> Value {
+        let mut a = json!({ "threadId": thread_id });
+        if let Some(n) = self.number {
+            a["focus"] = json!(n);
+        }
+        if !self.terms.is_empty() {
+            a["terms"] = json!(self.terms.join(" "));
+        }
+        if self.last_week {
+            a["lastWeek"] = json!(true);
+        }
+        a
+    }
+}
+
+/// The pointer in Nic's line (pure). "the fifth message" → 5, "message 12" / "the 12th one" → 12,
+/// "the first" → 1, "the last / latest message" → last; the rest of the line's content words are
+/// the terms ("the one where I asked Chris about the rate" → chris, rate).
+pub(crate) fn thread_focus(text: &str, os_name: &str) -> ThreadFocus {
+    static NUM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    const ORD: [&str; 12] = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
+    let n = super::routing::normalize(text);
+    let re = NUM.get_or_init(|| regex::Regex::new(r"\b(?:(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|last|latest|final|newest|(\d{1,2})(?:st|nd|rd|th)?) (?:message|email|1|one|reply|mail)|(?:message|email|reply|number) (?:number )?(\d{1,2}))\b").unwrap());
+    let number = re.captures(&n).and_then(|c| {
+        if let Some(d) = c.get(2).or_else(|| c.get(3)) {
+            return d.as_str().parse().ok();
+        }
+        let w = c.get(1)?.as_str();
+        match w {
+            "last" | "latest" | "final" | "newest" => Some(usize::MAX),
+            _ => ORD.iter().position(|o| *o == w).map(|i| i + 1),
+        }
+    });
+    const GENERIC: [&str; 22] = ["asked", "ask", "said", "says", "mentioned", "talked", "told", "where", "one", "fifth", "first", "second", "third", "fourth", "last", "latest", "number", "week", "weeks", "thread", "part", "bit"];
+    let terms = super::honesty::search_terms(text, os_name)
+        .split_whitespace()
+        .map(|t| t.to_lowercase())
+        .filter(|t| !GENERIC.contains(&t.as_str()) && !ORD.contains(&t.as_str()) && t.parse::<u32>().is_err() && !t.ends_with("th"))
+        .collect();
+    ThreadFocus { number, terms, last_week: n.contains("last week") }
+}
+
+/// The line asks about what a thread SAYS (not just which mail came in), so a search hit is
+/// opened and read in full (pure).
+pub(crate) fn thread_question(text: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = super::routing::normalize(text);
+    RE.get_or_init(|| {
+        regex::Regex::new(r"\b(?:threads?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|latest|\d{1,2}(?:st|nd|rd|th)?) (?:message|email|1|one|reply)|message (?:number )?\d{1,2}|the (?:1|one) (?:where|about|from|with)|what did (?:\w+ ){1,3}(?:say|write|ask|want|mean|reply|answer|offer|agree)|what (?:was|is) (?:the|his|her|their) (?:rate|answer|reply|offer|address|date|time|plan|budget|location)|did (?:\w+ ){1,3}(?:say|mention|agree|confirm|ask) (?:anything|about|if|whether|when|what)|in (?:that|the|this) (?:email|thread|chain|conversation))\b").unwrap()
+    })
+    .is_match(&n)
+}
+
+/// The first `[thread ID]` a `gmail.search` / `gmail.recent` result names (pure).
+pub(crate) fn first_thread_id(result: &str) -> Option<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"\[thread ([A-Za-z0-9]{1,64})\]").unwrap()).captures(result).map(|c| c[1].to_string())
+}
+
+/// One message's own words: quoted history and the signature trimmed, whitespace tidied (pure).
+pub(crate) fn message_words(body: &str) -> String {
+    static SIG: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let own = latest_text(body);
+    let sig = SIG.get_or_init(|| {
+        regex::Regex::new(r"(?im)^\s*(?:--\s*|__+|sent from my \w+.*|get outlook for \w+.*|sent from (?:yahoo|mail|outlook|gmail).*|this (?:e-?mail|message) (?:and any attachments )?(?:is|may be) confidential.*|confidentiality notice.*)$").unwrap()
+    });
+    let cut = sig.find(&own).map(|m| &own[..m.start()]).unwrap_or(&own);
+    let tidy: Vec<String> = cut.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    let mut out = tidy.join("\n");
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    let out = out.trim().to_string();
+    if out.chars().count() > THREAD_MSG_MAX {
+        format!("{}…", out.chars().take(THREAD_MSG_MAX).collect::<String>())
+    } else {
+        out
+    }
+}
+
+/// `read_thread` data as every message in order, numbered, quotes and signatures trimmed (pure).
+/// A thread over `cap` keeps a one-line index of every message plus the full words of the ones
+/// Nic pointed at or that match his words (then the first and the newest), so the answer can still
+/// cite its message number. The note after it tells Tony to cite the number and to say so when the
+/// answer isn't there.
+pub(crate) fn format_full_thread(data: &Value, focus: &ThreadFocus, cap: usize, today: chrono::NaiveDate) -> String {
+    let subject = first_str(data, &["subject"]).unwrap_or("(no subject)");
+    let msgs: Vec<&Value> = data["messages"].as_array().into_iter().flatten().collect();
+    if msgs.is_empty() {
+        return format!("Thread \"{subject}\" has no messages.");
+    }
+    let n = msgs.len();
+    let words: Vec<String> = msgs.iter().map(|m| message_words(first_str(m, &["body"]).unwrap_or(""))).collect();
+    let head = |i: usize| {
+        let m = msgs[i];
+        format!("[#{}] From: {} · {}", i + 1, first_str(m, &["from"]).unwrap_or("unknown sender"), first_str(m, &["date"]).map(local_date).unwrap_or_else(|| "date unknown".into()))
+    };
+    let files = attachment_names(data);
+    let tail = if files.is_empty() { String::new() } else { format!("\nAttachments: {}", files.join(", ")) };
+    let note = "\nTHREAD READ: every message above is numbered [#N] in order, oldest first. Answer only from them and name the message you used (\"in message 5, Chris said…\"). If the answer isn't in these messages, say it isn't in this thread.";
+    let full: Vec<String> = (0..n).map(|i| format!("{}\n{}", head(i), if words[i].is_empty() { "(no text of its own)".to_string() } else { words[i].clone() })).collect();
+    let all = format!("Thread: \"{subject}\" ({n} message{}), whole thread:\n\n{}{tail}{note}", if n == 1 { "" } else { "s" }, full.join("\n\n"));
+    if all.chars().count() <= cap {
+        return all;
+    }
+    // Long thread: pick the messages to give in full.
+    let pointed = focus.number.map(|k| if k == usize::MAX || k > n { n - 1 } else { k - 1 });
+    let week = |i: usize| {
+        first_str(msgs[i], &["date"]).and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| {
+            let ago = (today - d.with_timezone(&chrono::Local).date_naive()).num_days();
+            (5..=13).contains(&ago)
+        })
+    };
+    let texts: Vec<String> = (0..n).map(|i| format!("{} {}", head(i), words[i]).to_lowercase()).collect();
+    // A word in more than half the thread (the other person's name) tells the messages apart badly.
+    let telling: Vec<&String> = focus.terms.iter().filter(|t| texts.iter().filter(|x| x.contains(t.as_str())).count() * 2 <= n).collect();
+    let mut score: Vec<(usize, usize)> = (0..n)
+        .map(|i| {
+            let text = &texts[i];
+            let hits = telling.iter().filter(|t| text.contains(t.as_str())).count() * 10;
+            let wk = if focus.last_week && week(i) == Some(true) { 5 } else { 0 };
+            (i, hits + wk)
+        })
+        .collect();
+    score.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut chosen: Vec<usize> = Vec::new();
+    if let Some(p) = pointed {
+        chosen.push(p);
+    }
+    for (i, s) in &score {
+        if *s > 0 && !chosen.contains(i) && chosen.len() < 4 {
+            chosen.push(*i);
+        }
+    }
+    if chosen.is_empty() {
+        chosen.extend([0, n - 1]);
+        chosen.dedup();
+    }
+    let index: Vec<String> = (0..n).map(|i| format!("{}: {}", head(i), compact(&words[i], 90))).collect();
+    let mut body = String::new();
+    let mut given: Vec<usize> = Vec::new();
+    let mut ordered = chosen.clone();
+    ordered.sort_unstable();
+    let budget = cap.saturating_sub(index.iter().map(|l| l.chars().count() + 1).sum::<usize>() + 600);
+    for i in ordered {
+        let block = format!("\n\n{}\n{}", head(i), words[i]);
+        if body.chars().count() + block.chars().count() > budget && !given.is_empty() {
+            continue;
+        }
+        body.push_str(&block);
+        given.push(i + 1);
+    }
+    let given_s = given.iter().map(|g| format!("#{g}")).collect::<Vec<_>>().join(", ");
+    let out = format!(
+        "Thread: \"{subject}\" ({n} messages, long). Every message, one line each:\n{}\n\nFull text of {given_s} (the ones your question points at; ask for another number to read it):{body}{tail}{note}",
+        index.join("\n")
+    );
+    out.chars().take(cap).collect()
+}
+
+/// The thread Tony last read in full (id, when): "what about the fifth message?" opens it again.
+static LAST_THREAD: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// A pointer line reopens the last thread for this long.
+pub(crate) const LAST_THREAD_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+pub(crate) fn remember_thread(id: &str) {
+    if let Ok(mut g) = LAST_THREAD.lock() {
+        *g = Some((id.to_string(), std::time::Instant::now()));
+    }
+}
+
+pub(crate) fn last_thread() -> Option<String> {
+    LAST_THREAD.lock().ok().and_then(|g| g.as_ref().filter(|(_, at)| at.elapsed() < LAST_THREAD_FOR).map(|(id, _)| id.clone()))
 }
 
 /// The attachment names of a `read_thread` reply (the thread's own list, else every message's),
@@ -1337,4 +1541,88 @@ mod tests {
         assert!(draft_fields(&json!({ "to": "sam", "subject": "x", "body": "y" })).is_err());
         assert!(draft_fields(&json!({ "to": "sam@acme.ca", "subject": "x", "body": "" })).is_err());
     }
+
+    // ── Honesty fix 2: whole threads ──
+
+    /// A 23-message thread whose answer sits in message 5 (the test drive).
+    fn long_thread() -> Value {
+        let msgs: Vec<Value> = (1..=23)
+            .map(|i| {
+                let body = match i {
+                    5 => "Hi Nic,\n\nFor the Toronto shoot the day rate is $850, plus a $150 buyout. Call time 7 AM at Pinewood.\n\nCheers,\nChris\n--\nChris Doyle | Doyle Talent\nThis email is confidential and intended only for the recipient.".to_string(),
+                    _ => format!("Message {i} about scheduling the shoot, {}\n\nOn Mon, Nov 3, 2026 at 9:00 AM Chris <chris@doyle.ca> wrote:\n> old quoted text with $999 in it", "filler words ".repeat(60)),
+                };
+                json!({ "from": if i % 2 == 0 { "Nic <nic@x.ca>" } else { "Chris Doyle <chris@doyle.ca>" }, "date": format!("2026-11-{:02}T15:00:00Z", i.min(27)), "body": body })
+            })
+            .collect();
+        json!({ "subject": "Toronto shoot", "messages": msgs })
+    }
+
+    #[test]
+    fn message_words_trim_quotes_and_signatures() {
+        let w = message_words("Sounds good, see you then.\n\nSent from my iPhone\n\nOn Tue, Chris wrote:\n> earlier");
+        assert_eq!(w, "Sounds good, see you then.");
+        let w = message_words("Rate is $850.\n\nCheers,\nChris\n--\nChris Doyle | Doyle Talent");
+        assert!(w.contains("$850") && !w.contains("Doyle Talent"), "{w}");
+        assert!(!message_words("> only quoted\n> stuff").contains("quoted"));
+    }
+
+    #[test]
+    fn a_short_thread_comes_back_whole_and_numbered() {
+        let data = json!({ "subject": "Rates", "messages": [
+            { "from": "Chris", "date": "2026-11-20T15:00:00Z", "body": "What's your rate?" },
+            { "from": "Nic", "date": "2026-11-20T16:00:00Z", "body": "$850 a day.\n\nOn Thu, Chris wrote:\n> What's your rate?" },
+            { "from": "Chris", "date": "2026-11-21T15:00:00Z", "body": "Booked." },
+        ]});
+        let t = format_full_thread(&data, &ThreadFocus::default(), THREAD_CAP, chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap());
+        assert!(t.contains("(3 messages), whole thread"), "{t}");
+        let (a, b, c) = (t.find("[#1] From: Chris").unwrap(), t.find("[#2] From: Nic").unwrap(), t.find("[#3] From: Chris").unwrap());
+        assert!(a < b && b < c, "in order");
+        assert_eq!(t.matches("What's your rate?").count(), 1, "the quote in #2 is trimmed");
+        assert!(t.contains("name the message you used") && t.contains("say it isn't in this thread"));
+    }
+
+    #[test]
+    fn a_long_thread_keeps_every_message_and_the_one_pointed_at() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap();
+        // "the fifth message"
+        let t = format_full_thread(&long_thread(), &ThreadFocus { number: Some(5), ..Default::default() }, THREAD_CAP, today);
+        assert!(t.chars().count() <= THREAD_CAP, "{}", t.chars().count());
+        assert!(t.contains("23 messages, long"));
+        for i in 1..=23 {
+            assert!(t.contains(&format!("[#{i}] From:")), "#{i} indexed");
+        }
+        assert!(t.contains("day rate is $850, plus a $150 buyout"), "message 5 in full");
+        assert!(t.contains("Full text of #5"), "{}", &t[t.find("Full text").unwrap()..][..60]);
+        assert!(!t.contains("$999"), "quoted history never comes back");
+        assert!(!t.contains("This email is confidential"), "signature trimmed");
+        // "the one where I asked Chris about the rate": found by its words, no number.
+        let f = thread_focus("the one where I asked Chris about the buyout", "Tony");
+        assert!(f.number.is_none() && f.terms.contains(&"buyout".to_string()), "{f:?}");
+        let t = format_full_thread(&long_thread(), &f, THREAD_CAP, today);
+        assert!(t.contains("day rate is $850") && t.contains("Full text of #5"), "matched by words");
+        // Nothing pointed at, nothing matched: the first and the newest in full.
+        let t = format_full_thread(&long_thread(), &ThreadFocus::default(), THREAD_CAP, today);
+        assert!(t.contains("Full text of #1, #23"), "{}", &t[t.find("Full text").unwrap()..][..40]);
+    }
+
+    #[test]
+    fn thread_pointers() {
+        assert_eq!(thread_focus("what does the fifth message say", "Tony").number, Some(5));
+        assert_eq!(thread_focus("read me message 12", "Tony").number, Some(12));
+        assert_eq!(thread_focus("the 3rd email in that thread", "Tony").number, Some(3));
+        assert_eq!(thread_focus("what did the last message say", "Tony").number, Some(usize::MAX));
+        assert_eq!(thread_focus("the first one", "Tony").number, Some(1));
+        assert!(thread_focus("last week's email from Chris", "Tony").last_week);
+        for t in ["find the thread where I asked Chris about the rate", "what does the fifth message say", "what did Chris say about the buyout", "the one where I asked about parking", "what was his rate in that email"] {
+            assert!(thread_question(t), "{t}");
+        }
+        for t in ["check my email", "any emails from Sam", "what's the weather"] {
+            assert!(!thread_question(t), "{t}");
+        }
+        assert_eq!(first_thread_id("1. From: Chris · Subject: \"Toronto\" [thread 18c2fa9b]\n   …").as_deref(), Some("18c2fa9b"));
+        let f = ThreadFocus { number: Some(5), terms: vec!["rate".into()], last_week: false };
+        assert_eq!(ThreadFocus::from_args(&f.to_args("abc")), f);
+    }
 }
+

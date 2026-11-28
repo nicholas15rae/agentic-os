@@ -337,19 +337,15 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-27 20:08 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 14:42 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-status-225cdd` | 73 | `8852576` 2026-11-27 fix(engine): tests never read the live engine.json; gateway Tony re... | 1 files |
-| `claude/login-widget-navigation-8ae672` | 34 | `9f97041` 2026-11-27 feat(phone): Section 27.6 battery and data saver | clean |
-| `section-26-engine` | 70 | `492853e` 2026-11-27 feat(engine): keeper restarts the engine sidecar after a reboot; ha... | clean |
-| `claude/phone-apk-agentic-os-764f34` | 28 | `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on ... | clean |
-| `claude/section-26-merge-latency-61c93b` | 28 | `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on ... | clean |
-| `feat/language-hub` | 27 | `4866634` 2026-11-27 docs(status): section-pass merged into main (f555484) and pushed | clean |
-| `section-pass` | 25 | `f8ce963` 2026-11-27 Merge main (8bb443a: kill switch + options guard) into section-pass | no worktree |
+| `claude/tony-latency-cached-stats-874357` | 1 | `fc11508` 2026-11-28 feat(tony): phone turns read time/weather/stats from the cache; Dev... | clean |
+| `claude/login-widget-navigation-8ae672` | 17 | `eea24e7` 2026-11-28 feat(phone): floating map in picture-in-picture when leaving the app | clean |
+| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 31 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
@@ -357,10 +353,10 @@ _Refreshed 2026-11-27 20:08 by `python scripts/update_status.py`._
 
 **Latest on main**
 
-- `3d2e38d` 2026-11-27 Merge claude/gifted-pascal-abdde6 (GPU session) into main, keeping main's STATUS.md
-- `8bb443a` 2026-11-27 docs(status): trading bridge restarted 17:17 on the kill-switch code
-- `cf44451` 2026-11-27 docs(status): kill switch shipped (8647df7), app restarted 16:25; bridge restart waits on Nic
-- `73ed487` 2026-11-27 docs(status): system.status live check on the 10:41 app, combined main tests
-- `8647df7` 2026-11-27 Merge the kill switch + options guard hardening (claude/practical-elbakyan-0f96f1) into main
-- `4e69152` 2026-11-27 docs(status): app restarted on main 0418649, system.status live and checked
+- `528fcd0` 2026-11-28 Merge the router test update from claude/tony-honesty-6769c2
+- `b3cfa97` 2026-11-28 Merge the live-test fixes from claude/tony-honesty-6769c2
+- `f206e19` 2026-11-28 Merge main (7e20279: latency pass, UI fixes, S26 keeper) into the Tony honesty fixes
+- `dcafde8` 2026-11-28 test(tony): live eval covers the phone path (inbox sink) and fast replies off
+- `3b4b18b` 2026-11-28 fix(tony): guard phone Tony + Learning mode; no router mode switch; name probe; sign-offs
+- `4daaa28` 2026-11-28 fix(tts): no emoji or markdown to ElevenLabs (honesty fix 6, switch ttsClean)
 <!-- /AUTO:BRANCHES -->

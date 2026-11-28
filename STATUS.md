@@ -7,7 +7,7 @@ Updated 2026-11-28 15:00. One page for every Claude Code session and branch.
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
-| Phone fixes: lock-screen quick launch. Two launcher entries (Tony quick 1 / 2) for the side key and back-tap, each set in Settings → Appearance → Lock-screen quick launch (Tony voice, Tony Vision, live translate, three-option picker, off; default 1 = Tony, 2 = picker; picker options and order editable). Native picker over the lock screen; the phone stays locked. Lock-screen token (gateway scope `lockscreen`: Tony turns, speech, translate only); lock-screen turns get no tools / delegation / recall on the desktop, and messages, email, calendar, Finance, vault, trading and contacts ask for the fingerprint first (phone, gateway and desktop each check). Vision shows "coming soon"; its stage-then-confirm flow is ready for Section 33. S22 setup: docs/phone-lock-screen-quick-launch.md | claude/lock-screen-quick-launch (on the phone-fixes tip 2c78073) | see log | No |
+| Phone fixes: lock-screen quick launch. Two launcher entries (Tony quick 1 / 2) for the side key and back-tap, each set in Settings → Appearance → Lock-screen quick launch (Tony voice, Tony Vision, live translate, three-option picker, off; default 1 = Tony, 2 = picker; picker options and order editable). Native picker over the lock screen; the phone stays locked. Lock-screen token (gateway scope `lockscreen`: Tony turns, speech, translate only); lock-screen turns get no tools / delegation / recall on the desktop, and messages, email, calendar, Finance, vault, trading and contacts ask for the fingerprint first (phone, gateway and desktop each check). Vision shows "coming soon"; its stage-then-confirm flow is ready for Section 33. S22 setup: docs/phone-lock-screen-quick-launch.md | claude/lock-screen-quick-launch (on the phone-fixes tip 2c78073) | 66b1460 | No |
 | Tony latency: byte-stable system msg, TURN CONTEXT block | feat/language-hub | 35e30e5 | Yes (4073bd9) |
 | App crash hardening: panic.log, restarts wait for WebView2 to exit, scripts\restart-desktop-app.ps1 | feat/language-hub | 1cd5333 | Yes (4bc4e2d), pushed to origin; live since the 22:26 restart |
 | Engine R stops reporting refused orders as trades | claude/practical-elbakyan | 8bd7990 | Yes (3fe4835) |
@@ -272,9 +272,9 @@ _Refreshed 2026-11-28 14:52 by `python scripts/update_status.py`._
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/lock-screen-quick-launch` | 13 | `66b1460` 2026-11-28 feat(phone): lock-screen quick launch (side key / back-tap → Tony o... | 1 files |
 | `claude/login-widget-navigation-8ae672` | 19 | `28e36e8` 2026-11-28 docs(status): 11-28 phone batch installed on the S22 and checked wi... | clean |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | clean |
-| `claude/lock-screen-quick-launch` | 12 | `2c78073` 2026-11-27 feat(phone): hold-to-switch wheel, magnifier and native haptics | 32 files |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
@@ -282,10 +282,10 @@ _Refreshed 2026-11-28 14:52 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `21c0c68` 2026-11-28 docs(status): main pushed to origin (Tony honesty)
 - `3501f99` 2026-11-28 docs(status): Tony honesty merged into main 528fcd0, app rebuilt + restarted, gateway on main with the engine
 - `528fcd0` 2026-11-28 Merge the router test update from claude/tony-honesty-6769c2
 - `b3cfa97` 2026-11-28 Merge the live-test fixes from claude/tony-honesty-6769c2
 - `f206e19` 2026-11-28 Merge main (7e20279: latency pass, UI fixes, S26 keeper) into the Tony honesty fixes
 - `dcafde8` 2026-11-28 test(tony): live eval covers the phone path (inbox sink) and fast replies off
-- `3b4b18b` 2026-11-28 fix(tony): guard phone Tony + Learning mode; no router mode switch; name probe; sign-offs
 <!-- /AUTO:BRANCHES -->

@@ -3,6 +3,14 @@
 Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
+## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; written on claude/login-widget-navigation-8ae672, lands on main with its merge)
+
+- **Found:** the gateway from the 14:38 restart had stopped around 14:53 (no listener on 8080 / 8443; the log just ends, no crash trace; the repeating "Extra data: line 4866" errors are the scheduler history, which repairs itself). At 14:53 the app's keeper had started an engine sidecar (`python -m engine.serve --port 8081`, pid 51476) holding Tony's model (llama-server pid 53992).
+- **Done, following main's "Section 26 merge + gateway" RESTART STEPS:** stopped the app (pid 48836, process only); sidecar `POST /api/engine/unload` → `{"unloaded":true}`, then stopped it; `G:\agentic os` on main 21c0c68, clean; gateway started with the handoff's command at 14:57 → pid **32544** (8080 + 8443); its boot loaded Tony on the engine (llama-server pid **46404**, health ok); engine test reply 1.56 s (first token 1.11 s).
+- **App:** rebuilt from main (`npx tauri build --no-bundle`, exe 15:06:49; includes 6108a01 and everything after) and started with `scripts\restart-desktop-app.ps1` → pid **25780**, app_start logged 15:07. No second sidecar (nothing on 8081). The other llama-server (pid 13108) is Bionic's nomic embedding model, up since 09:25.
+- **Slip, undone:** a status-table refresh was committed on main by mistake (7e0019b, STATUS.md only, never pushed); reset to 21c0c68, checkout clean.
+- **Not checked:** a spoken Tony turn on the desktop or the phone. This branch's own gateway / app code (Mortadella stats, typed pairing code, 100 MB videos) is NOT in this restart: it runs main.
+
 ## 1. Done
 
 | What | Branch | Commit | In main? |
@@ -264,15 +272,15 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 14:55 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 15:08 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/login-widget-navigation-8ae672` | 20 | `a7b2bad` 2026-11-28 feat(phone): Section 27.5 location reminders (opt-in) | 1 files |
 | `claude/lock-screen-quick-launch` | 14 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
-| `claude/login-widget-navigation-8ae672` | 19 | `28e36e8` 2026-11-28 docs(status): 11-28 phone batch installed on the S22 and checked wi... | 7 files |
-| `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | clean |
+| `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |

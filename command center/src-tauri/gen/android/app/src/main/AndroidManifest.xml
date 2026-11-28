@@ -5,6 +5,8 @@
          Whisper through the gateway). MODIFY_AUDIO_SETTINGS lets WebRTC set up the capture. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Hold-to-switch: the light haptic tick (navigator.vibrate needs it in the WebView). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

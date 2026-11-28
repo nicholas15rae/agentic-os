@@ -27,6 +27,7 @@ import { panelShown, revealPanel } from "@/core/widgets/reveal";
 import { GmailInboxCard } from "./settings/CommsSettings";
 import { GlassOpacitySlider } from "@/features/os/OsControls";
 import { AppearanceStudio } from "./settings/AppearanceStudio";
+import { NavigationCard } from "./settings/NavigationSettings";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
 import { SecurityCard } from "@/features/security/SecurityCard";
 
@@ -167,6 +168,7 @@ export function SettingsContent() {
       {tab === "appearance" && (
         <>
           <AppearanceStudio />
+          <NavigationCard />
           <Card title="Ultra glass" hint="Opacity of every widget in Ultra-glass mode. 0–5 % is a crystal-clear floating HUD over the wallpaper.">
             <GlassOpacitySlider />
           </Card>

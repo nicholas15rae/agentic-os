@@ -72,13 +72,14 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 | Build checks catch an animation that never shows (style values the browser rejects, e.g. the cookie's clip-path; elements with click handlers are clicked in the smoke) | section-pass | febc6e9 | Yes (f555484), pushed |
 | Phone APK rebuilt from main 4866634 (arm64 debug, 431 MB) and installed on the S22 over the 11-25 build: same signing key, so app data and the gateway token are kept | claude/phone-apk-agentic-os-764f34 | 4866634 (no code change) | Yes, built from main |
 | Section 25 quick login: phone-style keypad (big keys, keyboard digits work anywhere, dots fill, unlocks on the last digit; an OK key shows only until the PIN's length is known). Windows Hello and "Log in with my phone" stay above it as the faster options. Wrong PINs: from the 3rd in a row a short growing pause (5 s, 10 s...), then the existing 5-min lockout at 5; every failure is audited as before. Argon2id unchanged; only the PIN length is kept, tied to a hash of the current PIN hash and written after a correct entry | claude/login-widget-navigation-8ae672 | dccd67d | No |
-| Widgets as app icons, follow-up: icon mode, badges and movable / resizable pop-up windows were already in main (section-pass). Added: a Show / Hide badge choice per widget (Edit layout → Look → Badge), live values on two more icons (System: CPU %, Notes: how many), and several pop-ups open at once on the phone (one full-screen sheet with a strip to switch to the others) | claude/login-widget-navigation-8ae672 | see branch | No |
+| Widgets as app icons, follow-up: icon mode, badges and movable / resizable pop-up windows were already in main (section-pass). Added: a Show / Hide badge choice per widget (Edit layout → Look → Badge), live values on two more icons (System: CPU %, Notes: how many), and several pop-ups open at once on the phone (one full-screen sheet with a strip to switch to the others) | claude/login-widget-navigation-8ae672 | 879b0e9 | No |
+| Hold-to-switch (Section 7 follow-up), on the phone's bottom bar (Tony's button untouched): press and hold anywhere on the bar, slide up through every section and the home page's named pages, let go to land there; a light buzz as each item passes. Let go without reaching the list and it stays open for taps; More → Switch list opens the same list (the tap way, Esc closes). New Settings → Appearance → Navigation card: order and show / hide sections (Settings can't be hidden), named pages on/off, hold on/off, Reset; the side rail and More follow the same list. Android VIBRATE permission added for the buzz (takes effect at the next APK build) | claude/login-widget-navigation-8ae672 | see branch | No |
 
 ## 2. In progress
 
 | Session | Working on | Current step |
 |---|---|---|
-| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Section 25 and widget app icons done. Next: hold-to-switch on the bottom nav bar. Not merged; ask before merging to main |
+| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672, from main bedc23c) | Section 25, widget app icons, hold-to-switch, Section 27 (1, 2, 5, 6), 28, 29 plan | Section 25, widget app icons, hold-to-switch done. Next: Section 27 (share to Tony, notifications, location reminders, battery / data saver). Not merged; ask before merging to main |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
 | Gabagoul functional pass (section-pass-batch3) | Overnight 11-27 batch (15, 14.6-14.7, 16.2/16.3/16.6, S20.10) | Merged into main, not pushed. Left: 21 setup walkthroughs; parked items below |
@@ -200,6 +201,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| claude/login-widget-navigation-8ae672 (+ widget icons, hold-to-switch) | tsc clean; vitest 3,505/3,505. Browser at phone width: phone window switcher swaps sheets; hold on the bottom bar opens the list (17 items), sliding highlights, release lands on Finance; a short tap still opens its tab; More → Switch list → Travel opens that home page. Not checked on the phone (no APK build) | 11-27 19:47 |
 | claude/login-widget-navigation-8ae672 (Section 25 keypad) | tsc clean; vitest 3,494/3,494; cargo security 40/40 (full cargo not re-run). Keypad checked in the browser at desktop and phone width (taps and keyboard digits fill the dots, the 6th digit submits). Not checked in the app (no rebuild) | 11-27 19:40 |
 | Phone APK, main 4866634 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK; `adb install -r` Success; app process up, plugins loaded, no FATAL/panic in logcat. Screen not checked (phone locked) | 11-27 18:01 |
 | main 8647df7 (kill switch merge) | tsc clean; vitest 3,352/3,352; pytest run_all 988 OK; all test_trading_* 748 OK; cargo 1,693 (+2 known CRLF; 1 real-browser test failed under load, passes alone) | 11-27 11:05 |
@@ -255,15 +257,15 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-27 19:39 by `python scripts/update_status.py`._
+_Refreshed 2026-11-27 19:46 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/login-widget-navigation-8ae672` | 29 | `dccd67d` 2026-11-27 feat(security): Section 25 quick login keypad | 7 files |
+| `claude/login-widget-navigation-8ae672` | 30 | `879b0e9` 2026-11-27 feat(widgets): app-icon follow-up: badge toggle, more live values, ... | 9 files |
 | `claude/gabagoul-section-status-225cdd` | 72 | `33841f2` 2026-11-27 Merge section-26-engine: built-in engine, Engine / Models screen, T... | 1 files |
-| `section-26-engine` | 69 | `6e69095` 2026-11-27 docs(status): sidecar, engine live with route_tony off, Test reply ... | clean |
+| `section-26-engine` | 69 | `6e69095` 2026-11-27 docs(status): sidecar, engine live with route_tony off, Test reply ... | 2 files |
 | `claude/phone-apk-agentic-os-764f34` | 28 | `bedc23c` 2026-11-27 docs(status): phone APK rebuilt from main 4866634 and installed on ... | clean |
 | `feat/language-hub` | 27 | `4866634` 2026-11-27 docs(status): section-pass merged into main (f555484) and pushed | clean |
 | `section-pass` | 25 | `f8ce963` 2026-11-27 Merge main (8bb443a: kill switch + options guard) into section-pass | no worktree |

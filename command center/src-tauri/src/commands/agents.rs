@@ -1122,13 +1122,19 @@ fn calendar_first_use(text: &str, cfg: &OsConfig, mode: &super::modes::Effective
 
 /// `calendar_plan` against `today` (pure).
 fn calendar_plan_on(original: &str, tools: &[super::mcp::ToolInfo], today: chrono::NaiveDate) -> Option<(String, Value)> {
-    use chrono::Datelike;
     if !tools.iter().any(|t| t.name == "calendar.upcoming") || super::routing::direct_tool(original) != Some("calendar") {
         return None;
     }
+    Some(calendar_window(original, today))
+}
+
+/// The calendar read a line names (a day, or a period; a week when it names none), with no gate:
+/// `calendar_plan_on` once the line is a calendar read, the honesty fallback otherwise. Pure.
+pub(crate) fn calendar_window(original: &str, today: chrono::NaiveDate) -> (String, Value) {
+    use chrono::Datelike;
     let norm = super::routing::normalize(original);
     let has = |w: &str| norm.split(' ').any(|x| x == w);
-    let day = |d: chrono::NaiveDate| Some(("calendar.day".to_string(), json!({ "date": d.format("%Y-%m-%d").to_string() })));
+    let day = |d: chrono::NaiveDate| ("calendar.day".to_string(), json!({ "date": d.format("%Y-%m-%d").to_string() }));
     if has("today") || has("tonight") {
         return day(today);
     }
@@ -1147,7 +1153,7 @@ fn calendar_plan_on(original: &str, tools: &[super::mcp::ToolInfo], today: chron
     } else {
         "week"
     };
-    Some(("calendar.upcoming".to_string(), json!({ "period": period })))
+    ("calendar.upcoming".to_string(), json!({ "period": period }))
 }
 
 /// "What do I owe ML Talent?", "how much did contracting make this month?", "what's still
@@ -1160,10 +1166,16 @@ fn finance_plan(original: &str, tools: &[super::mcp::ToolInfo]) -> Option<(Strin
 /// `finance_plan` against `today` (pure): the question kind, plus the area / agent / period the
 /// line names (the gateway resolves area names; an unknown one comes back as its reason).
 pub(crate) fn finance_plan_on(original: &str, tools: &[super::mcp::ToolInfo], today: chrono::NaiveDate) -> Option<(String, Value)> {
-    use chrono::Datelike;
     if !tools.iter().any(|t| t.name == super::mcp::FINANCE_ASK) || super::routing::direct_tool(original) != Some("finance") {
         return None;
     }
+    Some(finance_args_on(original, today))
+}
+
+/// The `finance.ask` call a money line names, with no gate (`finance_plan_on` once the line is a
+/// money read; the honesty fallback otherwise). Pure.
+pub(crate) fn finance_args_on(original: &str, today: chrono::NaiveDate) -> (String, Value) {
+    use chrono::Datelike;
     let n = super::routing::normalize(original);
     let has = |re: &str| regex::Regex::new(re).map(|r| r.is_match(&n)).unwrap_or(false);
     let kind = if has(r"\b(?:hst|gst)\b") {
@@ -1223,7 +1235,7 @@ pub(crate) fn finance_plan_on(original: &str, tools: &[super::mcp::ToolInfo], to
             }
         }
     }
-    Some((super::mcp::FINANCE_ASK.to_string(), args))
+    (super::mcp::FINANCE_ASK.to_string(), args)
 }
 
 /// "Search my vault for the car reel idea", "find the note about the deck job", "what did I save
@@ -1514,6 +1526,62 @@ struct Prefetch {
     verbatim: Option<String>,
     /// `verbatim` came from a Section 26 instant cue (fastpath.rs), not Spotify.
     instant: bool,
+    /// Honesty fix 1: says "still checking…" once when a tool runs long (None: say nothing).
+    progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
+    /// The "still checking" line was already said this turn.
+    still_said: bool,
+}
+
+/// Honesty fix 1: one read for a fact ask nothing else read this turn (pure). `prev_user` gives a
+/// pointer line ("what about the fifth message?") the words of the ask it points back to. None when
+/// no offered tool can read it (the caller says so instead).
+pub(crate) fn honesty_fallback(d: super::honesty::Domain, text: &str, prev_user: Option<&str>, tools: &[super::mcp::ToolInfo], os_name: &str, today: chrono::NaiveDate) -> Option<(String, Value)> {
+    use super::honesty::Domain;
+    let has = |name: &str| tools.iter().any(|t| t.name == name);
+    match d {
+        Domain::Mail | Domain::Contacts => {
+            let mut terms = super::honesty::search_terms(text, os_name);
+            if super::honesty::fact_domain(text, None).is_none() {
+                // A pointer line: search on the words of the ask it points back to.
+                terms = prev_user.map(|p| super::honesty::search_terms(p, os_name)).unwrap_or_default();
+            }
+            if !terms.is_empty() && has("gmail.search") {
+                Some(("gmail.search".into(), json!({ "query": terms, "limit": 5 })))
+            } else if d == Domain::Mail && has("gmail.recent") {
+                Some(("gmail.recent".into(), json!({ "count": 5 })))
+            } else {
+                None
+            }
+        }
+        Domain::Booking => has(super::gmail::BOOKING_SCAN).then(|| (super::gmail::BOOKING_SCAN.to_string(), json!({}))),
+        Domain::Calendar => (has("calendar.upcoming") || has("calendar.day")).then(|| calendar_window(text, today)),
+        Domain::Money => has(super::mcp::FINANCE_ASK).then(|| finance_args_on(text, today)),
+    }
+}
+
+/// The server a fact domain is read from.
+pub(crate) fn honesty_server(d: super::honesty::Domain) -> Option<&'static str> {
+    use super::honesty::Domain;
+    match d {
+        Domain::Mail | Domain::Booking | Domain::Contacts => Some("gmail"),
+        Domain::Calendar => Some("calendar"),
+        Domain::Money => Some("finance"),
+    }
+}
+
+/// Honesty fix 1, the reply check (pure): a reply that claims a check or states a fact no tool
+/// backed this turn is replaced with the honest line when it was held back, or corrected at the end
+/// when it already streamed out. `ok_tools`: the tools that answered this turn.
+pub(crate) fn guard_reply(answer: String, asked: Option<super::honesty::Domain>, ok_tools: &[String], held: bool, failure: Option<&str>) -> (String, Option<super::honesty::Domain>) {
+    let Some(d) = super::honesty::claims(&answer, asked) else { return (answer, None) };
+    if ok_tools.iter().any(|t| d.backed_by(t)) {
+        return (answer, None);
+    }
+    if held || answer.trim().is_empty() {
+        (super::honesty::honest_line(d, failure), Some(d))
+    } else {
+        (format!("{}{}", answer.trim_end(), super::honesty::correction_line(d)), Some(d))
+    }
 }
 
 impl Prefetch {
@@ -1561,7 +1629,22 @@ impl Prefetch {
         // A cold-starting MCP server answers "still starting" within CHAT_START_WAIT instead of
         // holding the turn; its start carries on and the next turn reuses the running server.
         let wait = Some(super::mcp::CHAT_START_WAIT.min(secs));
-        let res = tokio::time::timeout(secs, super::mcp::call_tool_with(state, os, bridge, name, args, approved, agent, wait)).await;
+        let fut = tokio::time::timeout(secs, super::mcp::call_tool_with(state, os, bridge, name, args, approved, agent, wait));
+        // Honesty fix 1: a slow tool gets a spoken "still checking" once, never a silent wait.
+        let res = match self.progress.clone().filter(|_| !self.still_said) {
+            Some(say) => {
+                tokio::pin!(fut);
+                tokio::select! {
+                    r = &mut fut => r,
+                    _ = tokio::time::sleep(super::honesty::STILL_TRYING_AFTER) => {
+                        say(super::honesty::still_line(name));
+                        self.still_said = true;
+                        fut.await
+                    }
+                }
+            }
+            None => fut.await,
+        };
         let ms = t0.elapsed().as_millis();
         match res {
             Ok(Ok(out)) => {
@@ -1807,8 +1890,21 @@ fn spotify_ready(cfg: &OsConfig, connected: impl FnOnce() -> bool) -> bool {
 /// (`mcp::offered_to_router`, enforced inside `mcp::tool_set`; Tony's Spotify media controls are the one allowlisted exception). The whole
 /// thing is capped at ~20s so one dead server can't stall the turn.
 #[allow(clippy::too_many_arguments)]
-async fn prefetch_tools(state: &DispatchState, os: &OsState, bridge: &BridgeState, cfg: &OsConfig, agent: &str, text: &str, context: &str, approved: bool, ask_cards: bool, cue_playing: bool) -> Prefetch {
-    let mut out = Prefetch { ask_cards, ..Prefetch::default() };
+async fn prefetch_tools(
+    state: &DispatchState,
+    os: &OsState,
+    bridge: &BridgeState,
+    cfg: &OsConfig,
+    agent: &str,
+    text: &str,
+    context: &str,
+    approved: bool,
+    ask_cards: bool,
+    cue_playing: bool,
+    prev_user: Option<&str>,
+    progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
+) -> Prefetch {
+    let mut out = Prefetch { ask_cards, progress, ..Prefetch::default() };
     if cfg.permissions.mcp == super::bridge::Tier::Deny {
         return out;
     }
@@ -1903,6 +1999,34 @@ async fn prefetch_tools(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     if out.used.is_none() && out.failure.is_none() && out.pending_spotify.is_none() && tools.iter().any(|t| t.server == "spotify") && unparsed_play_request(text, &cfg.os_name) {
         out.steps.push(step("tool", "os", "spotify.play", format!("failed: {PLAY_HELP}"), false, 0));
         out.failure = Some(("spotify.play".into(), PLAY_HELP.into()));
+    }
+    // ── Honesty fix 1 ── an inbox / calendar / booking / money / contact ask that nothing above
+    // read: read it now (one call), or say exactly why it can't be read. Tony never answers it from
+    // memory or the TOOLS list alone.
+    if super::mcp::is_tony(agent) && out.used.is_none() && out.failure.is_none() && out.pending_spotify.is_none() && out.verbatim.is_none() && super::honesty::current(state).honesty_guard && !action_shaped(text, &cfg.os_name) && super::honesty::asks(text, &cfg.os_name) {
+        if let Some(d) = super::honesty::fact_domain(text, prev_user) {
+            match honesty_fallback(d, text, prev_user, &tools, &cfg.os_name, chrono::Local::now().date_naive()) {
+                Some((name, args)) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    let secs = if left < Duration::from_secs(5) { Duration::from_secs(8) } else { left.min(Duration::from_secs(15)) };
+                    out.steps.push(step("verify", "os", &name, format!("honesty: no tool had read {} for this ask, reading it now", d.noun()), true, 0));
+                    let _ = out.call(state, os, bridge, &name, &args, approved, agent, secs).await;
+                }
+                None => {
+                    let server = honesty_server(d).unwrap_or("tools");
+                    let mode = os.modes.effective();
+                    let reason = cfg
+                        .mcps
+                        .iter()
+                        .find(|m| m.id == server)
+                        .and_then(|m| super::mcp::tony_frozen_reason(cfg, &mode, server, &m.name))
+                        .or_else(|| super::mcp::unavailable_reason(state, cfg, server))
+                        .unwrap_or_else(|| format!("I have no tool that reads {} on this turn", d.noun()));
+                    out.steps.push(step("tool", "os", server, format!("failed: {reason}"), false, 0));
+                    out.failure = Some((server.into(), reason));
+                }
+            }
+        }
     }
     out
 }
@@ -2554,13 +2678,41 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             os_core::gate(bridge, cfg.permissions.delegation, "delegation", delegation_ok, json!({ "workspace": slug }))?;
         }
     }
-    let pre = if comms_thread.is_none() && !learning { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &text, &req.context, tools_ok, req.ask_cards, req.cue_playing).await } else { Prefetch::default() };
+    // Honesty fix 1: Nic's previous line (a pointer like "the fifth message" follows it), and the
+    // spoken "still checking" for a slow tool (desktop voice turns; the phone just waits).
+    let prev_user = history.iter().rev().find(|m| m.role == "user").map(|m| m.content.clone());
+    let progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>> = match (app, req.stream_id.clone().filter(|s| !s.is_empty())) {
+        (Some(a), Some(sid)) => {
+            let a = a.clone();
+            Some(std::sync::Arc::new(move |t: &str| {
+                use tauri::Emitter;
+                let _ = a.emit("tony-progress", json!({ "streamId": sid, "text": t }));
+            }))
+        }
+        _ => None,
+    };
+    let pre = if comms_thread.is_none() && !learning { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &text, &req.context, tools_ok, req.ask_cards, req.cue_playing, prev_user.as_deref(), progress).await } else { Prefetch::default() };
+    // Honesty fix 1: what answered this turn, what Nic asked about, and whether that has a tool
+    // result behind it. An unbacked ask holds the reply back (no streaming) until it is checked.
+    let fixes = super::honesty::current(state);
+    let ok_tools: Vec<String> = pre.steps.iter().filter(|s| s.kind == "tool" && s.ok && s.to != "router").map(|s| s.to.clone()).collect();
+    let pre_failure = pre.failure.as_ref().map(|(_, e)| e.clone());
+    let asked = if role == "general" && fixes.honesty_guard && comms_thread.is_none() && !learning { super::honesty::fact_domain(&text, prev_user.as_deref()) } else { None };
+    let unbacked = asked.filter(|d| !ok_tools.iter().any(|t| d.backed_by(t)));
+    {
+        let offered: Vec<String> = pre.tools.iter().map(|t| t.name.clone()).collect();
+        emit(Hop::Tool, &super::honesty::tool_log_line(offered.len(), &pre.steps), pre.steps.iter().all(|s| s.ok), 0, None);
+        bridge.log(super::honesty::tool_log(&offered, &pre.steps, None));
+    }
     steps.extend(pre.steps);
     // Steps reach the webview as they happen ("os-step"), so a turn that then fails or is cut
     // ("cut it") still shows what was asked and answered.
     let known = super::devqueue::known_secrets(state, os);
     let mut emitted = emit_steps(app, req.stream_id.as_deref(), &steps, 0, &known);
     let mut tool_note = tool_note(&cfg.os_name, &pre.block, pre.failure.as_ref());
+    if let Some(d) = unbacked {
+        tool_note.push_str(&format!("\n\n{}", super::honesty::unbacked_note(d, pre_failure.as_deref())));
+    }
     // A booking-mail scan: how to summarise it, plus Nic's own rules (his instruction file).
     let booking_scan = pre.used.as_deref() == Some(super::gmail::BOOKING_SCAN);
     if booking_scan {
@@ -2824,7 +2976,10 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     super::arbiter::get().note_context(msgs.iter().map(|m| m.content.len()).sum::<usize>());
 
     let t_model = Instant::now();
-    let answer = match (tony_stream(app.is_some(), req.stream_id.is_some(), sink.is_some()), app, req.stream_id.as_deref(), sink) {
+    // Honesty fix 1: an unbacked fact ask is never streamed: its reply is checked before it's heard.
+    let held = unbacked.is_some();
+    let mode_stream = if held { TonyStream::Off } else { tony_stream(app.is_some(), req.stream_id.is_some(), sink.is_some()) };
+    let answer = match (mode_stream, app, req.stream_id.as_deref(), sink) {
         // D2: an inbox turn — Tony's answer goes to the phone (via the gateway), not the webview.
         (TonyStream::Sink, _, _, Some(sink)) => run_chat_streamed_into(state, os, msgs.clone(), Some(90), sink).await,
         (TonyStream::Events, Some(app), Some(sid), _) => super::dispatch::run_chat_streamed(state, os, msgs.clone(), Some(90), app, sid).await,
@@ -2947,6 +3102,18 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             }
         }
         None => ensure_prose(state, os, &msgs, content).await,
+    };
+    // Honesty fix 1: a reply that claims a check, or states a fact, that no tool backed this turn.
+    let answer_text = if role == "general" && fixes.honesty_guard && !learning {
+        let (a, blocked) = guard_reply(answer_text, asked, &ok_tools, held, pre_failure.as_deref());
+        if let Some(d) = blocked {
+            steps.push(step("verify", "os", "user", format!("honesty guard: the reply claimed {} with no tool result this turn, so it was {}", d.noun(), if held { "replaced" } else { "corrected" }), false, 0));
+            emit(Hop::Rules, &format!("honesty guard blocked an unchecked claim about {}", d.noun()), false, 0, Some("no tool result this turn"));
+            bridge.log(json!({ "type": "os-turn-guard", "domain": d.noun(), "held": held }));
+        }
+        a
+    } else {
+        answer_text
     };
     // Decision 5: a Learning lesson waits for Nic's yes (the card, or a spoken yes next turn);
     // Tony's reply ends with the core-memories question (added here when the model left it out).
@@ -6962,5 +7129,57 @@ mod turn_context_tests {
             assert!(body.contains(raw), "{raw}");
         }
         assert!(!body.contains("parse_answer(&user_msg") && !body.contains("relevant(f, &user_msg") && !body.contains("private_turn(&role, &user_msg"));
+    }
+
+    // ── Honesty fix 1 ──
+
+    fn tools_of(names: &[&str]) -> Vec<super::super::mcp::ToolInfo> {
+        names.iter().map(|n| super::super::mcp::ToolInfo { name: (*n).into(), description: String::new(), server: n.split('.').next().unwrap().into(), args: vec![] }).collect()
+    }
+
+    #[test]
+    fn honesty_fallback_reads_the_asked_domain() {
+        use super::super::honesty::Domain;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap(); // a Friday
+        let all = tools_of(&["gmail.recent", "gmail.search", "gmail.read_thread", "gmail.booking_scan", "calendar.upcoming", "calendar.day", "finance.ask"]);
+        let (n, a) = honesty_fallback(Domain::Mail, "Did Chris get back to me about the Toronto shoot?", None, &all, "Tony", today).unwrap();
+        assert_eq!((n.as_str(), a["query"].as_str()), ("gmail.search", Some("Chris Toronto shoot")));
+        // A pointer line searches on the ask it points back to.
+        let (n, a) = honesty_fallback(Domain::Mail, "what about the fifth message?", Some("find the thread with Chris about the rate"), &all, "Tony", today).unwrap();
+        assert_eq!((n.as_str(), a["query"].as_str()), ("gmail.search", Some("Chris rate")));
+        // Nothing to search on: the newest mail.
+        assert_eq!(honesty_fallback(Domain::Mail, "anything new in my email?", None, &all, "Tony", today).unwrap().0, "gmail.recent");
+        let (n, a) = honesty_fallback(Domain::Calendar, "what have I got on Friday?", None, &all, "Tony", today).unwrap();
+        assert_eq!((n.as_str(), a["date"].as_str()), ("calendar.day", Some("2026-11-27")));
+        assert_eq!(honesty_fallback(Domain::Calendar, "what's my schedule looking like", None, &all, "Tony", today).unwrap().0, "calendar.upcoming");
+        assert_eq!(honesty_fallback(Domain::Booking, "any callbacks?", None, &all, "Tony", today).unwrap().0, "gmail.booking_scan");
+        assert_eq!(honesty_fallback(Domain::Money, "what do I owe ML Talent", None, &all, "Tony", today).unwrap().0, "finance.ask");
+        // Gmail disconnected (not offered): nothing to run, so the caller says why.
+        assert!(honesty_fallback(Domain::Mail, "did Chris reply?", None, &tools_of(&["weather.current"]), "Tony", today).is_none());
+        assert!(honesty_fallback(Domain::Calendar, "what's on tomorrow", None, &tools_of(&["gmail.recent"]), "Tony", today).is_none());
+    }
+
+    #[test]
+    fn guard_reply_blocks_unbacked_claims_only() {
+        use super::super::honesty::Domain;
+        // No tool ran, the reply was held: replaced with the honest line.
+        let (a, d) = guard_reply("I checked your inbox, Chris replied Tuesday.".into(), Some(Domain::Mail), &[], true, None);
+        assert_eq!(d, Some(Domain::Mail));
+        assert!(a.starts_with("I didn't actually get into your inbox") && !a.contains("Tuesday"), "{a}");
+        // The read failed: the reason is named.
+        let (a, _) = guard_reply("You have a meeting at 3 pm.".into(), Some(Domain::Calendar), &[], true, Some("Calendar is switched off"));
+        assert!(a.contains("Calendar is switched off") && a.contains("try again"), "{a}");
+        // Streamed already: corrected at the end (the spoken part can't be unsaid).
+        let (a, d) = guard_reply("I just went through your emails, nothing new.".into(), None, &[], false, None);
+        assert_eq!(d, Some(Domain::Mail));
+        assert!(a.starts_with("I just went through your emails, nothing new.") && a.contains("scratch that"), "{a}");
+        // A real result backs it: untouched.
+        let (a, d) = guard_reply("Chris replied Tuesday about the rate.".into(), Some(Domain::Mail), &["gmail.search".into()], true, None);
+        assert_eq!((a.as_str(), d), ("Chris replied Tuesday about the rate.", None));
+        // An honest reply stays as written.
+        let (a, d) = guard_reply("I couldn't check your inbox just now. Want me to try again?".into(), Some(Domain::Mail), &[], true, Some("timed out"));
+        assert!(d.is_none() && a.starts_with("I couldn't check"));
+        // A weather result doesn't back an inbox claim.
+        assert!(guard_reply("I checked your inbox, all quiet.".into(), Some(Domain::Mail), &["weather.current".into()], true, None).1.is_some());
     }
 }

@@ -1,0 +1,440 @@
+//! Tony honesty fixes (test drive, 11-27). One switch per fix in `tony-fixes.json` beside
+//! providers.json. A missing or broken file means every fix is ON (they are bug fixes; a switch
+//! set to false puts back the old behaviour):
+//!
+//!   honestyGuard    fix 1: inbox / calendar / booking / money / contact facts only from a tool
+//!                   that ran THIS turn. A fact ask with no tool run gets a fallback read (or an
+//!                   honest "couldn't"), the reply is held until checked, and a reply that claims a
+//!                   check with no tool behind it is blocked. Slow tools say "still checking".
+//!   fullThreads     fix 2: `gmail.read_thread` reads every message, numbered, quotes and
+//!                   signatures trimmed, and answers point at the message number.
+//!   readsNoConfirm  fix 3: reads never raise a card; send / spend / trade / delete do, once.
+//!   nameMatch       fix 5: a heard name is matched against contacts and recent senders before
+//!                   any Gmail search.
+//!   ttsClean        fix 6: emoji and markdown never reach ElevenLabs.
+//!
+//! The end-of-turn fix (4) lives in the webview's voice settings (Smart end of turn, Patient mode,
+//! silence wait), not here.
+
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+use super::routing::normalize;
+
+pub const FILE: &str = "tony-fixes.json";
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TonyFixes {
+    pub honesty_guard: bool,
+    pub full_threads: bool,
+    pub reads_no_confirm: bool,
+    pub name_match: bool,
+    pub tts_clean: bool,
+}
+
+impl Default for TonyFixes {
+    fn default() -> Self {
+        Self { honesty_guard: true, full_threads: true, reads_no_confirm: true, name_match: true, tts_clean: true }
+    }
+}
+
+/// tony-fixes.json in `dir`; missing / unreadable = every fix on.
+pub fn read(dir: &Path) -> TonyFixes {
+    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|t| serde_json::from_str(t.strip_prefix('\u{feff}').unwrap_or(&t)).ok()).unwrap_or_default()
+}
+
+pub fn write(dir: &Path, f: &TonyFixes) -> Result<(), String> {
+    let path = dir.join(FILE);
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(f).map_err(|e| e.to_string())?).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("save {}: {e}", path.display()))
+}
+
+/// The switches, from the app's config dir (every fix on when it can't be read).
+pub fn current(state: &super::dispatch::DispatchState) -> TonyFixes {
+    state.config_dir().map(|d| read(&d)).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn tony_fixes_get(state: tauri::State<'_, super::dispatch::DispatchState>) -> TonyFixes {
+    current(&state)
+}
+
+#[tauri::command]
+pub fn tony_fixes_set(state: tauri::State<'_, super::dispatch::DispatchState>, fixes: TonyFixes) -> Result<TonyFixes, String> {
+    let dir = state.config_dir().ok_or("no config dir")?;
+    write(&dir, &fixes)?;
+    Ok(fixes)
+}
+
+// ── Fix 1: which facts a line asks for ───────────────────────────────────────
+
+/// A kind of fact Tony may only state from a tool that ran this turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Domain {
+    Mail,
+    Calendar,
+    Booking,
+    Money,
+    Contacts,
+}
+
+impl Domain {
+    /// What Tony says he couldn't check ("your inbox").
+    pub fn noun(self) -> &'static str {
+        match self {
+            Domain::Mail => "your inbox",
+            Domain::Calendar => "your calendar",
+            Domain::Booking => "your booking emails",
+            Domain::Money => "your Finance numbers",
+            Domain::Contacts => "your contacts",
+        }
+    }
+
+    /// A tool of this server, run and answered this turn, backs a fact of this domain.
+    pub fn backed_by(self, tool: &str) -> bool {
+        let server = tool.split('.').next().unwrap_or(tool);
+        match self {
+            Domain::Mail | Domain::Booking => server == "gmail",
+            Domain::Calendar => server == "calendar",
+            Domain::Money => server == "finance",
+            Domain::Contacts => server == "gmail" || server == "contacts" || server == "phonebook",
+        }
+    }
+}
+
+fn re(cell: &'static std::sync::OnceLock<regex::Regex>, pat: &str) -> &'static regex::Regex {
+    cell.get_or_init(|| regex::Regex::new(pat).unwrap())
+}
+
+/// The fact kind a line asks about, or None (pure; `prev_user` is Nic's previous line, so "what
+/// about the fifth one?" after an inbox ask is still an inbox ask). Statements and commands that
+/// aren't reads still count: the guard only stops unbacked facts, it never blocks an action.
+pub fn fact_domain(text: &str, prev_user: Option<&str>) -> Option<Domain> {
+    static BOOKING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MONEY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CALENDAR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CONTACTS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MAIL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static POINTER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = normalize(text);
+    if re(&BOOKING, r"\b(booked|bookings?|gigs?|auditions?|callbacks?|call ?sheets?|deal memos?|on hold|avails?)\b").is_match(&n) {
+        return Some(Domain::Booking);
+    }
+    if re(&MONEY, r"\b(owe|owes|owed|owing|invoices?|invoiced|commissions?|unpaid|paid me|been paid|get paid|got paid|pending payments?|how much (?:did|have|do) i (?:make|made|earn|earned)|hst|gst)\b").is_match(&n) {
+        return Some(Domain::Money);
+    }
+    if re(&CALENDAR, r"\b(calendar|agenda|schedule|scheduled|appointments?|meetings?|am i (?:free|busy)|whats on (?:today|tonight|tomorrow|this|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|what do i have (?:on|today|tonight|tomorrow|this|next)|what have i got (?:on|today|tonight|tomorrow|this|next)|call time|my day (?:look|looking))\b").is_match(&n) {
+        return Some(Domain::Calendar);
+    }
+    if re(&CONTACTS, r"\b(phone number|(?:his|her|their|whats \w+s) number|number for|email address|contact (?:info|details|card)|address for)\b").is_match(&n) {
+        return Some(Domain::Contacts);
+    }
+    if re(&MAIL, r"\b(gmail|inbox|e ?mails?|emailed|mail|threads?|replied|reply|replies|respond(?:ed)?|wrote back|write back|got back to me|get back to me|gotten back|sent me|heard back|hear back)\b").is_match(&n) {
+        return Some(Domain::Mail);
+    }
+    // `normalize` writes "one" as "1".
+    let pointer = re(&POINTER, r"\b(?:that|this|the) (?:thread|email|message|one|1|reply)\b|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|latest|\d{1,2}(?:st|nd|rd|th)?) (?:message|email|one|1|reply)\b|\bmessage (?:number )?\d{1,2}\b|\bthe (?:one|1) (?:where|about|from|with)\b");
+    if pointer.is_match(&n) {
+        return prev_user.and_then(|p| fact_domain(p, None));
+    }
+    None
+}
+
+/// The line asks for something to be read or answered (a question, or a check / find / read
+/// command), not a statement Nic is making ("I emailed Chris yesterday"). Pure.
+pub fn asks(text: &str, os_name: &str) -> bool {
+    static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    if text.contains('?') {
+        return true;
+    }
+    let core = normalize(&super::routing::strip_address(text, os_name));
+    re(&ASK, r"^(?:(?:hey|ok|okay|so|and|um|uh|also|then|now|alright|yo)\s+)*(?:what|whats|when|whens|where|wheres|who|whos|which|how|hows|did|do|does|is|isnt|are|was|were|has|have|had|can you|could you|would you|will you|any|anything|check|find|look|search|read|show|pull|tell me|give me|go through|open|see if|let me know)\b").is_match(&core)
+}
+
+/// Words Nic's line puts in a Gmail search when no planner caught it (pure): names and content
+/// words, no fillers, at most 5. "Did Chris get back to me about the Toronto shoot?" →
+/// "Chris Toronto shoot". Empty = nothing to search on (read the newest mail instead).
+pub fn search_terms(text: &str, os_name: &str) -> String {
+    const STOP: &[&str] = &[
+        "a", "about", "after", "again", "all", "also", "am", "an", "and", "any", "anything", "are", "as", "at", "back", "be", "been", "before", "can", "check", "could", "did", "do", "does", "email", "emailed", "emails", "e", "find", "for", "from", "get", "gmail", "go", "got", "gotten", "had", "has", "have", "he", "hear", "heard", "her", "him", "his", "how", "i", "if", "in", "inbox", "is", "it", "its", "just", "know", "last", "latest", "let", "look", "mail", "me", "message", "messages", "my", "new", "of", "on", "one", "or", "please", "pull", "read", "recent", "replied", "reply", "replies", "respond", "responded", "said", "say", "search", "see", "sent", "she", "show", "so", "some", "tell", "that", "the", "their", "them", "then", "there", "they", "this", "thread", "threads", "to", "up", "us", "was", "we", "week", "were", "what", "whats", "when", "where", "which", "who", "whos", "why", "will", "with", "wrote", "write", "would", "yet", "you", "your", "um", "uh", "hey", "ok", "okay", "tony",
+    ];
+    let core = super::routing::strip_address(text, os_name);
+    let mut out: Vec<String> = Vec::new();
+    for raw in core.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '@' || c == '.' || c == '-')) {
+        let w = raw.trim_matches(|c: char| c == '\'' || c == '.' || c == '-');
+        let lw = w.to_lowercase();
+        let lw = lw.strip_suffix("'s").unwrap_or(&lw).to_string();
+        if lw.len() < 2 || STOP.contains(&lw.as_str()) || lw.eq_ignore_ascii_case(os_name) || out.iter().any(|o| o.eq_ignore_ascii_case(&lw)) {
+            continue;
+        }
+        // Keep a name's own spelling ("Chris"), lowercase the rest.
+        let keep = if w.chars().next().is_some_and(char::is_uppercase) { w.strip_suffix("'s").unwrap_or(w).to_string() } else { lw };
+        out.push(keep);
+        if out.len() == 5 {
+            break;
+        }
+    }
+    out.join(" ")
+}
+
+// ── Fix 1: the reply guard ───────────────────────────────────────────────────
+
+/// The note riding in the turn context when a fact ask has no tool result behind it this turn.
+pub fn unbacked_note(d: Domain, failure: Option<&str>) -> String {
+    let why = failure.map(|f| format!(" The check failed: {f}.")).unwrap_or_default();
+    format!(
+        "NO TOOL RESULT THIS TURN for {}.{why} You have no live data for it right now: do not state any email, calendar, booking, money or contact fact (no names, dates, times, amounts or subjects), and never say you checked, looked, searched or found anything. Say plainly, in one short sentence, that you couldn't check it, and offer to try again.",
+        d.noun()
+    )
+}
+
+/// What Tony says when a claim was blocked or nothing could run (pure, spoken as is).
+pub fn honest_line(d: Domain, failure: Option<&str>) -> String {
+    match failure.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(f) => {
+            let f = f.trim_end_matches('.');
+            let f = if f.eq_ignore_ascii_case("timed out") || f.ends_with(" timed out") { "the check timed out" } else { f };
+            format!("I couldn't check {} just now, Nic: {f}. Want me to try again?", d.noun())
+        }
+        None => format!("I didn't actually get into {} that time, Nic, so I won't guess. Want me to try again?", d.noun()),
+    }
+}
+
+/// Correction added to a reply that already streamed out before the guard saw it.
+pub fn correction_line(d: Domain) -> String {
+    format!(" Actually, scratch that: I didn't check {} this turn, so don't trust that. Want me to look properly?", d.noun())
+}
+
+/// Does `answer` claim a check, or state a fact, that only a tool could give (pure)? `asked` is
+/// the domain Nic's line asked about (None: only an outright "I checked your inbox" counts, so
+/// small talk that mentions a meeting is left alone).
+pub fn claims(answer: &str, asked: Option<Domain>) -> Option<Domain> {
+    static CHECKED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PROMISE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static FACT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static NEGATED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = normalize(answer);
+    // "I couldn't check…", "I didn't look…": an honest no is never a claim.
+    let honest = re(&NEGATED, r"\b(?:couldnt|cant|cannot|didnt|did not|wasnt able|unable|havent|have not|not able|no access|wont guess|dont have)\b").is_match(&n);
+    let checked = re(&CHECKED, r"\bi (?:just |already |quickly )?(?:checked|looked|searched|scanned|went through|pulled up|pulled|found|see|can see|read|took a look|had a look|dug through)\b[^.?!]{0,40}\b(?:inbox|e ?mails?|mail|gmail|thread|calendar|schedule|agenda|bookings?|finance|invoices?|contacts?)\b|\b(?:your|the) (?:inbox|calendar|schedule|thread|gmail) (?:shows|says|has)\b|\blooking at your (?:inbox|calendar|schedule|e ?mails?)\b");
+    if !honest {
+        if let Some(_) = checked.find(&n) {
+            return Some(asked.unwrap_or_else(|| domain_of_words(&n)));
+        }
+    }
+    let asked = asked?;
+    // "Let me check / give me a sec": a lookup promised in words that nothing is running.
+    if re(&PROMISE, r"\b(?:let me (?:check|look|search|pull|see|dig|find|go through|take a look)|give me (?:a|one|1) (?:sec|second|moment|minute)|hang on (?:while|i)|(?:one|1) sec|bear with me|im (?:checking|looking|searching|pulling)|i(?:ll| will) (?:check|look|search|pull|find) (?:that|it|now|for)|checking (?:now|your|that))\b").is_match(&n) {
+        return Some(asked);
+    }
+    if honest {
+        return None;
+    }
+    // A concrete fact of that domain: a clock time, a date, an amount, "you have N …", "X emailed".
+    let fact = re(
+        &FACT,
+        r"\b\d{1,2}(?::\d{2})? ?(?:am|pm)\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight) (?:at|morning|afternoon|evening)\b|\$ ?\d|\b\d+ (?:dollars|bucks)\b|\byou (?:have|ve got|got) (?:a|an|one|two|three|four|five|\d+) (?:new |unread )?(?:e ?mails?|messages?|meetings?|appointments?|calls?|events?|bookings?|auditions?|invoices?)\b|\b(?:emailed|replied|wrote back|sent you|got back to you|messaged you)\b|\bsubject\b|\b(?:his|her|their) number is\b",
+    );
+    if fact.is_match(&n) || (asked == Domain::Money && answer.contains('$')) {
+        return Some(asked);
+    }
+    None
+}
+
+fn domain_of_words(n: &str) -> Domain {
+    if n.contains("calendar") || n.contains("schedule") || n.contains("agenda") {
+        Domain::Calendar
+    } else if n.contains("booking") {
+        Domain::Booking
+    } else if n.contains("finance") || n.contains("invoice") {
+        Domain::Money
+    } else if n.contains("contact") {
+        Domain::Contacts
+    } else {
+        Domain::Mail
+    }
+}
+
+/// The spoken "still trying" line for a slow tool (pure).
+pub fn still_line(tool: &str) -> &'static str {
+    match tool.split('.').next().unwrap_or(tool) {
+        "gmail" => "Still checking your email, one sec.",
+        "calendar" => "Still pulling up your calendar.",
+        "finance" => "Still getting the Finance numbers.",
+        "whatsapp" => "Still checking WhatsApp.",
+        _ => "Still working on it, one sec.",
+    }
+}
+
+/// After this long with a tool still running, Tony says `still_line`.
+pub const STILL_TRYING_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The turn log's tool record (pure): what was offered, what ran, how it went, and how long each
+/// call took. Names, status and sizes only, never mail or calendar text.
+pub fn tool_log(offered: &[String], steps: &[super::agents::OsStep], guard: Option<&str>) -> serde_json::Value {
+    let called: Vec<serde_json::Value> = steps
+        .iter()
+        .filter(|s| s.kind == "tool" && s.to != "router")
+        .map(|s| {
+            let status = if s.ok {
+                "ok"
+            } else if s.text.contains("timed out") {
+                "timed out"
+            } else if s.text.starts_with("blocked") {
+                "blocked"
+            } else {
+                "failed"
+            };
+            serde_json::json!({ "tool": s.to, "status": status, "ms": s.ms as u64, "resultChars": s.text.len() })
+        })
+        .collect();
+    serde_json::json!({ "type": "os-turn-tools", "offered": offered, "called": called, "guard": guard })
+}
+
+/// One line for the System Map's Dev X-Ray: offered count, then each call with status and time.
+pub fn tool_log_line(offered: usize, steps: &[super::agents::OsStep]) -> String {
+    let calls: Vec<String> = steps.iter().filter(|s| s.kind == "tool" && s.to != "router").map(|s| format!("{} {} {:.1}s", s.to, if s.ok { "ok" } else { "failed" }, s.ms as f64 / 1000.0)).collect();
+    if calls.is_empty() {
+        format!("tools: {offered} offered, none called")
+    } else {
+        format!("tools: {offered} offered, called {}", calls.join(", "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switches_default_on_and_round_trip() {
+        let dir = std::env::temp_dir().join(format!("tony-fixes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_file(dir.join(FILE));
+        assert_eq!(read(&dir), TonyFixes::default());
+        assert!(read(&dir).honesty_guard && read(&dir).full_threads && read(&dir).tts_clean);
+        let off = TonyFixes { honesty_guard: false, ..TonyFixes::default() };
+        write(&dir, &off).unwrap();
+        assert_eq!(read(&dir), off);
+        // A partial file keeps the missing switches on.
+        std::fs::write(dir.join(FILE), r#"{"ttsClean": false}"#).unwrap();
+        let f = read(&dir);
+        assert!(!f.tts_clean && f.honesty_guard && f.name_match);
+        std::fs::write(dir.join(FILE), "not json").unwrap();
+        assert_eq!(read(&dir), TonyFixes::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fact_domains_from_the_test_drive() {
+        let cases = [
+            ("did Chris get back to me about the shoot?", Some(Domain::Mail)),
+            ("find the thread where I asked Chris about the rate", Some(Domain::Mail)),
+            ("check my gmail", Some(Domain::Mail)),
+            ("what's my schedule tomorrow", Some(Domain::Calendar)),
+            ("what have I got on Friday?", Some(Domain::Calendar)),
+            ("am I free Thursday afternoon", Some(Domain::Calendar)),
+            ("what did I get booked for this week", Some(Domain::Booking)),
+            ("any callbacks?", Some(Domain::Booking)),
+            ("what do I owe ML Talent", Some(Domain::Money)),
+            ("has the invoice been paid", Some(Domain::Money)),
+            ("what's Stella's number", Some(Domain::Contacts)),
+            ("hey Tony how's it going", None),
+            ("play some bilmuri", None),
+            ("what's the weather", None),
+        ];
+        for (t, want) in cases {
+            assert_eq!(fact_domain(t, None), want, "{t}");
+        }
+    }
+
+    #[test]
+    fn a_pointer_follows_the_previous_ask() {
+        assert_eq!(fact_domain("what about the fifth message?", Some("find the thread with Chris")), Some(Domain::Mail));
+        assert_eq!(fact_domain("and the one where I asked about the rate", Some("check my email")), Some(Domain::Mail));
+        assert_eq!(fact_domain("what about the fifth one?", Some("what's the weather")), None);
+        assert_eq!(fact_domain("what about the fifth one?", None), None);
+    }
+
+    #[test]
+    fn asks_is_questions_and_reads_not_statements() {
+        for t in ["did Chris reply?", "Tony, check my inbox", "find the thread with Chris", "what's on tomorrow", "hey tony, any emails from Sam", "so what did he say"] {
+            assert!(asks(t, "Tony"), "{t}");
+        }
+        for t in ["I emailed Chris yesterday", "Chris is coming over", "remind me to call mom"] {
+            assert!(!asks(t, "Tony"), "{t}");
+        }
+    }
+
+    #[test]
+    fn search_terms_keep_names_and_content_words() {
+        assert_eq!(search_terms("Did Chris get back to me about the Toronto shoot?", "Tony"), "Chris Toronto shoot");
+        assert_eq!(search_terms("Tony, find the thread where I asked Chris about the rate", "Tony"), "asked Chris rate");
+        assert_eq!(search_terms("check my email", "Tony"), "");
+        assert_eq!(search_terms("any emails from Stella's agent", "Tony"), "Stella agent");
+    }
+
+    #[test]
+    fn claims_catch_the_test_drive_replies() {
+        // He said he checked Gmail when no tool ran.
+        assert_eq!(claims("I checked your inbox and there's nothing new from Chris.", Some(Domain::Mail)), Some(Domain::Mail));
+        assert_eq!(claims("I just went through your emails, nothing yet.", None), Some(Domain::Mail));
+        // He invented a schedule.
+        assert_eq!(claims("You've got a meeting at 3 pm and a call at 5:30 pm.", Some(Domain::Calendar)), Some(Domain::Calendar));
+        assert_eq!(claims("Tomorrow at 9 am you're at the studio.", Some(Domain::Calendar)), Some(Domain::Calendar));
+        // He hung while "looking".
+        assert_eq!(claims("Let me look for that thread, give me a sec.", Some(Domain::Mail)), Some(Domain::Mail));
+        assert_eq!(claims("Chris emailed you on Tuesday about the rate.", Some(Domain::Mail)), Some(Domain::Mail));
+        assert_eq!(claims("You owe them $450.", Some(Domain::Money)), Some(Domain::Money));
+    }
+
+    #[test]
+    fn honest_replies_and_small_talk_are_not_claims() {
+        assert_eq!(claims("I couldn't check your inbox just now. Want me to try again?", Some(Domain::Mail)), None);
+        assert_eq!(claims("I didn't get into your calendar that time, so I won't guess.", Some(Domain::Calendar)), None);
+        assert_eq!(claims("Sounds good, have a great meeting at 3 pm!", None), None);
+        assert_eq!(claims("Doing well, Nic. What's up?", None), None);
+        assert_eq!(claims("Sure, what should the email say?", Some(Domain::Mail)), None);
+    }
+
+    #[test]
+    fn honest_lines_name_what_failed() {
+        assert_eq!(honest_line(Domain::Mail, Some("timed out")), "I couldn't check your inbox just now, Nic: the check timed out. Want me to try again?");
+        assert!(honest_line(Domain::Calendar, None).contains("your calendar") && honest_line(Domain::Calendar, None).contains("try again"));
+        assert!(unbacked_note(Domain::Mail, Some("Gmail is switched off")).contains("The check failed: Gmail is switched off."));
+        assert!(correction_line(Domain::Mail).contains("didn't check your inbox"));
+    }
+
+    #[test]
+    fn backed_by_matches_the_server() {
+        assert!(Domain::Mail.backed_by("gmail.search") && Domain::Booking.backed_by("gmail.booking_scan"));
+        assert!(Domain::Calendar.backed_by("calendar.day") && !Domain::Calendar.backed_by("gmail.recent"));
+        assert!(Domain::Money.backed_by("finance.ask") && !Domain::Mail.backed_by("weather.current"));
+    }
+
+    #[test]
+    fn tool_log_has_names_status_and_time_only() {
+        let steps = vec![
+            super::super::agents::step("tool", "os", "gmail.search", "{\"query\":\"Chris\"}\n→ 3 email thread(s)…", true, 1400),
+            super::super::agents::step("tool", "os", "calendar.day", "calendar.day timed out", false, 15000),
+            super::super::agents::step("tool", "os", "router", "no tool", true, 0),
+        ];
+        let v = tool_log(&["gmail.search".into(), "calendar.day".into()], &steps, Some("blocked"));
+        assert_eq!(v["called"].as_array().unwrap().len(), 2);
+        assert_eq!(v["called"][0]["status"], "ok");
+        assert_eq!(v["called"][1]["status"], "timed out");
+        assert_eq!(v["called"][0]["ms"], 1400);
+        assert!(!v.to_string().contains("Chris"), "no mail text in the log");
+        assert_eq!(tool_log_line(9, &steps), "tools: 9 offered, called gmail.search ok 1.4s, calendar.day failed 15.0s");
+        assert_eq!(tool_log_line(9, &[]), "tools: 9 offered, none called");
+    }
+
+    #[test]
+    fn still_lines_per_server() {
+        assert!(still_line("gmail.read_thread").contains("email"));
+        assert!(still_line("calendar.upcoming").contains("calendar"));
+        assert!(still_line("weather.current").contains("Still"));
+    }
+}
+

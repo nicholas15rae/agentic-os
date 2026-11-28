@@ -1,0 +1,33 @@
+# Tony honesty fixes (test drive 11-27)
+
+Branch `claude/tony-honesty-6769c2`. Spec: Nic's task message of 11-27 (the master doc section "Tony test-drive fixes (Gemini review, Nov 27)" was not in `docs/gabagoul-section-by-section-pass.txt` or on Drive, so the task message is the spec).
+
+## Switches
+
+`tony-fixes.json` beside providers.json (`%APPDATA%\os.agentic.commandcenter`). Missing file = every fix ON; set one to `false` to put the old behaviour back. Commands: `tony_fixes_get` / `tony_fixes_set`.
+
+| Switch | Fix |
+|---|---|
+| `honestyGuard` | 1. No pretend tool calls |
+| `fullThreads` | 2. Read whole threads |
+| `readsNoConfirm` | 3. Confirmation loops |
+| `nameMatch` | 5. Misheard names |
+| `ttsClean` | 6. No emoji / markdown to ElevenLabs |
+
+Fix 4 (end of turn) lives in the webview's voice settings: Smart end of turn, Patient mode, silence wait.
+
+## Fix 1 diagnosis (before any change)
+
+1. **Tony never uses native tool calls.** Desktop Tony runs tools *before* the model: a regex planner (`gmail_plan`, `calendar_plan`, `finance_plan`…), then a JSON "router" model call that must reply `{"tool": …}` as plain text. Results go into his last user message as `[LIVE MCP TOOL DATA]`; the final reply call carries no `tools`. So the llama.cpp / Qwen 3.5 jinja tool-call format is not the cause (and `engine/template_check.py` shows native calls parse fine on the engine anyway).
+2. **Small talk skips tools is not the cause.** It only fires on a whole-line greeting / thanks of 8 words or fewer. **Route Tony to engine** only swaps the chat backend (`engine_route::effective`); the tool prefetch runs the same.
+3. **The cause:** a line without the planner / router trigger words runs **no tool at all**, while his system prompt still lists Gmail and Calendar under TOOLS. `wants_tools` has no "schedule", "thread", "reply", "get back to me"; the Gmail planner needs an email word plus a read verb; the calendar planner needs "calendar" or "agenda". So "find the thread where I asked Chris…", "did Chris get back to me?", "what have I got Friday?" reach the model with no data, and it answers from history and *says* it checked. Nothing checked a reply that claimed a read with no tool behind it. A reply like "let me look for that thread, one sec" promised a lookup that nothing was running, so it looked like a hang.
+4. **Previews only (fix 2):** `gmail.read_thread` returned only the newest message (3,000 chars) plus a list of earlier senders, and the prompt cap per tool is 2,000 chars, so message 5 of 23 was never visible.
+5. **No turn log:** desktop turns weren't stored anywhere with their tools (steps lived only in the chat bubble), so the recorded test couldn't be replayed from logs.
+
+## Fix 1 (built)
+
+- `honesty::fact_domain` names the fact kind a line asks for (inbox, calendar, booking, money, contacts), following pointers ("the fifth message") back to the previous ask.
+- No tool read it: one fallback read runs (`gmail.search` on the line's names and content words, `calendar.day` / `calendar.upcoming`, `gmail.booking_scan`, `finance.ask`). When that server is off, frozen or disconnected, the reason is the failure note.
+- No tool result behind it: the turn context says so outright, the reply is **held** (not streamed), then checked. A claim ("I checked your inbox", "you have a meeting at 3 pm", "Chris emailed you", "let me look, one sec") is replaced with the honest line: "I couldn't check your inbox just now, Nic: <reason>. Want me to try again?" A reply that already streamed out is corrected at the end.
+- Every tool call keeps its hard timeout; one that runs past 4 s says "Still checking your email, one sec." (desktop voice); a timeout is reported as "the check timed out".
+- Turn log: `os-turn-tools` records (tools offered, tools called, status, ms; names and sizes only, never mail text) in the pipelines log, plus one System Map line per turn (Dev X-Ray) and an `os-turn-guard` record when the guard fires.

@@ -395,6 +395,8 @@ export type NativeEventName =
   | "gpu-slot"
   | "droplet-status"
   | "tony-token"
+  /** Honesty fix 1: a slow tool's "still checking" line for this turn (agents.rs Prefetch::call). */
+  | "tony-progress"
   | "os-step"
   | "tts-fallback"
   | "tts-unpin"

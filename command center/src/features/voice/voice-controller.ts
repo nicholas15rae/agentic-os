@@ -1957,9 +1957,20 @@ async function osRun(plan: ActionPlan, channel: Channel, thread: ThreadId, addre
   // The steps Rust reports as they happen (`os-step`): what Tony sent an agent and what came back
   // still reach the chat when the turn then fails or is cut.
   const liveSteps: OsTurnResult["steps"] = [];
-  const offSteps = await onNativeEvent<{ streamId: string; index: number; step: OsTurnResult["steps"][number] }>("os-step", (e) => {
+  const offStepsOnly = await onNativeEvent<{ streamId: string; index: number; step: OsTurnResult["steps"][number] }>("os-step", (e) => {
     if (e.streamId === streamId && Number.isInteger(e.index) && e.index >= 0 && e.index < 64) liveSteps[e.index] = e.step;
   });
+  // Honesty fix 1: a tool running long says so ("Still checking your email…"), once, never a
+  // silent wait. Spoken only on a voice turn that hasn't started its answer yet.
+  const offProgress = await onNativeEvent<{ streamId: string; text: string }>("tony-progress", (e) => {
+    if (e.streamId !== streamId || typeof e.text !== "string" || !e.text.trim()) return;
+    if (channel !== "voice" || !isLive() || spokenUpTo > 0) return;
+    speakQ = speakQ.then(() => sayLive(e.text.slice(0, 120), { agent: "general", cache: true }));
+  });
+  const offSteps = () => {
+    offStepsOnly();
+    offProgress();
+  };
   const osName = useSettings.getState().osName || "Tony";
   // Inter-agent dialogue: delegation lives in that agent's own tab. Tony's thread stays a clean
   // Nic↔Tony transcript (U3): tool / step-in relays go to the agent's tab or the System Map

@@ -389,6 +389,13 @@ pub fn init(config_dir: &Path) {
     let _ = DIR.set(config_dir.join("vault").join("ids"));
 }
 
+/// Inside the ID vault's folder (never uploaded anywhere; Google Drive pushes refuse it).
+pub fn is_vault_path(p: &Path) -> bool {
+    let Some(dir) = DIR.get() else { return false };
+    let canon = |x: &Path| x.canonicalize().unwrap_or_else(|_| x.to_path_buf());
+    canon(p).starts_with(canon(dir))
+}
+
 fn store() -> Result<Store, String> {
     Ok(Store { dir: DIR.get().cloned().ok_or("the ID vault isn't ready")? })
 }

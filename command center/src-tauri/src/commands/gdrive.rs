@@ -1200,6 +1200,10 @@ pub(crate) fn push_source(m: &MediaState, render_id: &str, approved: bool) -> Re
     if !path.is_file() || !media::inside(&path, &m.projects_root()) {
         return Err("the render file is missing or outside the Director projects folder".into());
     }
+    // Section 29: the ID vault never goes to Google Drive, whatever a project folder is set to.
+    if super::id_vault::is_vault_path(&path) {
+        return Err("files from the ID vault are never uploaded to Google Drive".into());
+    }
     let size = std::fs::metadata(&path).map(|x| x.len()).unwrap_or(0);
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "render.mp4".into());
     Ok(PushSource { render_id: r.id, project: r.project, render_path: r.path, path, name, size })

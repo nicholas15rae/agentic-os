@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Section 29 step 5: the same exclusions for Android 11 and older. -->
+<full-backup-content>
+    <exclude domain="file" path="vault/" />
+    <exclude domain="sharedpref" path="vault-keep.xml" />
+</full-backup-content>

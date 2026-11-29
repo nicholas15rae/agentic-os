@@ -60,6 +60,8 @@ fn policy() -> Policy {
 }
 
 fn bump_epoch() {
+    // Every lock (idle, hourly, manual, PIN lockout, revocation) also locks the ID vault (Section 29).
+    crate::commands::id_vault::lock();
     let r = rt();
     let _g = r.epoch_guard.lock().unwrap_or_else(|p| p.into_inner());
     match shared::bump_epoch(&super::dir()) {
@@ -624,6 +626,45 @@ pub async fn security_elevate(app: AppHandle, module: String, pin: String) -> Re
             }
             emit(&app);
             Err(e.message())
+        }
+    }
+}
+
+/// Section 29: the ID vault's own step-up. The keypad PIN (same attempt counter, pause, lockout
+/// and audit as unlock / step-up) or, with no PIN given, Windows Hello / fingerprint. Needs a live
+/// session. Returns which factor passed ("pin" or "biometric").
+pub(crate) async fn vault_factor(app: &AppHandle, pin: Option<String>, what: &str) -> Result<&'static str, String> {
+    precheck()?;
+    if !rt().sessions().is_live() {
+        return Err(Refusal::NoSession.message());
+    }
+    match pin.filter(|p| !p.is_empty()) {
+        Some(pin) => {
+            let ok = pin_ok(pin).await?;
+            let res = rt().sessions().check_pin(ok, &policy(), super::now());
+            match res {
+                Ok(()) => Ok("pin"),
+                Err(e) => {
+                    refusal_audit(&e, Some("vault"), what);
+                    if matches!(e, Refusal::LockedOut { .. }) && rt().sessions().lock(LockReason::Manual) {
+                        bump_epoch();
+                    }
+                    emit(app);
+                    Err(e.message())
+                }
+            }
+        }
+        None => {
+            if !bio_available(app) {
+                return Err("BIOMETRIC_UNAVAILABLE: no Windows Hello / fingerprint here; use the PIN".into());
+            }
+            match super::biometric::verify(app, "Open the ID vault").await {
+                Ok(()) => Ok("biometric"),
+                Err(e) => {
+                    audit::log(&format!("{what}_failure"), Severity::Warn, Outcome::Failure, Some("vault"), "desktop-ui", json!({ "factor": "biometric", "error": e }));
+                    Err(e)
+                }
+            }
         }
     }
 }

@@ -24,7 +24,7 @@ export function WidgetDrawer({ promoted, onAdd, onClose, surface = "home", exclu
   }, [onClose]);
 
   // A page's panels are one of each: those already placed aren't offered again.
-  const defs = availableWidgets(surface).filter((w) => !(w.panel && exclude.includes(w.id))).filter((w) => w.id !== "custom" && w.id !== "staged-build");
+  const defs = availableWidgets(surface).filter((w) => !(w.panel && exclude.includes(w.id))).filter((w) => w.id !== "custom" && w.id !== "staged-build" && !w.hidden?.());
   const items = useMemo<DrawerItem[]>(
     () => [
       ...promoted.map((b) => ({ key: `staged-build:${b.buildId}`, title: b.title, description: b.buildTitle ? `Promoted from the Play Place build “${b.buildTitle}”` : "Promoted from the Play Place", category: "Your builds" as const })),

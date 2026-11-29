@@ -746,6 +746,121 @@ async def companion_pair_claim(request: Request):
     return {"payload": payload}
 
 
+# ── Section 29: the ID vault's phone relay ───────────────────────────────────────
+# The paired phone asks for its list or one image (signed with the pairing key after its own
+# fingerprint check); the desktop answers, sealed end to end with a key derived from the pairing key,
+# so this relay only ever holds ciphertext, in memory, for a minute. Wipe orders (signed by the
+# desktop) are kept in a small file so a phone that's offline for days still gets them.
+VAULT_TTL_S = 60.0
+VAULT_MAX_REQ = 20
+VAULT_RESP_MAX = 48 * 1024 * 1024
+_VAULT_LOCK = threading.Lock()
+_VAULT_REQ: list[dict] = []
+_VAULT_RESP: dict[str, dict] = {}
+
+
+def _vault_gc(now: float) -> None:
+    _VAULT_REQ[:] = [r for r in _VAULT_REQ if now - float(r.get("at", 0)) <= VAULT_TTL_S][-VAULT_MAX_REQ:]
+    for k in [k for k, v in _VAULT_RESP.items() if now - float(v.get("at", 0)) > VAULT_TTL_S]:
+        _VAULT_RESP.pop(k, None)
+
+
+def _hexish(s: Any, lo: int, hi: int) -> bool:
+    return isinstance(s, str) and lo <= len(s) <= hi and all(c in "0123456789abcdefABCDEF" for c in s)
+
+
+@router.post("/vault/request")
+async def vault_request(request: Request):
+    """Phone: a signed vault request (list / image / wipe check). The desktop verifies the signature."""
+    b = await request.json()
+    rid = b.get("id")
+    if not _hexish(rid, 16, 64) or b.get("kind") not in ("list", "image"):
+        raise HTTPException(400, "bad vault request")
+    item = {"id": rid, "kind": b["kind"], "entry": str(b.get("entry", ""))[:40], "side": str(b.get("side", ""))[:10],
+            "ts": float(b.get("ts") or 0), "device": str(b.get("device", ""))[:80], "sig": str(b.get("sig", ""))[:128], "at": _now()}
+    with _VAULT_LOCK:
+        _vault_gc(_now())
+        _VAULT_REQ.append(item)
+    return {"ok": True}
+
+
+@router.get("/vault/requests")
+def vault_requests(request: Request):
+    """Desktop (loopback only): take the waiting phone requests."""
+    _require_loopback(request)
+    with _VAULT_LOCK:
+        _vault_gc(_now())
+        out = list(_VAULT_REQ)
+        _VAULT_REQ.clear()
+    return {"requests": out}
+
+
+@router.post("/vault/response")
+async def vault_response(request: Request):
+    """Desktop (loopback only): the sealed answer to one request."""
+    _require_loopback(request)
+    b = await request.json()
+    rid, blob = b.get("id"), b.get("blob")
+    if not _hexish(rid, 16, 64) or not isinstance(blob, str) or len(blob) > VAULT_RESP_MAX:
+        raise HTTPException(400, "bad vault response")
+    with _VAULT_LOCK:
+        _vault_gc(_now())
+        _VAULT_RESP[rid] = {"blob": blob, "error": str(b.get("error", ""))[:200], "at": _now()}
+    return {"ok": True}
+
+
+@router.get("/vault/response/{rid}")
+def vault_response_get(rid: str):
+    """Phone: its sealed answer, once."""
+    if not _hexish(rid, 16, 64):
+        raise HTTPException(400, "bad id")
+    with _VAULT_LOCK:
+        _vault_gc(_now())
+        r = _VAULT_RESP.pop(rid, None)
+    return {"state": "pending"} if r is None else {"state": "done", "blob": r["blob"], "error": r["error"]}
+
+
+def _wipe_file() -> Path:
+    return sec_dir() / "vault_phone_wipe.json"
+
+
+@router.post("/vault/wipe")
+async def vault_wipe_order(request: Request):
+    """Desktop (loopback only): a signed order for the phone to delete its kept copy."""
+    _require_loopback(request)
+    b = await request.json()
+    if not _hexish(b.get("wipeId"), 16, 64) or not _hexish(b.get("sig"), 64, 64):
+        raise HTTPException(400, "bad wipe order")
+    doc = {"wipeId": b["wipeId"], "ts": float(b.get("ts") or _now()), "sig": b["sig"], "ackedAt": None}
+    _wipe_file().write_text(json.dumps(doc), encoding="utf-8")
+    return {"ok": True}
+
+
+@router.get("/vault/wipe")
+def vault_wipe_get(request: Request):
+    """Phone: the current wipe order (or null). Desktop: the same, with whether it was done."""
+    try:
+        return {"order": json.loads(_wipe_file().read_text(encoding="utf-8"))}
+    except (OSError, ValueError):
+        return {"order": None}
+
+
+@router.post("/vault/wipe/ack")
+async def vault_wipe_ack(request: Request):
+    """Phone: it wiped its copy (signed; the desktop checks the signature when it reads the status)."""
+    b = await request.json()
+    try:
+        doc = json.loads(_wipe_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(404, "no wipe order")
+    if b.get("wipeId") != doc.get("wipeId") or not _hexish(b.get("sig"), 64, 64):
+        raise HTTPException(400, "bad ack")
+    doc["ackedAt"] = _now()
+    doc["ackSig"] = b["sig"]
+    _wipe_file().write_text(json.dumps(doc), encoding="utf-8")
+    return {"ok": True}
+
+
 @router.post("/companion/request")
 async def companion_request(request: Request):
     _require_loopback(request)

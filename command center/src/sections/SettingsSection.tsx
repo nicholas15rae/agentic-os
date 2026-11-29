@@ -35,6 +35,8 @@ import { AppearanceStudio } from "./settings/AppearanceStudio";
 import { NavigationCard } from "./settings/NavigationSettings";
 import { PhoneNotificationsCard } from "./settings/NotifySettings";
 import { SaverCard } from "./settings/SaverSettings";
+import { CoinsCard } from "./settings/CoinsSettings";
+import { IdVaultCard } from "./settings/IdVaultCard";
 import { FloatingMapSetting } from "@/features/maps/FloatingMap";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
 import { SecurityCard } from "@/features/security/SecurityCard";
@@ -190,7 +192,13 @@ export function SettingsContent() {
           )}
         </>
       )}
-      {tab === "business" && <BusinessProfilesSettings />}
+      {tab === "business" && (
+        <>
+          <BusinessProfilesSettings />
+          <CoinsCard />
+          <IdVaultCard />
+        </>
+      )}
       {tab === "appearance" && (
         <>
           <AppearanceStudio />

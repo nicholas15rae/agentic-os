@@ -397,6 +397,19 @@ impl Sessions {
         Ok(now + p.elev_idle_s.min(p.elev_max_s))
     }
 
+    /// Section 29: a PIN check for the ID vault. Needs a live session; spends from the same
+    /// attempt counter, short pause and lockout as unlock and step-up; grants no module elevation.
+    pub fn check_pin(&mut self, ok: bool, p: &Policy, now: f64) -> Result<(), Refusal> {
+        if !self.is_live() {
+            return Err(Refusal::NoSession);
+        }
+        self.pin_attempt(ok, p, now)?;
+        if let Some(l) = self.live.as_mut() {
+            l.activity = now;
+        }
+        Ok(())
+    }
+
     /// Step-up approved by the paired phone (its own biometric; signature checked by the caller):
     /// no PIN attempt is spent.
     pub fn elevate_companion(&mut self, module: &str, p: &Policy, now: f64) -> Result<f64, Refusal> {

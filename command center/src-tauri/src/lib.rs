@@ -233,6 +233,9 @@ pub fn run() {
     // Floating map (picture-in-picture): commands::pip.
     #[cfg(mobile)]
     let builder = builder.plugin(commands::pip::plugin());
+    // Section 29 step 5: the phone's kept ID copy (Android Keystore): commands::vault_phone.
+    #[cfg(mobile)]
+    let builder = builder.plugin(commands::vault_phone::plugin());
     builder
         .plugin(tauri_plugin_notification::init())
         // Director Suite file picker: open-file dialogs only (capability `dialog:allow-open`).
@@ -298,6 +301,12 @@ pub fn run() {
                 #[cfg(desktop)]
                 commands::comfy::init(app.handle(), &dir);
                 finance_vault::init(&dir);
+            commands::id_vault::init(&dir);
+                // Section 29 step 5: answer the paired phone's ID requests while that's switched on.
+                #[cfg(desktop)]
+                if commands::vault_phone::access().view {
+                    commands::vault_phone::start_serving();
+                }
                 // Operations Manager: the business registry (<config dir>/businesses.json, memory/ops/<id>).
                 business_registry::init(&dir);
                 // Zero-trust layer: append-only audit (<config>/security/ops-audit.db), the
@@ -565,6 +574,26 @@ pub fn run() {
             commands::haptics::haptic,
             commands::pip::pip_set,
             commands::pip::pip_state,
+            commands::id_vault::vault_ids_status,
+            commands::id_vault::vault_ids_setup,
+            commands::id_vault::vault_ids_unlock,
+            commands::id_vault::vault_ids_recover,
+            commands::id_vault::vault_ids_lock,
+            commands::id_vault::vault_ids_list,
+            commands::id_vault::vault_ids_image,
+            commands::id_vault::vault_ids_save,
+            commands::id_vault::vault_ids_delete,
+            commands::id_vault::vault_ids_expiries,
+            commands::id_vault::vault_ids_screen_guard,
+            commands::id_vault::vault_ids_export_save,
+            commands::vault_phone::vault_phone_access,
+            commands::vault_phone::vault_phone_access_set,
+            commands::vault_phone::vault_phone_wipe,
+            commands::vault_phone::vault_phone_wipe_status,
+            commands::vault_phone::vault_phone_request,
+            commands::vault_phone::vault_phone_open,
+            commands::vault_phone::vault_phone_wipe_ack,
+            commands::vault_phone::vault_keep,
             secrets::secret_status,
             secrets::secret_delete,
             dispatch::providers_list,

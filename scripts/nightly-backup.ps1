@@ -8,6 +8,8 @@
 #   appdata\<date>\                    %APPDATA%\os.agentic.commandcenter (settings JSON, voices) with each
 #                                      SQLite database copied through SQLite's backup API, so a running
 #                                      Command Center can't leave a half-written copy; last 14 kept
+#                                      (includes vault\ids, the Section 29 ID vault, still encrypted: a restore
+#                                      on another PC needs the printed recovery code; it never goes to Google Drive)
 #   stack-mirror\{ai-hub,ai-hub-memory,ai-startup}\   exact mirrors of the rest of the stack on G:
 #   backup.log                         one block per run
 #

@@ -24,7 +24,9 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.command_center"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
-        android:networkSecurityConfig="@xml/network_security_config">
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:dataExtractionRules="@xml/vault_backup_rules"
+        android:fullBackupContent="@xml/vault_full_backup">
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"

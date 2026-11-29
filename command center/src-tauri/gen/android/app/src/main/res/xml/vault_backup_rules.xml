@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Section 29 step 5: the phone's kept ID copy never leaves the phone (Android 12+). The
+     Keystore key can't be backed up anyway, so a restored copy would be unreadable noise. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="vault/" />
+        <exclude domain="sharedpref" path="vault-keep.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="vault/" />
+        <exclude domain="sharedpref" path="vault-keep.xml" />
+    </device-transfer>
+</data-extraction-rules>

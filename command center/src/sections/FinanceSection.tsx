@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Filter, Lock } from "lucide-react";
 import { Card, Stat, money } from "@/components/ui";
 import { useCollection } from "@/lib/cc-api";
@@ -14,6 +15,8 @@ import { LayoutSurface } from "@/core/widgets/LayoutSurface";
 import { panelShown, revealPanel } from "@/core/widgets/reveal";
 import { FINANCE_SURFACE, useFinanceLayout } from "./finance/panels";
 import { AreaBar } from "./finance/AreaBar";
+import { useCoins } from "@/features/coins/coins-store";
+const CoinsWidget = lazy(() => import("@/widgets/gabagool-coins/CoinsWidget"));
 
 /** The old Finance tabs, now panels: a link that named a tab shows that panel instead. */
 export type Tab = "overview" | "scan" | "receipts" | "expenses" | "invoices" | "income" | "cheques" | "pending" | "commissions" | "bank" | "taxes" | "goals";
@@ -123,7 +126,43 @@ export function FinanceStats() {
         <Stat label={`HST/GST owing · Q${q + 1}`} value={money(net, currency)} sub={`collected ${money(collectedQ, currency)} − ITCs ${money(itcQ, currency)}`} tone={net > 0 ? "amber" : "teal"} />
         <Stat label="Outstanding invoices" value={money(outstanding, currency)} sub={overdue ? `${overdue} overdue` : "none overdue"} tone={overdue ? "alert" : "ink"} />
       </div>
+      <CoinsLine />
     </div>
+  );
+}
+
+/**
+ * Section 28: "Gabagool coins: 0", small, with no explanation (the teaser) until the first coin or
+ * the secret phrase; then the balance, and a tap shows the coins panel with the fund.
+ */
+function CoinsLine() {
+  const s = useCoins((x) => x.s);
+  const load = useCoins((x) => x.load);
+  const [open, setOpen] = useState(false);
+  useEffect(() => void load(), [load]);
+  if (!s.enabled) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="font-mono fs-11 text-ink-3 hover:text-amber-light"
+        onClick={() => s.discovered && setOpen(true)}
+        title={s.discovered ? "Your coins and the just-for-me fund" : undefined}
+      >
+        {s.name}: <span className="text-amber-soft tabular">{s.discovered ? s.balance : 0}</span>
+      </button>
+      {open &&
+        createPortal(
+          <div className="fixed inset-0 z-[70] grid place-items-center bg-black/50 p-4" onClick={() => setOpen(false)} role="dialog" aria-label={s.name}>
+            <div className="glass h-[min(34rem,85vh)] w-[min(26rem,100%)] r-20 p-4" onClick={(e) => e.stopPropagation()}>
+              <Suspense fallback={null}>
+                <CoinsWidget />
+              </Suspense>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 

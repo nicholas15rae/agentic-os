@@ -28,6 +28,13 @@ pub fn available(app: &AppHandle) -> bool {
 
 /// Prompt for biometric verification; Ok only on a verified match.
 pub async fn verify(app: &AppHandle, reason: &str) -> Result<(), String> {
+    verify_with(app, reason, false).await
+}
+
+/// Like `verify`; on the phone `allow_pin` also offers the phone's own PIN / pattern (the ID vault's
+/// "fingerprint or PIN", which also opens its Keystore key). Windows Hello already offers its PIN.
+pub async fn verify_with(app: &AppHandle, reason: &str, allow_pin: bool) -> Result<(), String> {
+    let _ = allow_pin;
     #[cfg(windows)]
     {
         use tauri::Manager;
@@ -38,7 +45,7 @@ pub async fn verify(app: &AppHandle, reason: &str) -> Result<(), String> {
     #[cfg(mobile)]
     {
         use tauri_plugin_biometric::{AuthOptions, BiometricExt};
-        let opts = AuthOptions { allow_device_credential: false, ..Default::default() };
+        let opts = AuthOptions { allow_device_credential: allow_pin, ..Default::default() };
         app.biometric().authenticate(reason.to_string(), opts).map_err(|e| e.to_string())
     }
     #[cfg(not(any(windows, mobile)))]

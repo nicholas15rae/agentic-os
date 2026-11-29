@@ -1,6 +1,11 @@
+import sys
 import unittest
+from pathlib import Path
 
-import system_stats
+# system_stats.py sits at the repo root; tests/run_all.py runs each module on its own.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import system_stats  # noqa: E402
 
 
 class SystemStatsTest(unittest.TestCase):

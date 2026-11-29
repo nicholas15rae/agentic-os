@@ -28,6 +28,11 @@ estart-desktop-app.ps1` → pid **20080**, app_start logged.
 - **11-29 last job, step 1 (Bionic):** the logon load is stopped in `G:i-startup\start-ai-stack.ps1` (not in git; the other session's note is on `fix/bionic-skip-tony-on-engine`). Checked users of Bionic: gateway llm_chat (organize, /llm/json, OCR fallback) had no model set and could JIT-load one into Bionic, so it now goes to Tony's engine while engine + route_tony are on (`engine_chat_target`, cached 10 s); embeddings / memory search already use the CPU embedder on :1237; Bionic stayed empty 12:50-13:10 through an app restart and live looks. Monday: audit the desktop app's providers.json "lmstudio" + "verifier" (qwen3-8b) entries and AnythingLLM's LLM provider for paths that still call Bionic.
 - **Step 2 (resize):** engine.json `vision_max_px` (Settings → Engine / Models → Vision, default 1024, 384-2048): Tony looks at a copy shrunk to that; "Keep image" and Finance keep the full-size original. Phone-size receipt (3000x4219): 1600 px 11.0 / 6.3 s vs 1024 px 7.5 / 6.1 s (cold / warm), same fields (57.02, HST 6.56).
 - **Step 3 (CPU moves): nothing to move.** Silero VAD runs in the app on onnxruntime-web WASM (`silero.ts`, executionProviders ["wasm"]); the embedder for memory search / the vault is nomic on :1237 with `-ngl 0` (Bionic's bundled llama-server, 0 VRAM). GPU at 13:20: Tony + projector 7,411 MiB, Whisper large-v3-turbo 1,199 MiB, Windows desktop 672 MiB, app windows <=100 MiB each. No switches added.
+- **Step 4 (one restart, 13:47-13:49):** main adec710; app built (exe 13:47) and restarted (pid **35476**, app_start, no panic.log); gateway restarted process only (pid **34732**, 8080 + 8443 on the NetBird IP; the restart script errored after the start on the launcher's PID-file helper, so this gateway isn't in logs\command-center.pids.json; the stop script also finds it by port). Bionic empty.
+  - **VRAM:** this morning after logon 11,818 MiB (Bionic's duplicate Tony); now, Vision on, 9,583-9,609 MiB (Tony + projector 7.4 GB, Whisper 1.2 GB, desktop + windows ~0.9 GB). **A fresh logon was NOT done** (needs a reboot / sign-out): expected about the same if the logon fix holds.
+  - **Text replies (first token, median of 10):** before Vision 0.147-0.150 s; Vision on 0.155-0.158 s; after today's steps 0.133-0.149 s; reply 0.59-0.60 s. A full spoken turn (STT + TTS) wasn't timed.
+  - **Vision through the gateway:** receipt 6.9 -> 6.7 s; phone-size receipt 7.6 s (11.0 / 6.3 s at 1600 px before); sign 3.9 -> 2.9 s; brick wall 7 -> **16.3 s** (same answer; slower, Monday).
+- **Monday:** audit the desktop app's providers.json "lmstudio" + "verifier" (qwen3-8b) and AnythingLLM's LLM for Bionic calls; check VRAM and Bionic after a real logon; the brick-wall look's 16 s; push main; delete or merge `fix/bionic-skip-tony-on-engine` (STATUS-only); TWS was launched by the 13:02 restart.
 - **Bionic duplicate at logon:** fixed on `fix/bionic-skip-tony-on-engine` (cace1a5, `G:\ai-startup\start-ai-stack.ps1` skips Tony on Bionic while engine + route_tony are on); not merged, not seen at a real logon yet.
 
 ## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; run by `claude/login-widget-navigation-8ae672`)
@@ -472,13 +477,12 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 13:30 by `python scripts/update_status.py`._
+_Refreshed 2026-11-29 13:49 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/tony-vision-point-ask-714932` | 2 | `bb38440` 2026-11-29 feat(vision): shrink photos to 1024 px for Tony; keep the original | 1 files |
 | `fix/bionic-skip-tony-on-engine` | 1 | `cace1a5` 2026-11-29 docs(status): logon script no longer loads Tony on Bionic while he'... | clean |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
@@ -489,10 +493,10 @@ _Refreshed 2026-11-29 13:30 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `adec710` 2026-11-29 docs(status): step 3, VAD + embeddings + memory search already on CPU
+- `bb38440` 2026-11-29 feat(vision): shrink photos to 1024 px for Tony; keep the original
+- `348f7b1` 2026-11-29 fix(gateway): model calls go to Tony's engine, never JIT-load a model into Bionic
 - `737250d` 2026-11-29 docs(status): S33 phone APK installed on the S22
 - `03db96c` 2026-11-29 docs(status): S33 Tony Vision live (gateway + app restarted on main 4b39c50)
 - `4b39c50` 2026-11-29 Merge main (abbe49b) into Section 33 Tony Vision
-- `6051fb4` 2026-11-29 feat(vision): Tony Vision uses Tony's own model (--mmproj), no second model
-- `f12339a` 2026-11-29 Merge main (5ee0ab9) into Section 33 vision
-- `6900e03` 2026-11-28 docs(status): S33 vision merged into main 11bcb11 and pushed
 <!-- /AUTO:BRANCHES -->

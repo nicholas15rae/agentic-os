@@ -144,8 +144,10 @@ def save_settings(s: EngineSettings, cfg_dir: Optional[Path] = None) -> Path:
     return p
 
 
-def build_args(s: EngineSettings, model_path: Optional[str] = None) -> list[str]:
-    """llama-server's command line (without the exe)."""
+def build_args(s: EngineSettings, model_path: Optional[str] = None, slots_dir: Optional[Path] = None) -> list[str]:
+    """llama-server's command line (without the exe). `slots_dir`: the starting engine's own slot
+    folder (default: the module's DATA_DIR/slots), so an engine with its own data dir never points
+    llama-server at a folder that doesn't exist."""
     a = ["-m", model_path or s.model_path, "--host", s.host, "--port", str(s.port), "-a", s.alias,
          "-c", str(s.ctx), "-np", str(s.parallel), "-ngl", str(s.gpu_layers),
          "-fa", "on" if s.flash_attn else "off", "-ctk", s.kv_type_k, "-ctv", s.kv_type_v,
@@ -157,7 +159,7 @@ def build_args(s: EngineSettings, model_path: Optional[str] = None) -> list[str]
     if s.cache_reuse > 0:
         a += ["--cache-reuse", str(s.cache_reuse)]
     if s.prompt_cache:
-        a += ["--slot-save-path", str(DATA_DIR / "slots")]
+        a += ["--slot-save-path", str(slots_dir or (DATA_DIR / "slots"))]
     if s.mmproj:
         a += ["--mmproj", s.mmproj]
     if s.threads > 0:
@@ -237,7 +239,7 @@ class Engine:
         if err.exists():  # keep the previous run's log once (a crash's log survives a restart)
             err.replace(err.with_suffix(".log.1"))
         s = dataclasses.replace(self.s, alias=alias or self.s.alias)
-        args = [self.s.exe, *build_args(s, model)]
+        args = [self.s.exe, *build_args(s, model, slots_dir=self.data / "slots")]
         flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
         with err.open("wb") as ef:
             proc = self._popen(args, stdout=subprocess.DEVNULL, stderr=ef, stdin=subprocess.DEVNULL,

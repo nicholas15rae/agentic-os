@@ -56,6 +56,7 @@ class SettingsTests(unittest.TestCase):
 
 class ArgsTests(unittest.TestCase):
     def test_command_line(self):
+        self.assertIn(str(Path("X:/own") / "slots"), le.build_args(le.EngineSettings(), slots_dir=Path("X:/own") / "slots"))
         a = le.build_args(le.EngineSettings(model_path="m.gguf"))
         joined = " ".join(a)
         for part in ("-m m.gguf", "--host 127.0.0.1", "--port 1238", "-a qwen/qwen3.5-9b", "-c 32768", "-np 2",

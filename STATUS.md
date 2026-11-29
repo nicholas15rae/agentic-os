@@ -3,15 +3,16 @@
 Updated 2026-11-28 19:55. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
-## HANDOFF: Section 33 Tony vision, "point and ask" (branch `claude/tony-vision-point-ask-714932`), updated 11-28 19:55
+## HANDOFF: Section 33 Tony vision, "point and ask" (branch `claude/tony-vision-point-ask-714932`), updated 11-28 20:35
 
-- Built on top of the S26 merge (0a3cb36). **Vision is OFF** (`vision.json` beside engine.json, `enabled` false). Nothing loads, nothing is merged or pushed, the app and gateway are not rebuilt or restarted.
+- Built on top of the S26 merge (0a3cb36). **Vision is ON since 11-28 20:20 (you said try a look):** `vision.json` enabled, model = Tony's Qwen3.5 9B + its projector (Pixtral 12B is estimated at ~9.7 GB, too tight next to what else is on the card). The running gateway is older code, so nothing in the app uses it until this branch is merged and the gateway restarted. Nothing merged or pushed, no rebuild.
+- **Live look (11-28 20:21):** Translate on a French exit sign: exact original + "EMERGENCY EXIT / Do not block this door. / Alarm in case of opening." 20.8 s end to end (12.3 s Tony aside + vision load, 8.4 s answer + unload + Tony back warm); Tony answered 0.18 s after. The first try (20:20) answered too, but Tony's restart failed on a slot-folder path (my test pointed his engine at the gateway's data folder; fixed: an engine uses its own slot folder) and the gateway watchdog brought him back in 6 s (~44 s down). A failed Tony restart now keeps the answer and drops vision's baton note.
 - **Model:** a second llama-server on 127.0.0.1:1239 (own pid file `data/engine/vision/`), a VL GGUF + its mmproj, loaded on the first look. Fits beside Tony: stays until 120 s idle. Doesn't fit (the 3060): steps Tony's engine aside with the GPU baton, answers, unloads, brings Tony back warm. Never while ComfyUI holds the baton; refused (with the reason) when Tony is on LM Studio instead of the engine. "Keep loaded" for a second GPU / 3090.
 - **On disk now:** Pixtral 12B Q4_K_M + projector (7.9 GB, the default pick) and Tony's Qwen3.5 9B + its projector. Qwen2-VL 7B is projector-only (the model file never downloaded). Both full options need the swap on 12 GB.
 - **Inputs:** Point and ask widget (camera snap, upload, desktop screenshot after a 3 s countdown, Keep image), Tony's `vision.look` tool (screenshot or app file id; "what's on my screen" needs no router call), images already in the app (file id), Finance → Scan (the existing OCR uses the vision model first when it's on).
 - **Uses:** Ask, Translate (Language Hub), Receipt (draft → "Log receipt…" confirm card → logged unverified, Undo), Measure (rough, needs a scale reference, quote draft to copy, never sent), Script (text to copy / .txt for Scene Reader), Chart (description only, advice wording scrubbed, no trading code reachable).
 - **Privacy:** images only to a loopback URL (checked; `127.0.0.1.evil.com` refused), in memory only, kept only on "Keep image" (the app's file store); vault paths refused; the Tony tool has no path argument; Finance OCR never sends an image to a non-local LLM URL.
-- Next: Nic turns Vision on (Settings → Engine / Models → Vision) and tries one look; then a live timing of the swap (Pixtral load from D: + Tony back).
+- Next: merge + gateway restart so the app's widget, Tony's tool and Finance → Scan reach it; a screenshot look from the app (the live test was a file, run detached).
 
 ## HANDOFF: Section 26 merge + gateway (branch `claude/gabagoul-section-status-225cdd`), updated 11-27 20:05
 
@@ -158,7 +159,7 @@ For the next session (Claude Ultra, Monday). Nothing is merged into main or push
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
-- **S33 vision:** turn it on (Settings → Engine / Models → Vision) and try one look? With Tony on the engine, a look on the 3060 unloads Tony for about a minute (Pixtral from D: + Tony back). Default model: Pixtral 12B (stronger at OCR / charts, 7.9 GB) or Tony's own Qwen3.5 9B + projector (6.3 GB, quicker swap)? Download Qwen2-VL 7B's model file (its projector is already on D:)?
+- **S33 vision:** on, and a live look worked (Tony off the card ~21 s). Merge this branch and restart the gateway so the app can use it? Keep Tony's Qwen3.5 9B as the vision model, or download a smaller dedicated VL model (Qwen2-VL 7B's projector is already on D:) that might fit beside Tony with no swap?
 - **S33 receipts:** the Finance approval tiers aren't built yet, so a receipt from Point and ask always asks first ("Log $X at Y?"), saves it unverified, and offers Undo. Keep that until the tiers land?
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
@@ -278,7 +279,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 
 | Suite | Latest | Where / when |
 |---|---|---|
-| claude/tony-vision-point-ask-714932 (S33 vision) | pytest 2,008 pass, 1 skip (vision 30 new); vitest 3,503/3,503 (5 new); tsc clean; cargo lib 1,720 pass, 6 fail = 2 known CRLF (allm, buildhub) + 4 real-browser timeouts under load (11/11 pass alone); new Rust tests: vision_look 5, mcp + os_core 2. Widget checked in the browser pane (renders, Receipt turns Keep image on). Not checked: a live look (Vision off), the desktop app (no rebuild), the phone | 11-28 20:10 |
+| claude/tony-vision-point-ask-714932 (S33 vision) | pytest 2,008 pass, 1 skip (vision 30 new); vitest 3,503/3,503 (5 new); tsc clean; cargo lib 1,720 pass, 6 fail = 2 known CRLF (allm, buildhub) + 4 real-browser timeouts under load (11/11 pass alone); new Rust tests: vision_look 5, mcp + os_core 2. Widget checked in the browser pane (renders, Receipt turns Keep image on). Live look 20:21 passed (see the S33 handoff); engine tests after the slot / reclaim fix 58/58. Not checked: the desktop app (no rebuild), the phone | 11-28 20:35 |
 | Phone APK, main 4866634 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK; `adb install -r` Success; app process up, plugins loaded, no FATAL/panic in logcat. Screen not checked (phone locked) | 11-27 18:01 |
 | section-26-engine (2b44e0f, origin/main 3d2e38d merged) | pytest 1,975 pass, 1 skip; cargo lib 1,715 pass, 3 known (2 real-browser under load, 1 CRLF scan: allm); vitest 3,498/3,498; tsc clean; release build OK (11 m 51 s) | 11-27 18:15 |
 | section-26-engine (756feda) | full pytest 1,841 pass, 1 skip; engine tests 101 + switch 5; test_gateway_tony 80/80; vitest engine 6/6, tsc clean; cargo lib 1,630 pass, 7 fail = 5 load-sensitive real-browser + 2 known CRLF (none in code I changed); pipelines 4/4; GPU bench + CPU smoke 3/3 | 11-27 12:40 |
@@ -343,12 +344,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 19:52 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 20:22 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/tony-vision-point-ask-714932` | 1 | `5c148b0` 2026-11-28 feat(vision): Section 33 Tony vision, "point and ask" (all off) | 5 files |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |

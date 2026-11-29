@@ -248,6 +248,27 @@ class OnDemand(VisionCase):
         self.assertTrue(self.tony.running)
         self.assertFalse(self.vis.running)
 
+    def test_tony_restart_failure_keeps_the_answer_and_drops_the_baton_note(self):
+        """Live run 11-28: the look answered, Tony's restart failed (bad slot path), the answer was
+        lost and the stale baton note would have refused every later look."""
+        v = self.make(fits=lambda c: c > 0)
+        real_start = self.tony.start
+
+        def start(model=None, alias=None, **kw):
+            if self.vis.running is False and not self.tony.running and len(self.tony.starts) == 0:
+                self.tony.starts.append(("failed", None))
+                raise RuntimeError("llama-server exited with 1")
+            return real_start(model, alias, **kw)
+        self.tony.start = start
+        out = v.look(png())
+        self.assertEqual(out["answer"], "A red square.")
+        self.assertFalse(out["tonyBack"])
+        self.assertIn("exited with 1", out["tonyError"])
+        self.assertFalse((self.root / "engine" / "yielded.json").exists())
+        self.assertFalse((self.root / "vision" / "swapped.json").exists())
+        self.tony.running = True  # the watchdog brought him back
+        self.assertEqual(v.look(png())["answer"], "A red square.", "the next look isn't refused")
+
     def test_sweep_after_a_crash_mid_swap_brings_tony_back(self):
         v = self.make()
         (self.root / "vision").mkdir(parents=True, exist_ok=True)

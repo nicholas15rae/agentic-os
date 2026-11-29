@@ -518,9 +518,21 @@ class Vision:
         return {"swapped": swapped, "loadS": round(self._clock() - t0, 2)}
 
     def _bring_tony_back(self) -> dict:
+        """reclaim_gpu for Tony. A failed restart is reported, never raised (the look's answer
+        stands), and vision's own baton note is dropped: the failed start left Tony's pid file, so
+        the gateway's watchdog restarts him, and a stale note would refuse every later look."""
         from engine import baton
+        tony = self.tony()
         try:
-            return baton.reclaim_gpu(self.tony())
+            return baton.reclaim_gpu(tony)
+        except Exception as e:
+            note = tony.data / "yielded.json"
+            try:
+                if json.loads(note.read_text(encoding="utf-8")).get("holder") == "vision":
+                    note.unlink(missing_ok=True)
+            except (OSError, ValueError):
+                pass
+            return {"reclaimed": False, "error": str(e)[:300]}
         finally:
             self._swap_note.unlink(missing_ok=True)
 
@@ -588,7 +600,9 @@ class Vision:
             answer_s = round(self._clock() - t1, 2)
         answer, draft = shape(purpose, raw, kind)
         return {"purpose": purpose, "answer": answer, "draft": draft, "raw": raw[:6000], "source": source,
-                "swappedTony": got["swapped"], "tonyBack": bool(rel.get("unloaded")),
+                "swappedTony": got["swapped"],
+                "tonyBack": bool(rel.get("unloaded")) and bool((rel.get("tony") or {}).get("reclaimed")),
+                "tonyError": (rel.get("tony") or {}).get("error"),
                 "seconds": {"load": got["loadS"], "answer": answer_s}}
 
 

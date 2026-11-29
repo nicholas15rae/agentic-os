@@ -1857,6 +1857,13 @@ def _tax_check(f: dict) -> dict:
     return {"regime": regime, "flags": flags, "taxTotal": round(taxes, 2)}
 
 
+def _image_url_ok(url: str) -> bool:
+    """Images go to loopback LLM servers only (never a cloud or mesh model)."""
+    from engine.vision import is_local_url
+
+    return is_local_url(url)
+
+
 @router.post("/ocr")
 def ocr(req: OcrRequest):
     if req.kind not in OCR_KINDS:
@@ -1867,7 +1874,24 @@ def ocr(req: OcrRequest):
     img = (CC_DIR / r["path"]).read_bytes()
     cfg = load_config()["llm"]
     engine = "vision-llm"
+    # Section 33: Tony's vision model on the built-in engine reads it when vision is on (local only;
+    # loaded on demand, unloaded after). Anything it refuses falls through to the paths below.
+    vision_note = None
     try:
+        from engine import vision as vz
+
+        if vz.load_settings().enabled:
+            seen = vz.shared().look(img, purpose="receipt", kind=OCR_KINDS[req.kind], source="file")
+            fields = vz.json_from(seen["raw"]) or {}
+            if fields:
+                return {"fields": fields, "check": _tax_check(fields), "engine": "vision-engine", "raw": seen["raw"][:4000]}
+            vision_note = "the vision model returned no fields"
+    except Exception as e:
+        vision_note = str(e)[:200]
+    try:
+        # An image never leaves this machine (Section 33): only a loopback LLM URL gets it.
+        if not _image_url_ok(cfg.get("baseUrl") or ""):
+            raise RuntimeError("the LLM URL isn't on this machine, so the image isn't sent")
         content = [
             {"type": "text", "text": f"Document type: {OCR_KINDS[req.kind]}. Extract the fields."},
             {"type": "image_url", "image_url": {"url": f"data:{r['mime']};base64,{base64.b64encode(img).decode()}"}},
@@ -1889,7 +1913,8 @@ def ocr(req: OcrRequest):
             raw = llm_chat([{"role": "system", "content": OCR_PROMPT}, {"role": "user", "content": f"Document type: {OCR_KINDS[req.kind]}.\nOCR text:\n{text}"}], temperature=0)
             engine = "tesseract+llm"
         except ImportError:
-            raise HTTPException(503, f"No local vision model reachable ({_why(vision_err)}). Load a vision model in LM Studio or install pytesseract.")
+            why = _why(vision_err) + (f"; built-in vision: {vision_note}" if vision_note else "")
+            raise HTTPException(503, f"No local vision model reachable ({why}). Turn on Vision in Settings → Engine / Models, load a vision model in LM Studio, or install pytesseract.")
         except Exception as e:
             raise HTTPException(503, f"OCR failed: {_why(e)}")
     fields = extract_json(raw) or {}

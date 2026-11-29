@@ -16,6 +16,7 @@ import { AiProvidersCard, CliHubCard, ComputeRouterCard, ModelLabCard, ModelLibr
 import { EngineCard } from "./settings/EngineCard";
 import { EngineSwitchCard } from "./settings/EngineSwitchCard";
 import { FastPathCard } from "./settings/FastPathCard";
+import { VisionCard } from "./settings/VisionCard";
 import { TonyHonestyCard } from "./settings/TonyHonestyCard";
 import { CueStudio } from "./settings/CueStudio";
 import { BusinessProfilesSettings } from "./settings/BusinessProfilesSettings";
@@ -118,6 +119,7 @@ export function SettingsContent() {
           <>
             <EngineSwitchCard />
             <FastPathCard />
+            <VisionCard />
             <EngineCard />
           </>
         ) : (

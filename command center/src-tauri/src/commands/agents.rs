@@ -855,6 +855,7 @@ fn wants_tools(text: &str) -> bool {
     .is_match(text)
         || super::routing::normalize(text).split(' ').any(|w| w == "whatsapp")
         || infra_line(&super::routing::normalize(text))
+        || super::vision_look::vision_line(&super::routing::normalize(text))
 }
 
 /// The line names a piece of Nic's infrastructure (`norm` is `routing::normalize`d): the
@@ -943,6 +944,8 @@ fn router_line_needs(server: &str, text: &str, norm: &str) -> bool {
         "git" => re(&GIT, r"\b(git|repo|repository|commits?|branch(es)?|diff)\b").is_match(norm),
         // Tony's read-only infrastructure status: only on a line about the droplet, Docker, n8n…
         super::infra_status::SERVER => infra_line(norm),
+        // Tony's vision (Section 33): only on a line about the screen or a picture to read.
+        super::vision_look::SERVER => super::vision_look::vision_line(norm),
         // Tony's own mode switch: only on a line about a mode or a way of working. Offered on every
         // line, the router picked it for "did anyone email me today?" with Gmail off (live eval 11-28).
         "tony" => re(&MODE, r"\b(modes?|coach|coaching|executive|builder|brainstorm(?:ing)?|learning|surface|solo|operations|gabagool|act like|be my|switch (?:to|into|over)|lets just chat|just chat|high level|strategy|motivat\w*)\b").is_match(norm),
@@ -1467,6 +1470,7 @@ fn deterministic_plan(text: &str, tools: &[super::mcp::ToolInfo], os_name: &str)
         .or_else(|| whatsapp_plan(text, tools))
         .or_else(|| spotify_plan(text, tools, os_name))
         .or_else(|| system_plan(text, tools))
+        .or_else(|| super::vision_look::plan(text, tools))
         .or_else(|| time_plan(text, tools))
         .or_else(|| weather_plan(text, tools))
 }

@@ -1,7 +1,18 @@
 # STATUS
 
-Updated 2026-11-28 15:10. One page for every Claude Code session and branch.
+Updated 2026-11-28 20:50. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
+
+## HANDOFF: Section 33 Tony vision, "point and ask" (branch `claude/tony-vision-point-ask-714932`), merged into main 11bcb11 and pushed to origin, 11-28 20:55
+
+- Built on top of the S26 merge (0a3cb36). **Vision is ON since 11-28 20:20 (you said try a look):** `vision.json` enabled, model = Tony's Qwen3.5 9B + its projector (Pixtral 12B is estimated at ~9.7 GB, too tight next to what else is on the card). The running gateway is older code, so nothing in the app uses it until this branch is merged and the gateway restarted. Nothing merged or pushed, no rebuild.
+- **Live look (11-28 20:21):** Translate on a French exit sign: exact original + "EMERGENCY EXIT / Do not block this door. / Alarm in case of opening." 20.8 s end to end (12.3 s Tony aside + vision load, 8.4 s answer + unload + Tony back warm); Tony answered 0.18 s after. The first try (20:20) answered too, but Tony's restart failed on a slot-folder path (my test pointed his engine at the gateway's data folder; fixed: an engine uses its own slot folder) and the gateway watchdog brought him back in 6 s (~44 s down). A failed Tony restart now keeps the answer and drops vision's baton note.
+- **Model:** a second llama-server on 127.0.0.1:1239 (own pid file `data/engine/vision/`), a VL GGUF + its mmproj, loaded on the first look. Fits beside Tony: stays until 120 s idle. Doesn't fit (the 3060): steps Tony's engine aside with the GPU baton, answers, unloads, brings Tony back warm. Never while ComfyUI holds the baton; refused (with the reason) when Tony is on LM Studio instead of the engine. "Keep loaded" for a second GPU / 3090.
+- **On disk now:** Pixtral 12B Q4_K_M + projector (7.9 GB, the default pick) and Tony's Qwen3.5 9B + its projector. Qwen2-VL 7B is projector-only (the model file never downloaded). Both full options need the swap on 12 GB.
+- **Inputs:** Point and ask widget (camera snap, upload, desktop screenshot after a 3 s countdown, Keep image), Tony's `vision.look` tool (screenshot or app file id; "what's on my screen" needs no router call), images already in the app (file id), Finance → Scan (the existing OCR uses the vision model first when it's on).
+- **Uses:** Ask, Translate (Language Hub), Receipt (draft → "Log receipt…" confirm card → logged unverified, Undo), Measure (rough, needs a scale reference, quote draft to copy, never sent), Script (text to copy / .txt for Scene Reader), Chart (description only, advice wording scrubbed, no trading code reachable).
+- **Privacy:** images only to a loopback URL (checked; `127.0.0.1.evil.com` refused), in memory only, kept only on "Keep image" (the app's file store); vault paths refused; the Tony tool has no path argument; Finance OCR never sends an image to a non-local LLM URL.
+- Next: gateway restart (Nic, in another chat) so the app's widget, Tony's tool and Finance → Scan reach it; the app needs a rebuild for the widget, Vision card and Tony's tool; a screenshot look from the app (the live test was a file, run detached).
 
 ## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; run by `claude/login-widget-navigation-8ae672`)
 
@@ -185,6 +196,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | S26: **Tony's fast path** (`fastpath.json`, all OFF): small talk skips tools, instant time / date / weather / PC-stats answers with no model run, stats cache (CPU, RAM, GPU, VRAM, GPU temp every 5 s; weather every 10 min) | section-26-engine | 2b44e0f | No |
 | S26: engine keeper: the app starts the engine sidecar again after a reboot when the engine is on and nothing serves `/api/engine/*`; voice latency measured per stage (handoff table) | section-26-engine | (this commit) | No |
 | S26: app rebuilt and restarted from the worktree (origin/main 3d2e38d merged first); connection check 24 pass, 1 expected warn | section-26-engine | 2b44e0f | No |
+| S33 Tony vision: on-demand VL model on the built-in engine (:1239, idle unload, Tony swap via the baton, keep-loaded option), `/api/engine/vision/*` + phone `/api/vision/look`, Tony's `vision.look` tool, Point and ask widget, Settings → Engine / Models → Vision card, Finance OCR through it; Vision on since 11-28 20:20 | claude/tony-vision-point-ask-714932 | 5c148b0, fa3aa3d | Yes (11bcb11), pushed |
 | Section 5 cleanup: no Librarian in the build chain, one true build status, archive | section-pass | d94c6cd | Yes (f555484), pushed |
 | Section 6 home grid: push-aside, widget drawer, page presets, widget looks, tap to focus, icons + windows | section-pass | b5b98ee, 604c334 | Yes (f555484), pushed |
 | Everything-is-customizable rule (AGENTS.md) + shared layout plan (docs/shared-layout-plan.md) | section-pass | 76eb094 | Yes (f555484), pushed |
@@ -219,7 +231,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
-| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main bce147b (11-28, your go), not pushed; Section 28 coins built after the merge (on the branch, not in main) | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
+| Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
 | Gabagoul functional pass (section-pass-batch3) | Overnight 11-27 batch (15, 14.6-14.7, 16.2/16.3/16.6, S20.10) | Merged into main, not pushed. Left: 21 setup walkthroughs; parked items below |
@@ -228,10 +240,13 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
+| Section 33 Tony vision (claude/tony-vision-point-ask-714932) | Merged into main 11bcb11 and pushed; Vision on, live look passed | Waiting on you: gateway restart (another chat) |
 | Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes + live-eval fixes, all on | Merged into main 528fcd0 and pushed, app rebuilt + restarted, gateway on main with the engine. Done |
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **S33 vision:** merged into main 11bcb11 and pushed; on, and a live look worked (Tony off the card ~21 s). Restart the gateway (you're doing it in another chat) so the app reaches it. Keep Tony's Qwen3.5 9B as the vision model, or download a smaller dedicated VL model (Qwen2-VL 7B's projector is already on D:) that might fit beside Tony with no swap?
+- **S33 receipts:** the Finance approval tiers aren't built yet, so a receipt from Point and ask always asks first ("Log $X at Y?"), saves it unverified, and offers Undo. Keep that until the tiers land?
 - **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
 - Login / widgets / phone branch, merged into main bce147b (not pushed): (1) Push main? (2) To make it live: restart the gateway (Mortadella stats, typed pairing code, 100 MB phone videos) and rebuild + restart the desktop app (keypad lock screen, forwarded agent reports, Tony routes opening the Maps widget, the Gabagoul name, "To my phone"); same steps as the 14:57 restart. (3) Shared scripts and Director media land in Documents tagged for Scene Reader / the Director; those pages don't list them yet (other sessions own them). (4) Location reminders only run while the app is open (background needs a native service).
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
@@ -320,6 +335,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 **Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.pdf`, text copy `.txt` beside it; next up are the sections tagged NOT SENT YET)
 - 5 rest: Play Place redesign (builder checklist, style kit and the fortune-cookie run are done, in main f555484)
 - 7 Phone quick access to Tony (needs Android build)
+- 33 rest: a phone overlay / gesture shortcut for the snap (the Point and ask widget already works on the phone), Scene Reader import straight from a script read (today: copy / .txt), Language Hub "save phrase" from a translation, a live timing of the swap
 - 8: native Android bridge, notification capture, tabs UI, official Meta API, taint/injection guards
 - 9: Talk-it-through mode, send-to after wrap-up, one-tap mode switch, E46 clock build
 - 10.4 Maps: phone "Open in Maps" (Android NavPlugin), hand-off listener wiring, location permission (widget UI done overnight, local branch)
@@ -351,6 +367,8 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| main + S33 vision (merge 11-28 20:50) | tsc clean; vitest 3,647/3,647; pytest 2,020 pass, 1 skip; cargo lib 1,769 pass, 2 known CRLF (allm, buildhub) | 11-28 20:50 |
+| claude/tony-vision-point-ask-714932 (S33 vision) | pytest 2,008 pass, 1 skip (vision 30 new); vitest 3,503/3,503 (5 new); tsc clean; cargo lib 1,720 pass, 6 fail = 2 known CRLF (allm, buildhub) + 4 real-browser timeouts under load (11/11 pass alone); new Rust tests: vision_look 5, mcp + os_core 2. Widget checked in the browser pane (renders, Receipt turns Keep image on). Live look 20:21 passed (see the S33 handoff); engine tests after the slot / reclaim fix 58/58. Not checked: the desktop app (no rebuild), the phone | 11-28 20:35 |
 | Phone APK from claude/login-widget-navigation-8ae672 9f97041 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK (Kotlin ShareTargetPlugin compiled; 431 MB); `adb install -r` Success; Android lists the app for SEND image/jpeg and application/pdf; VIBRATE granted; app up, polls share-target `pending`, created 7 notification channels, registered action types + action listener; crash buffer empty. Not tried by hand: a real share, the hold gesture, a notification tap | 11-27 20:18 |
 | claude/login-widget-navigation-8ae672 (+ 27.2 notifications) | tsc clean; vitest 3,520/3,520 (8 new notification-rule tests). Not tried on the phone (needs the APK) or with a live desktop report (needs the app rebuilt) | 11-27 19:59 |
 | claude/login-widget-navigation-8ae672 (+ 27.1 share to Tony) | tsc clean; vitest 3,512/3,512; cargo share_target 2/2; pytest upload tests 2/2 (new: a phone video uploads). Confirm card checked in the browser at phone width with fake items. The Kotlin plugin and share-sheet entry are NOT compiled or tried yet: they need the APK rebuild (asking first) | 11-27 19:54 |
@@ -434,12 +452,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 20:46 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 20:51 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/login-widget-navigation-8ae672` | 1 | `f06571e` 2026-11-28 feat: Section 28 Gabagool coins (rewards Easter egg) | 23 files |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |

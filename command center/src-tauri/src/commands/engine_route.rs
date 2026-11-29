@@ -357,13 +357,22 @@ pub fn engine_bases(gateway: &str) -> Vec<String> {
 /// or no answer at all tries the sidecar. Err = "<status> <detail>" like the gateway client.
 #[tauri::command]
 pub async fn engine_call(state: tauri::State<'_, DispatchState>, method: String, path: String, body: Option<Value>, timeout_secs: Option<u64>) -> Result<Value, String> {
+    engine_request(&state, &method, &path, body, timeout_secs.unwrap_or(15), false).await
+}
+
+/// `engine_call` for Rust callers. `loopback_only`: skip a gateway that isn't on this machine
+/// (Tony's vision tool: an image never goes over the mesh).
+pub(crate) async fn engine_request(state: &DispatchState, method: &str, path: &str, body: Option<Value>, secs: u64, loopback_only: bool) -> Result<Value, String> {
     let method = method.to_ascii_uppercase();
-    if !engine_path_ok(&method, &path) {
+    if !engine_path_ok(&method, path) {
         return Err("only /api/engine/* routes".into());
     }
-    let secs = timeout_secs.unwrap_or(15).clamp(1, 600);
+    let secs = secs.clamp(1, 600);
     let mut last = String::from("engine routes not reachable (gateway and sidecar)");
     for base in engine_bases(&state.snapshot().gateway.url) {
+        if loopback_only && !super::vision_look::is_loopback_url(&base) {
+            continue;
+        }
         let url = format!("{base}{path}");
         let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
         let mut rq = state.http.request(m, &url).timeout(Duration::from_secs(secs));

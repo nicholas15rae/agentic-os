@@ -20,6 +20,8 @@ import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
 import { startPhoneWatchers, startReportForwarder } from "@/features/notify/smart-notify";
 import { startHandoffOffers } from "@/features/maps/show-route";
 import { startLocationReminders } from "@/features/maps/location-reminders";
+import { startIdExpiryReminders } from "@/features/id-vault/reminders";
+import { localIso } from "@/features/finance/areas";
 import { useLayout } from "@/core/widgets/layout-store";
 import { useMyApps } from "@/features/myapps/store";
 import { cc } from "@/lib/cc-api";
@@ -124,6 +126,8 @@ function MainApp() {
   useEffect(() => (isAndroidApp() ? startHandoffOffers() : undefined), []);
   // Section 27.5: location reminders (opt-in; the position never leaves the phone).
   useEffect(() => (isAndroidApp() ? startLocationReminders() : undefined), []);
+  // Section 29: ID expiry reminders (desktop; category + expiry only, no unlock).
+  useEffect(() => (isDesktopApp() ? startIdExpiryReminders(() => localIso(Date.now())) : undefined), []);
   // Live characters pop in now and then (things done, streaks, a rare hello); never on a call, typing, full screen, Trading or DND.
   useEffect(() => installCharacterEvents({ toasts: useToasts, voiceState: () => useVoice.getState().state, section: () => useNav.getState().section }), []);
   return (

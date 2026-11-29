@@ -9,6 +9,7 @@ import { describeSecurityError } from "@/features/security/api";
 import { PinPad } from "@/features/security/PinPad";
 import { localIso } from "@/features/finance/areas";
 import { ID_CATEGORIES, daysLeft, fileToBase64, isLockedError, vaultApi, type EntryInput, type VaultEntry, type VaultStatus } from "@/features/id-vault/api";
+import { imagePdf, watermark, watermarkLines } from "@/features/id-vault/export";
 
 const err = (e: unknown) => describeSecurityError(e) || String(e instanceof Error ? e.message : e);
 
@@ -240,7 +241,7 @@ function Row({ e, today, onView, onEdit, onDeleted, onError }: { e: VaultEntry; 
 
 /** One entry's images, from memory only; the window stays out of screenshots meanwhile. */
 function Viewer({ e, onClose, onLocked }: { e: VaultEntry; onClose: () => void; onLocked: () => void }) {
-  const [urls, setUrls] = useState<{ side: string; url: string; mime: string }[]>([]);
+  const [urls, setUrls] = useState<{ side: string; url: string; mime: string; blob: Blob }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const made = useRef<string[]>([]);
   useEffect(() => {
@@ -251,9 +252,10 @@ function Viewer({ e, onClose, onLocked }: { e: VaultEntry; onClose: () => void; 
         try {
           const buf = await vaultApi.image(e.id, s.side);
           if (!alive) return;
-          const url = URL.createObjectURL(new Blob([buf], { type: s.mime }));
+          const blob = new Blob([buf], { type: s.mime });
+          const url = URL.createObjectURL(blob);
           made.current.push(url);
-          setUrls((u) => [...u, { side: s.side, url, mime: s.mime }]);
+          setUrls((u) => [...u, { side: s.side, url, mime: s.mime, blob }]);
         } catch (x) {
           if (isLockedError(x)) return onLocked();
           setError(err(x));
@@ -286,10 +288,77 @@ function Viewer({ e, onClose, onLocked }: { e: VaultEntry; onClose: () => void; 
           ))}
         </div>
         {e.notes && <p className="mt-2 whitespace-pre-wrap fs-12 text-ink-2">{e.notes}</p>}
+        {e.kind === "id" && <ExportBox e={e} images={urls.filter((u) => u.mime.startsWith("image/"))} />}
         <p className="mt-2 fs-10 text-ink-3">Shown from memory only; hidden from screenshots and screen sharing while open.</p>
       </div>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * A watermarked copy to share: "For [purpose] only, [date]" across the image, as PDF (every side)
+ * or PNG (the front). Nothing is saved until the confirmation card is accepted; then Rust writes it
+ * to Downloads and logs it with its purpose.
+ */
+function ExportBox({ e, images }: { e: VaultEntry; images: { side: string; blob: Blob }[] }) {
+  const [purpose, setPurpose] = useState("");
+  const [format, setFormat] = useState<"pdf" | "png">("pdf");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const date = localIso(Date.now());
+  if (!images.length) return <p className="mt-3 fs-11 text-ink-3">Export works for image sides (PNG, JPEG, WebP).</p>;
+  const run = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const marked = await Promise.all((format === "pdf" ? images : images.slice(0, 1)).map((i) => watermark(i.blob, purpose, date)));
+      const bytes = format === "pdf" ? imagePdf(marked.map((m) => ({ jpeg: m.jpeg, w: m.w, h: m.h })), `${e.category} copy`) : new Uint8Array(await marked[0].png.arrayBuffer());
+      const path = await vaultApi.exportSave(e.id, purpose, format, await fileToBase64(new Blob([bytes])));
+      setNote(`Saved: ${path}`);
+      setPurpose("");
+    } catch (x) {
+      setNote(err(x));
+    } finally {
+      setBusy(false);
+      setConfirm(false);
+    }
+  };
+  const [l1, l2] = watermarkLines(purpose, date);
+  return (
+    <div className="mt-3 space-y-2 border-t border-white/5 pt-3 text-sm text-ink-2">
+      <p className="label-caps text-ink-3">Share a copy</p>
+      <div className="flex flex-wrap gap-2">
+        <input className="field h-8 min-w-0 flex-1" value={purpose} onChange={(x) => (setPurpose(x.target.value), setConfirm(false))} placeholder="What it's for (e.g. bank account opening)" maxLength={80} aria-label="Purpose" />
+        <select className="field h-8 w-24" value={format} onChange={(x) => setFormat(x.target.value as "pdf" | "png")} aria-label="Format">
+          <option value="pdf">PDF</option>
+          <option value="png">PNG</option>
+        </select>
+        <button className="pill-glass !h-8" disabled={!purpose.trim() || busy} onClick={() => setConfirm(true)}>
+          Export…
+        </button>
+      </div>
+      {confirm && (
+        <div className="glass r-14 border border-amber/40 p-3" role="alertdialog" aria-label="Confirm export">
+          <p className="text-ink">
+            Export your {e.category} as {format.toUpperCase()} ({format === "pdf" ? `${images.length} page${images.length > 1 ? "s" : ""}` : "front only"}) to your Downloads folder?
+          </p>
+          <p className="mt-1 fs-12">
+            Watermark: <b className="text-amber-light">"{l1}, {l2}"</b>. The export is logged. Send it on yourself; nothing is emailed from here.
+          </p>
+          <div className="mt-2 flex justify-end gap-2">
+            <button className="pill-glass" onClick={() => setConfirm(false)} disabled={busy}>
+              Cancel
+            </button>
+            <button className="pill-primary" onClick={() => void run()} disabled={busy}>
+              {busy ? <Loader2 size={13} className="animate-spin" /> : null} Confirm export
+            </button>
+          </div>
+        </div>
+      )}
+      {note && <p className="fs-11 text-ink-2">{note}</p>}
+    </div>
   );
 }
 

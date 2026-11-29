@@ -594,6 +594,80 @@ pub fn vault_ids_delete(id: String) -> Result<Value, String> {
     Ok(json!({ "deleted": true }))
 }
 
+/// Today, local time, `YYYY-MM-DD`.
+pub fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// Days from `today` to `date` (both `YYYY-MM-DD`; pure).
+fn days_between(today: &str, date: &str) -> Option<i64> {
+    let a = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").ok()?;
+    let b = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    Some((b - a).num_days())
+}
+
+/// Tony's `vault.ids` answer from the category + expiry list (pure).
+pub fn format_expiries(items: &Value, today: &str) -> String {
+    let rows: Vec<String> = items
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|i| {
+                    let cat = i["category"].as_str().unwrap_or("Document");
+                    match i["expiry"].as_str() {
+                        Some(e) => match days_between(today, e) {
+                            Some(d) if d < 0 => format!("- {cat}: EXPIRED on {e}"),
+                            Some(d) if d <= i["remindDays"].as_i64().unwrap_or(60) => format!("- {cat}: expires {e} (in {d} days, renew soon)"),
+                            _ => format!("- {cat}: expires {e}"),
+                        },
+                        None => format!("- {cat}: no expiry date"),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return "Nic's ID vault has nothing in it yet (or isn't set up).".into();
+    }
+    format!("In Nic's ID vault (category and expiry only; the documents themselves never leave it):\n{}", rows.join("\n"))
+}
+
+pub fn expiries_text(today: String) -> String {
+    format_expiries(&store().map(|s| s.expiries()).unwrap_or(json!([])), &today)
+}
+
+/// A safe file name for an export (pure): letters, digits, space, dash, underscore, dot.
+pub fn export_name(raw: &str, ext: &str) -> String {
+    let base: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect::<String>().trim().chars().take(60).collect();
+    format!("{} {}.{ext}", if base.is_empty() { "Document" } else { &base }, today())
+}
+
+/// Save a watermarked copy (made on screen from the open vault) to Downloads, after the
+/// confirmation card. Only while the vault is open; logged with its purpose.
+#[tauri::command]
+pub fn vault_ids_export_save(app: tauri::AppHandle, id: String, purpose: String, format: String, data: String) -> Result<String, String> {
+    use tauri::Manager;
+    let ext = match format.as_str() {
+        "pdf" => "pdf",
+        "png" => "png",
+        _ => return Err("export as PDF or PNG".into()),
+    };
+    let purpose = clean(&purpose, 80);
+    if purpose.is_empty() {
+        return Err("say what the copy is for (it goes in the watermark)".into());
+    }
+    let category = with_open(|o, _| Ok(o.index.entries.iter().find(|e| e.id == id).map(|e| e.category.clone()).ok_or("no such entry")?))?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|_| "bad export data".to_string())?;
+    if bytes.is_empty() || bytes.len() > 3 * IMAGE_MAX {
+        return Err("the export is empty or too big".into());
+    }
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let path = dir.join(export_name(&format!("{category} for {purpose}"), ext));
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    audit("vault_export", crate::security::audit::Outcome::Success, json!({ "category": category, "purpose": purpose, "format": ext, "path": path.display().to_string() }));
+    Ok(path.display().to_string())
+}
+
 /// D5: while an ID is on screen, keep the window out of screenshots, screen recordings and screen
 /// sharing (Windows `WDA_EXCLUDEFROMCAPTURE`; the phone uses FLAG_SECURE). Best effort elsewhere.
 #[tauri::command]
@@ -710,6 +784,23 @@ mod tests {
         assert!(validate_input(&EntryInput { expiry: Some("14/03/2029".into()), ..base.clone() }).is_err());
         assert!(validate_input(&EntryInput { images: vec![ImageInput { side: "front".into(), mime: "text/html".into(), data: String::new() }], ..base.clone() }).is_err());
         assert!(validate_input(&EntryInput { images: vec![ImageInput { side: "inside".into(), mime: "image/png".into(), data: String::new() }], ..base }).is_err());
+    }
+
+    #[test]
+    fn tony_gets_category_and_expiry_only() {
+        let items = json!([
+            { "category": "Passport", "expiry": "2026-12-01", "remindDays": 60 },
+            { "category": "OHIP", "expiry": "2026-10-01", "remindDays": 60 },
+            { "category": "Driver's licence", "expiry": "2029-05-01", "remindDays": 60 },
+            { "category": "HST number", "expiry": null, "remindDays": 60 },
+        ]);
+        let t = format_expiries(&items, "2026-11-28");
+        assert!(t.contains("Passport: expires 2026-12-01 (in 3 days, renew soon)"), "{t}");
+        assert!(t.contains("OHIP: EXPIRED on 2026-10-01"));
+        assert!(t.contains("Driver's licence: expires 2029-05-01\n") || t.ends_with("Driver's licence: expires 2029-05-01") || t.contains("Driver's licence: expires 2029-05-01"));
+        assert!(t.contains("HST number: no expiry date"));
+        assert!(format_expiries(&json!([]), "2026-11-28").contains("nothing in it yet"));
+        assert!(export_name("Passport for Bank: account / opening", "pdf").starts_with("Passport for Bank_ account _ opening "));
     }
 
     #[test]

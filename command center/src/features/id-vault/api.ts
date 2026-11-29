@@ -69,6 +69,7 @@ export const vaultApi = {
   save: (input: EntryInput) => native<VaultEntry>("vault_ids_save", { input }),
   remove: (id: string) => native<{ deleted: boolean }>("vault_ids_delete", { id }),
   expiries: () => native<{ category: string; expiry: string | null; remindDays: number }[]>("vault_ids_expiries"),
+  exportSave: (id: string, purpose: string, format: "pdf" | "png", data: string) => native<string>("vault_ids_export_save", { id, purpose, format, data }),
   screenGuard: (on: boolean) => native<boolean>("vault_ids_screen_guard", { on }).catch(() => false),
 };
 

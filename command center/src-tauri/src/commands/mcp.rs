@@ -93,13 +93,17 @@ pub(crate) fn builtin_tools(id: &str) -> Vec<ToolInfo> {
             "Answer a money question from Nic's Finance records (read-only, CA$). question_kind: owed_to_agent|income|expenses|pending|commissions|invoices_unpaid|hst|reminders; area: acting|contracting|bf supplements|personal; agent: an acting agency (\"ML Talent\"); period: this_month|last_month|this_quarter|this_year|YYYY-MM.",
             &["question_kind", "area?", "agent?", "period?"],
         )],
-        // ONE read-only tool: a few quoted matches from the gateway's vault search, never finance.
-        "vault" => vec![t(
-            id,
-            VAULT_SEARCH,
-            "Search Nic's saved notes: brainstorms, scripts & auditions, jobs, documents, ideas (never finance). Returns up to 5 short quoted matches. kind: notes|pipeline|projects|documents|ideas|playplace; limit: 1-5.",
-            &["query", "kind?", "limit?"],
-        )],
+        // Read-only: a few quoted matches from the gateway's vault search (never finance), and the
+        // ID vault's category + expiry list (Section 29: never numbers, labels or images).
+        "vault" => vec![
+            t(
+                id,
+                VAULT_SEARCH,
+                "Search Nic's saved notes: brainstorms, scripts & auditions, jobs, documents, ideas (never finance). Returns up to 5 short quoted matches. kind: notes|pipeline|projects|documents|ideas|playplace; limit: 1-5.",
+                &["query", "kind?", "limit?"],
+            ),
+            t(id, VAULT_IDS, "Which ID documents Nic keeps in his ID vault (passport, licence, OHIP, ACTRA...) and when each expires. Category and expiry only.", &[]),
+        ],
         "maps" => vec![
             t(id, "maps.route", "Driving route + ETA (OpenStreetMap; baseline, no live traffic) and draw it on the Route Map. destination: address, place or \"lat,lng\"; origin defaults to home; stops: optional list of places in order.", &["destination", "origin?", "stops?"]),
             t(id, "maps.geocode", "Find an address or place on the map (lat/lng and full address).", &["query"]),
@@ -709,6 +713,8 @@ async fn finance_ask(state: &DispatchState, cfg: &OsConfig, args: &Value) -> Res
 /// unscoped search leaves finance out, and finance kinds are refused here), summarised to a few
 /// quoted lines (title, collection, date, a short snippet), never whole records.
 pub(crate) const VAULT_SEARCH: &str = "vault.search";
+/// Section 29: the ID vault's category + expiry list (no unlock, nothing else).
+pub(crate) const VAULT_IDS: &str = "vault.ids";
 /// Searchable vault collections for an agent (gateway `VAULT_FIELDS` minus finance).
 pub(crate) const VAULT_KINDS: [&str; 6] = ["notes", "pipeline", "projects", "documents", "ideas", "playplace"];
 /// Never searched for an agent (cc-api.ts `FINANCE_COLLECTIONS`, gateway `FINANCE_COLLECTIONS`),
@@ -1648,6 +1654,8 @@ async fn call_tool_from(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             FINANCE_ASK if server_on("finance") => finance_ask(state, &cfg, args).await,
             // Read-only (a GET of the gateway's vault search, finance excluded), summarised.
             VAULT_SEARCH if server_on("vault") => vault_search(state, &cfg, args).await,
+            // Section 29: category + expiry only, from the plain list beside the sealed vault.
+            VAULT_IDS if server_on("vault") => Ok(super::id_vault::expiries_text(super::id_vault::today())),
             "skills.read" => read_skill(&cfg, &arg("name"), agent),
             other => {
                 let (sid, tool) = other.split_once('.').ok_or("unknown tool")?;
@@ -3174,7 +3182,8 @@ mod tests {
     #[test]
     fn vault_search_is_one_read_tool_for_tony_only() {
         let tools = builtin_tools("vault");
-        assert_eq!(tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [VAULT_SEARCH]);
+        assert_eq!(tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [VAULT_SEARCH, VAULT_IDS]);
+        assert!(!is_mutating_tool(VAULT_IDS) && server_of_tool(VAULT_IDS) == "vault" && tools[1].args.is_empty());
         assert_eq!(tools[0].args, ["query", "kind?", "limit?"]);
         assert!(tools[0].description.len() < 300, "compact: tool count and size matter");
         assert!(!is_mutating_tool(VAULT_SEARCH) && offered_to_router(VAULT_SEARCH, true));

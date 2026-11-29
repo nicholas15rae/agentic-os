@@ -142,6 +142,8 @@ function gabagoolOnAction(): OsIntentResult {
   if (!w) return { reply: "Gabagool mode isn't set up yet — add it in Settings → Voice & Triggers." };
   if (!w.enabled) return { reply: "Gabagool mode is turned off in Settings → Voice & Triggers." };
   fireCue(w);
+  // Section 28: Gabagool mode also finds the Gabagool coins (the Easter egg).
+  void import("@/features/coins/coins-store").then((m) => m.discoverCoins("gabagool-mode")).catch(() => undefined);
   // The cue speaks its own intro line; no extra reply needed.
   return { reply: "" };
 }

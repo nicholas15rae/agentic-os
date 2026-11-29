@@ -54,6 +54,8 @@ export interface WidgetDefinition<C = Record<string, unknown>> {
    * moved off-screen or styled invisible.
    */
   locked?: boolean;
+  /** Kept out of the widget drawer while this says so (an Easter egg until it's found). */
+  hidden?: () => boolean;
   /** Lazy so each widget is its own chunk and a crash in one never takes down the grid. */
   component: LazyExoticComponent<ComponentType<WidgetProps<C>>>;
 }

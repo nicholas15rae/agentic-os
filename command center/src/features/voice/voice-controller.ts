@@ -832,6 +832,9 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
   // read needed: Tony audible always means busy, so a stand-down can't come out of it.)
   if (parseReflex(t, { busy: turnBusy(), holding: false })?.kind === "standdown") return standDown(opts.channel);
   clientTrace.begin(opts.channel);
+  // Section 28: "I finished the self-tape" earns Gabagool coins; the secret phrase finds them. On
+  // the side: it never changes what happens to the line.
+  void import("@/features/coins/coins-store").then((m) => m.noteLine(t)).catch(() => undefined);
   const gen = micGen;
   const live = () => gen === micGen;
   if (opts.channel === "text") turnOrigin = "text";

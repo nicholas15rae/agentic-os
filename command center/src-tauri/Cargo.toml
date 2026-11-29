@@ -61,7 +61,7 @@ tauri-plugin-biometric = "2"
 # MCP stdio servers run inside a kill-on-close Job Object so stopping one (or the app
 # crashing) also ends its node / python grandchildren (src/proc.rs `Job`).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 # Local media ducking (src/audio/ducker.rs): WASAPI session volume of Spotify.exe. Same version and
 # a subset of the features cpal 0.18 already compiles, so this adds no new crate build.
 # Windows Hello (security::biometric): Security_Credentials_UI + the WinRT window interop.

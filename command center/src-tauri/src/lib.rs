@@ -576,6 +576,7 @@ pub fn run() {
             commands::id_vault::vault_ids_save,
             commands::id_vault::vault_ids_delete,
             commands::id_vault::vault_ids_expiries,
+            commands::id_vault::vault_ids_screen_guard,
             secrets::secret_status,
             secrets::secret_delete,
             dispatch::providers_list,

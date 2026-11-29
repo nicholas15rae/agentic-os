@@ -594,6 +594,25 @@ pub fn vault_ids_delete(id: String) -> Result<Value, String> {
     Ok(json!({ "deleted": true }))
 }
 
+/// D5: while an ID is on screen, keep the window out of screenshots, screen recordings and screen
+/// sharing (Windows `WDA_EXCLUDEFROMCAPTURE`; the phone uses FLAG_SECURE). Best effort elsewhere.
+#[tauri::command]
+pub fn vault_ids_screen_guard(app: tauri::AppHandle, on: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+        let Some(hwnd) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) else { return false };
+        // SAFETY: a valid top-level window handle owned by this process.
+        unsafe { SetWindowDisplayAffinity(hwnd.0 as _, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) != 0 }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, on);
+        false
+    }
+}
+
 /// Category + expiry only: what Tony, the agents and the reminders may know. No unlock needed.
 #[tauri::command]
 pub fn vault_ids_expiries() -> Value {

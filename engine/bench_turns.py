@@ -27,6 +27,7 @@ PROMPTS = [
     ("small talk", "How's it going?"),
     ("time", "What time is it?"),
     ("weather", "What's the weather like?"),
+    ("stats", "How's my GPU doing?"),
     ("small talk", "Thanks, that's all for now"),
 ]
 
@@ -36,6 +37,16 @@ def _json(method: str, url: str, body: Optional[dict] = None, timeout: float = 3
     req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def _answer(res) -> tuple[str, Optional[str], Optional[str]]:
+    """(answer, who answered, tool) from an inbox result. The desktop wraps its turn result one
+    level deeper ({"ok": true, "result": {"answer": …, "answeredBy": "os", "tool": …}})."""
+    if not isinstance(res, dict):
+        return (str(res) if res else "", None, None)
+    inner = res.get("result") if isinstance(res.get("result"), dict) else res
+    answer = inner.get("answer") or inner.get("error") or res.get("error") or ""
+    return (str(answer), inner.get("answeredBy"), inner.get("tool"))
 
 
 def one_turn(text: str, get: Callable = _json, clock: Callable[[], float] = time.monotonic, limit_s: float = 60.0) -> dict:
@@ -52,10 +63,9 @@ def one_turn(text: str, get: Callable = _json, clock: Callable[[], float] = time
             time.sleep(0.05)  # an answer that came back at once with nothing new: don't spin
         seq = v.get("partialSeq", seq)
         if v.get("status") in ("done", "failed", "cancelled", "error"):
-            res = v.get("result") or {}
-            answer = (res.get("answer") or res.get("error")) if isinstance(res, dict) else str(res)
+            answer, by2, tool = _answer(v.get("result"))
             return {"text": text, "firstSecs": round(first, 3) if first is not None else None, "doneSecs": round(clock() - t0, 3),
-                    "status": v["status"], "answer": (answer or "")[:160], "by": by}
+                    "status": v["status"], "answer": (answer or v.get("partial") or "")[:160], "by": by or by2, "tool": tool}
     return {"text": text, "firstSecs": first, "doneSecs": None, "status": "timeout", "answer": "", "by": by}
 
 
@@ -86,7 +96,7 @@ def main(argv=None) -> int:
             r = one_turn(text)
             r.update(kind=kind, rep=rep)
             rows.append(r)
-            print(f"{kind:10} {r['firstSecs']!s:>6} s first, {r['doneSecs']!s:>6} s done  [{r['by']}] {r['answer'][:70]!r}")
+            print(f"{kind:10} {r['firstSecs']!s:>6} s first, {r['doneSecs']!s:>6} s done  [{r['by']}{' · ' + r['tool'] if r.get('tool') else ''}] {r['answer'][:70]!r}")
             time.sleep(1.0)
     s = summarize(rows)
     print(json.dumps(s, indent=2))

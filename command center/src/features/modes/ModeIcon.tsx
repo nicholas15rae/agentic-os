@@ -1,4 +1,4 @@
-import { Briefcase, ClipboardList, Flame, GraduationCap, Hammer, Lightbulb, MessageCircle, Sparkles, type LucideIcon } from "lucide-react";
+import { Briefcase, ClipboardList, Flame, GraduationCap, Hammer, Lightbulb, MessageCircle, Sparkles, Terminal, type LucideIcon } from "lucide-react";
 import type { ModeIconName } from "./mode-ui";
 
 const ICONS: Record<ModeIconName, LucideIcon> = {
@@ -9,6 +9,7 @@ const ICONS: Record<ModeIconName, LucideIcon> = {
   briefcase: Briefcase,
   flame: Flame,
   "graduation-cap": GraduationCap,
+  terminal: Terminal,
   sparkles: Sparkles,
 };
 

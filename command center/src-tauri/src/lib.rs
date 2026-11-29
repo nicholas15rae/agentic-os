@@ -556,6 +556,7 @@ pub fn run() {
             commands::engine_route::engine_switch_get,
             commands::engine_route::engine_call,
             commands::fastpath::fastpath_get,
+            commands::fastpath::fastpath_stats,
             commands::fastpath::fastpath_set,
             commands::honesty::tony_fixes_get,
             commands::honesty::tony_fixes_set,

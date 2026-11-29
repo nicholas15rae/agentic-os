@@ -9,7 +9,7 @@
  * slow" never switch anything.
  */
 
-export type WorkModeId = "surface" | "builder" | "operations" | "coach" | "brainstorm" | "executive" | "learning";
+export type WorkModeId = "surface" | "builder" | "operations" | "coach" | "brainstorm" | "executive" | "development" | "learning";
 
 /** Spoken / typed aliases → mode id (longest first when matching). */
 export const MODE_ALIASES: Readonly<Record<string, WorkModeId>> = {
@@ -40,6 +40,11 @@ export const MODE_ALIASES: Readonly<Record<string, WorkModeId>> = {
   learning: "learning",
   learn: "learning",
   study: "learning",
+  development: "development",
+  developer: "development",
+  dev: "development",
+  debug: "development",
+  debugging: "development",
 };
 
 const ALIAS_RE = Object.keys(MODE_ALIASES)

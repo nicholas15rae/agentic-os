@@ -336,6 +336,7 @@ export interface NativeCommands {
   /** `/api/engine/*` via Rust: the gateway, else the engine sidecar on 127.0.0.1:8081. */
   engine_call: { args: { method: string; path: string; body?: unknown; timeoutSecs?: number }; result: unknown };
   fastpath_get: { args: undefined; result: FastPathSettings };
+  fastpath_stats: { args: undefined; result: CachedStats | null };
   fastpath_set: { args: { value: FastPathSettings }; result: FastPathSettings };
   tony_fixes_get: { args: undefined; result: TonyFixes };
   tony_fixes_set: { args: { fixes: TonyFixes }; result: TonyFixes };
@@ -471,6 +472,18 @@ export interface GpuStats {
   vramTotalMb: number;
   /** GPU core temperature (°C), when reported. */
   tempC?: number;
+}
+
+/** `fastpath_stats`: the Rust stats cache's latest fresh reading (Section 26). */
+export interface CachedStats {
+  cpuPct: number;
+  memUsedMb: number;
+  memTotalMb: number;
+  gpu: GpuStats | null;
+  /** Bytes/s over the real uplinks (null on the cache's first tick). */
+  netDownBps: number | null;
+  netUpBps: number | null;
+  ageMs: number;
 }
 
 export interface SystemStats {

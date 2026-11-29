@@ -12,9 +12,19 @@
 //!   stableHistory        (latency pass) the history window moves in steps of 6 messages, so
 //!                        most turns only append to Tony's prompt and the engine re-reads ~150
 //!                        tokens instead of the whole history (~650, 0.5-0.7 s on Nic's turns).
-//!   statsCache           a background job keeps CPU / RAM / GPU / VRAM / GPU temperature
-//!                        (every 5 s) and home weather (every 10 min) in memory; Tony's home
-//!                        `weather.current` and the stats cue read it instead of a live lookup.
+//!   statsCache           a background job keeps CPU / RAM / GPU / VRAM / GPU temperature and
+//!                        network throughput (every 5 s) and home weather (every 10 min) in
+//!                        memory; Tony's home `weather.current`, the stats cue and the webview's
+//!                        LIVE DASHBOARD read it instead of a live lookup, and a turn that comes
+//!                        with no dashboard (phone, inbox) gets one built from it
+//!                        (`cached_dashboard`), so Tony never guesses the time or the weather.
+//!                        (No CPU temperature: Windows exposes none on this PC without a
+//!                        hardware-monitor driver; GPU temperature comes from nvidia-smi.)
+//!
+//! Development mode (`modes::Effective::debug_info`): Tony's turn also carries a DEV DEBUG part
+//! (`dev_block`): the cached stats, this turn's timings so far, the route and the last turn's
+//! total, so he can mention them. Every other mode never sees it (his STYLE line already keeps
+//! dashboard facts out of a reply unless they matter to what Nic asked).
 //!
 //! "What's pending" is deliberately NOT a cue: it stays Tony's live Finance read (Nic's S20.10
 //! decision). Music controls already answer without the model (the Spotify verbatim path).
@@ -103,13 +113,31 @@ pub fn instant_cue(text: &str, os_name: &str) -> Option<Cue> {
 
 // ── The cache ─────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Stats {
-    pub at: Instant,
+    pub at: Option<Instant>,
     pub cpu_pct: f32,
     pub mem_used_mb: u64,
     pub mem_total_mb: u64,
     pub gpu: Option<super::system::GpuStats>,
+    /// Bytes/s over the real uplinks since the previous tick (None on the first tick).
+    pub net_down_bps: Option<f64>,
+    pub net_up_bps: Option<f64>,
+}
+
+impl Stats {
+    fn age(&self) -> Duration {
+        self.at.map_or(Duration::MAX, |t| t.elapsed())
+    }
+}
+
+/// The last finished Tony turn, for Development mode's DEV DEBUG part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LastTurn {
+    pub latency_ms: u128,
+    pub provider: String,
+    pub reason: String,
+    pub tool: Option<String>,
 }
 
 #[derive(Default)]
@@ -117,6 +145,7 @@ struct Cache {
     stats: Option<Stats>,
     /// (when, the weather tool's full text for home)
     weather: Option<(Instant, String)>,
+    last_turn: Option<LastTurn>,
 }
 
 fn cache() -> &'static RwLock<Cache> {
@@ -138,7 +167,15 @@ pub fn cached_weather() -> Option<String> {
 }
 
 pub fn cached_stats() -> Option<Stats> {
-    cache().read().unwrap().stats.clone().filter(|s| s.at.elapsed() < STATS_FRESH)
+    cache().read().unwrap().stats.clone().filter(|s| s.age() < STATS_FRESH)
+}
+
+pub fn note_turn(t: LastTurn) {
+    cache().write().unwrap().last_turn = Some(t);
+}
+
+pub fn last_turn() -> Option<LastTurn> {
+    cache().read().unwrap().last_turn.clone()
 }
 
 #[cfg(test)]
@@ -165,6 +202,99 @@ pub fn stats_brief(s: &Stats) -> String {
     }
     out.push('.');
     out
+}
+
+fn mbps(bps: f64) -> String {
+    let m = bps * 8.0 / 1_000_000.0;
+    if m < 10.0 {
+        format!("{m:.1}")
+    } else {
+        format!("{m:.0}")
+    }
+}
+
+/// The LIVE DASHBOARD "System" line from the cache (pure): CPU, RAM, GPU, VRAM, GPU temperature
+/// and network, in the webview line's own shape.
+pub fn system_line(s: &Stats) -> String {
+    let mut out = format!("System (desktop): CPU {:.0}%, RAM {:.1}/{:.0} GB", s.cpu_pct, s.mem_used_mb as f64 / 1024.0, s.mem_total_mb as f64 / 1024.0);
+    if let Some(g) = &s.gpu {
+        out.push_str(&format!(", GPU {} {:.0}% · VRAM {:.1}/{:.0} GB", g.name, g.util_pct, g.vram_used_mb as f64 / 1024.0, g.vram_total_mb as f64 / 1024.0));
+        if let Some(t) = g.temp_c {
+            out.push_str(&format!(" · {t:.0}°C"));
+        }
+    }
+    if let (Some(d), Some(u)) = (s.net_down_bps, s.net_up_bps) {
+        out.push_str(&format!(", network down {} / up {} Mbps", mbps(d), mbps(u)));
+    }
+    out
+}
+
+/// The local clock line, in the webview dashboard's shape (pure).
+pub fn time_line(now: chrono::DateTime<chrono::Local>) -> String {
+    format!("Local time: {}", now.format("%A, %B %-d, %Y, %-I:%M %p"))
+}
+
+/// A LIVE DASHBOARD for a turn that came without one (phone, inbox), from the clock and the
+/// cache only: never a live lookup (pure). Missing readings are left out.
+pub fn cached_dashboard(now: chrono::DateTime<chrono::Local>, weather: Option<&str>, stats: Option<&Stats>) -> String {
+    let mut lines = vec![time_line(now)];
+    if let Some((place, rest)) = weather.and_then(|w| w.lines().next()).and_then(|l| l.trim().split_once(": ")).filter(|(_, r)| !r.is_empty() && !r.contains("NaN")) {
+        lines.push(format!("Weather ({place}): {rest}"));
+    }
+    if let Some(s) = stats {
+        lines.push(system_line(s));
+    }
+    lines.join("\n")
+}
+
+/// What Development mode's DEV DEBUG part reports about this turn.
+#[derive(Default)]
+pub struct DevFacts<'a> {
+    /// Milliseconds from the turn's start to the model call.
+    pub before_model_ms: u128,
+    pub route_kind: &'a str,
+    pub route_reason: &'a str,
+    /// (name, ms, ok) of the tool / delegation steps that ran before the model.
+    pub steps: Vec<(String, u128, bool)>,
+    /// Tony's model (first in the chain).
+    pub model: Option<&'a str>,
+    pub stats: Option<&'a Stats>,
+    pub stats_cache_on: bool,
+    pub last: Option<&'a LastTurn>,
+}
+
+pub const DEV_HEAD: &str = "DEV DEBUG (Development mode: the app's own measurements, quote numbers exactly):";
+
+/// Development mode's per-turn part (pure; it rides in the turn-context block).
+pub fn dev_block(f: &DevFacts) -> String {
+    let clip = |s: &str, n: usize| -> String {
+        let one = s.split_whitespace().collect::<Vec<_>>().join(" ");
+        if one.chars().count() > n {
+            format!("{}…", one.chars().take(n).collect::<String>())
+        } else {
+            one
+        }
+    };
+    let mut lines = vec![DEV_HEAD.to_string()];
+    let route = if f.route_reason.trim().is_empty() { f.route_kind.to_string() } else { format!("{} ({})", f.route_kind, clip(f.route_reason, 80)) };
+    lines.push(format!("This turn: {} ms before the model; route {route}", f.before_model_ms));
+    if !f.steps.is_empty() {
+        let s: Vec<String> = f.steps.iter().take(6).map(|(n, ms, ok)| format!("{} {ms} ms{}", clip(n, 40), if *ok { "" } else { " (failed)" })).collect();
+        lines.push(format!("Steps: {}", s.join(", ")));
+    }
+    if let Some(m) = f.model {
+        lines.push(format!("Model: {}", clip(m, 60)));
+    }
+    if let Some(l) = f.last {
+        let tool = l.tool.as_deref().map(|t| format!(", tool {t}")).unwrap_or_default();
+        lines.push(format!("Last turn: {:.2} s total via {} ({}){tool}", l.latency_ms as f64 / 1000.0, clip(&l.provider, 40), clip(&l.reason, 60)));
+    }
+    match (f.stats, f.stats_cache_on) {
+        (Some(s), _) => lines.push(format!("{} (cached {:.0} s ago)", system_line(s), s.age().as_secs_f64())),
+        (None, true) => lines.push("Stats cache: on, no fresh reading yet".into()),
+        (None, false) => lines.push("Stats cache: off (Settings → Engine / Models → Fast replies)".into()),
+    }
+    lines.join("\n")
 }
 
 /// The instant answer, or None when this cue can't be answered from what's loaded (the normal
@@ -194,15 +324,31 @@ pub fn spawn(app: tauri::AppHandle) {
     use tauri::Manager;
     tauri::async_runtime::spawn(async move {
         let mut last_weather: Option<Instant> = None;
+        // Our own network counters (the Gateway popover's sampler keeps its own previous reading).
+        let mut nets: Option<(sysinfo::Networks, Option<(Instant, u64, u64)>)> = None;
         loop {
             tokio::time::sleep(STATS_EVERY).await;
             let st = app.state::<super::dispatch::DispatchState>();
             let Some(dir) = st.config_dir() else { continue };
             if !read(&dir).stats_cache {
+                nets = None;
                 continue;
             }
-            if let Ok(s) = super::system::sample(&app.state::<super::system::SysState>()) {
-                put_stats(Stats { at: Instant::now(), cpu_pct: s.cpu_pct, mem_used_mb: s.mem_used_mb, mem_total_mb: s.mem_total_mb, gpu: super::system::gpu_cached() });
+            let (n, prev) = nets.get_or_insert_with(|| (sysinfo::Networks::new_with_refreshed_list(), None));
+            n.refresh(true);
+            let (rx, tx) = n.list().iter().filter(|(name, _)| !super::net_telemetry::is_virtual(name)).fold((0u64, 0u64), |(r, t), (_, d)| (r + d.total_received(), t + d.total_transmitted()));
+            let (down, up) = match prev.replace((Instant::now(), rx, tx)) {
+                Some((at, r0, t0)) if at.elapsed().as_secs_f64() < 60.0 => {
+                    let secs = at.elapsed().as_secs_f64();
+                    (Some(super::net_telemetry::rate(r0, rx, secs)), Some(super::net_telemetry::rate(t0, tx, secs)))
+                }
+                _ => (None, None),
+            };
+            // `ram_cpu` never touches the GPU; the GPU reading is the resident sampler's (this
+            // tick's read also keeps that sampler alive, so a turn never waits on nvidia-smi).
+            let (cpu_pct, mem_used_mb, mem_total_mb) = super::system::ram_cpu(&app.state::<super::system::SysState>());
+            if mem_total_mb > 0 {
+                put_stats(Stats { at: Some(Instant::now()), cpu_pct, mem_used_mb, mem_total_mb, gpu: super::system::gpu_cached(), net_down_bps: down, net_up_bps: up });
             }
             if last_weather.is_none_or(|t| t.elapsed() >= WEATHER_EVERY) {
                 last_weather = Some(Instant::now());
@@ -212,6 +358,31 @@ pub fn spawn(app: tauri::AppHandle) {
             }
         }
     });
+}
+
+/// The cached reading for the webview's LIVE DASHBOARD (never blocks, never spawns).
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedStatsView {
+    pub cpu_pct: f32,
+    pub mem_used_mb: u64,
+    pub mem_total_mb: u64,
+    pub gpu: Option<super::system::GpuStats>,
+    pub net_down_bps: Option<f64>,
+    pub net_up_bps: Option<f64>,
+    pub age_ms: u128,
+}
+
+pub fn stats_view(s: &Stats) -> CachedStatsView {
+    CachedStatsView { cpu_pct: s.cpu_pct, mem_used_mb: s.mem_used_mb, mem_total_mb: s.mem_total_mb, gpu: s.gpu.clone(), net_down_bps: s.net_down_bps, net_up_bps: s.net_up_bps, age_ms: s.age().as_millis() }
+}
+
+/// The stats cache's latest fresh reading; `null` while the cache is off or has nothing fresh
+/// (the webview then takes its own reading, as before).
+#[tauri::command]
+pub fn fastpath_stats(state: tauri::State<'_, super::dispatch::DispatchState>) -> Option<CachedStatsView> {
+    state.config_dir().filter(|d| read(d).stats_cache)?;
+    cached_stats().as_ref().map(stats_view)
 }
 
 #[tauri::command]
@@ -279,7 +450,7 @@ mod tests {
         let w = "Toronto: 3°C (feels -1°C), overcast, humidity 80%, wind 12 km/h.\n2026-11-27: overcast, 0–5°C, precip 10%";
         assert_eq!(answer(Cue::Weather, now, Some(w), None).as_deref(), Some("In Toronto it's 3°C (feels -1°C), overcast, humidity 80%, wind 12 km/h."));
         assert_eq!(weather_brief("Toronto: NaN°C"), None);
-        let s = Stats { at: Instant::now(), cpu_pct: 12.4, mem_used_mb: 20_480, mem_total_mb: 65_536, gpu: Some(super::super::system::GpuStats { name: "RTX 3060".into(), util_pct: 23.0, vram_used_mb: 10_749, vram_total_mb: 12_288, temp_c: Some(54.0) }) };
+        let s = Stats { at: Some(Instant::now()), cpu_pct: 12.4, mem_used_mb: 20_480, mem_total_mb: 65_536, gpu: Some(super::super::system::GpuStats { name: "RTX 3060".into(), util_pct: 23.0, vram_used_mb: 10_749, vram_total_mb: 12_288, temp_c: Some(54.0) }), ..Default::default() };
         assert_eq!(answer(Cue::Stats, now, None, Some(&s)).as_deref(), Some("CPU at 12%, RAM 20.0 of 64 GB; GPU 23% busy, VRAM 10.5 of 12 GB, 54°C."));
         assert_eq!(answer(Cue::Stats, now, None, None), None);
     }
@@ -290,8 +461,77 @@ mod tests {
         assert!(cached_weather().is_none() && cached_stats().is_none());
         put_weather("Toronto: 3°C".into());
         assert_eq!(cached_weather().as_deref(), Some("Toronto: 3°C"));
-        put_stats(Stats { at: Instant::now() - STATS_FRESH - Duration::from_secs(1), cpu_pct: 1.0, mem_used_mb: 1, mem_total_mb: 2, gpu: None });
+        put_stats(Stats { at: Some(Instant::now() - STATS_FRESH - Duration::from_secs(1)), cpu_pct: 1.0, mem_used_mb: 1, mem_total_mb: 2, ..Default::default() });
+        assert!(cached_stats().is_none(), "stale stats are never used");
+        put_stats(Stats { at: None, cpu_pct: 1.0, mem_used_mb: 1, mem_total_mb: 2, ..Default::default() });
         assert!(cached_stats().is_none(), "stale stats are never used");
         clear_cache();
+    }
+
+    fn sample_stats() -> Stats {
+        Stats {
+            at: Some(Instant::now()),
+            cpu_pct: 12.4,
+            mem_used_mb: 20_480,
+            mem_total_mb: 65_536,
+            gpu: Some(super::super::system::GpuStats { name: "RTX 3060".into(), util_pct: 23.0, vram_used_mb: 10_749, vram_total_mb: 12_288, temp_c: Some(54.0) }),
+            net_down_bps: Some(1_500_000.0),
+            net_up_bps: Some(40_000.0),
+        }
+    }
+
+    #[test]
+    fn a_turn_with_no_dashboard_gets_one_from_the_clock_and_the_cache_only() {
+        use chrono::TimeZone;
+        let now = chrono::Local.with_ymd_and_hms(2026, 11, 27, 22, 15, 0).unwrap();
+        // Nothing cached: the clock alone (so Tony never guesses the time).
+        assert_eq!(cached_dashboard(now, None, None), "Local time: Friday, November 27, 2026, 10:15 PM");
+        let w = "Toronto: 3°C (feels -1°C), overcast\n2026-11-27: overcast, 0–5°C";
+        let d = cached_dashboard(now, Some(w), Some(&sample_stats()));
+        assert_eq!(
+            d,
+            "Local time: Friday, November 27, 2026, 10:15 PM\nWeather (Toronto): 3°C (feels -1°C), overcast\nSystem (desktop): CPU 12%, RAM 20.0/64 GB, GPU RTX 3060 23% · VRAM 10.5/12 GB · 54°C, network down 12 / up 0.3 Mbps"
+        );
+        // A broken weather reading is left out, not passed on.
+        assert!(!cached_dashboard(now, Some("Toronto: NaN°C"), None).contains("Weather"));
+        // No network rate yet (the first tick): the line just stops after the GPU.
+        let first = Stats { net_down_bps: None, net_up_bps: None, ..sample_stats() };
+        assert!(system_line(&first).ends_with("· 54°C"), "{}", system_line(&first));
+    }
+
+    #[test]
+    fn the_dev_block_reports_real_numbers_and_says_when_the_cache_is_off() {
+        let s = sample_stats();
+        let last = LastTurn { latency_ms: 912, provider: "llamacpp".into(), reason: "chain · streamed".into(), tool: Some("weather.current".into()) };
+        let b = dev_block(&DevFacts {
+            before_model_ms: 41,
+            route_kind: "Self",
+            route_reason: "no trigger matched",
+            steps: vec![("weather.current".into(), 230, true), ("gmail".into(), 0, false)],
+            model: Some("qwen/qwen3.5-9b"),
+            stats: Some(&s),
+            stats_cache_on: true,
+            last: Some(&last),
+        });
+        assert!(b.starts_with(DEV_HEAD), "{b}");
+        for want in ["This turn: 41 ms before the model; route Self (no trigger matched)", "Steps: weather.current 230 ms, gmail 0 ms (failed)", "Model: qwen/qwen3.5-9b", "Last turn: 0.91 s total via llamacpp (chain · streamed), tool weather.current", "System (desktop): CPU 12%", "(cached 0 s ago)"] {
+            assert!(b.contains(want), "{want:?} in {b}");
+        }
+        let off = dev_block(&DevFacts { route_kind: "Self", ..Default::default() });
+        assert!(off.contains("Stats cache: off") && !off.contains("Steps:") && !off.contains("Last turn"), "{off}");
+        let none = dev_block(&DevFacts { route_kind: "Self", stats_cache_on: true, ..Default::default() });
+        assert!(none.contains("Stats cache: on, no fresh reading yet"), "{none}");
+        // A long route reason (it can quote Nic) is clipped to one short line.
+        let long = dev_block(&DevFacts { route_kind: "Domain", route_reason: &"word ".repeat(60), ..Default::default() });
+        assert!(long.lines().nth(1).unwrap().chars().count() < 160, "{long}");
+    }
+
+    #[test]
+    fn the_last_turn_is_remembered_and_the_view_carries_the_age() {
+        note_turn(LastTurn { latency_ms: 1, provider: "p".into(), reason: "r".into(), tool: None });
+        assert_eq!(last_turn().map(|t| t.latency_ms), Some(1));
+        let v = stats_view(&sample_stats());
+        assert_eq!((v.cpu_pct, v.mem_total_mb, v.net_up_bps), (12.4, 65_536, Some(40_000.0)));
+        assert!(v.age_ms < 1000);
     }
 }

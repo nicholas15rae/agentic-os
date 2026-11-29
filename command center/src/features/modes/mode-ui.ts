@@ -10,7 +10,7 @@ import { MODIFIER_MAX, NOVELTY_MODE_ID, PRESET_MODES, SWITCHBOARD_LIST_MAX, cano
 import type { SegmentOption } from "@/components/segmented";
 
 /** The icon names the pickers offer (lucide). Anything else (an emoji) renders as text. */
-export const MODE_ICON_NAMES = ["message-circle", "lightbulb", "hammer", "clipboard-list", "briefcase", "flame", "graduation-cap", "sparkles"] as const;
+export const MODE_ICON_NAMES = ["message-circle", "lightbulb", "hammer", "clipboard-list", "briefcase", "flame", "graduation-cap", "terminal", "sparkles"] as const;
 export type ModeIconName = (typeof MODE_ICON_NAMES)[number];
 export const isModeIconName = (s: string): s is ModeIconName => (MODE_ICON_NAMES as readonly string[]).includes(s);
 

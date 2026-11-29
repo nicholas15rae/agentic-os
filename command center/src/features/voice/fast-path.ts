@@ -47,8 +47,8 @@ export const FAST_PHRASE_MAX = 80;
 export const FAST_PHRASE_MAX_WORDS = 12;
 export const FAST_REPLY_MAX = 240;
 
-const MODES: readonly WorkModeId[] = ["surface", "builder", "operations", "coach", "brainstorm", "executive", "learning"];
-const MODE_LABEL: Record<WorkModeId, string> = { surface: "Surface / Solo", builder: "Builder", operations: "Operations", coach: "Coach", brainstorm: "Brainstorm", executive: "Executive", learning: "Learning" };
+const MODES: readonly WorkModeId[] = ["surface", "builder", "operations", "coach", "brainstorm", "executive", "development", "learning"];
+const MODE_LABEL: Record<WorkModeId, string> = { surface: "Surface / Solo", builder: "Builder", operations: "Operations", coach: "Coach", brainstorm: "Brainstorm", executive: "Executive", development: "Development", learning: "Learning" };
 
 /** Every handler a fast cue can point at, with its Settings label. */
 export const FAST_HANDLERS: readonly { id: FastHandlerId; label: string }[] = [

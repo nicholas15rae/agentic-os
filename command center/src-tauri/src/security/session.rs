@@ -20,6 +20,16 @@ use super::config::SecurityConfig;
 /// A satisfied second factor stays usable for this long.
 pub const SECOND_FACTOR_TTL: f64 = 120.0;
 
+/// Section 25: wrong PINs in a row before a short pause starts.
+pub const THROTTLE_AFTER: u32 = 3;
+/// Seconds of pause per wrong PIN past `THROTTLE_AFTER - 1` (3rd: 5 s, 4th: 10 s, ...).
+pub const THROTTLE_STEP_S: f64 = 5.0;
+
+/// The short pause after `failures` wrong PINs in a row (pure; the full lockout is separate).
+pub fn throttle_delay(failures: u32) -> Option<f64> {
+    (failures >= THROTTLE_AFTER).then(|| THROTTLE_STEP_S * f64::from(failures + 1 - THROTTLE_AFTER))
+}
+
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "kebab-case")]
 pub enum LockReason {
@@ -311,6 +321,10 @@ impl Sessions {
             self.lockout_until = now + p.lockout_s;
             return Err(Refusal::LockedOut { until: self.lockout_until });
         }
+        // Section 25: a short, growing pause once several are wrong (before the full lockout).
+        if let Some(d) = throttle_delay(self.failures) {
+            self.lockout_until = now + d.min(p.lockout_s);
+        }
         Err(Refusal::BadPin { remaining: p.max_attempts - self.failures })
     }
 
@@ -531,14 +545,38 @@ mod tests {
     fn wrong_pins_lock_out_across_unlock_and_step_up() {
         let p = pol();
         let mut s = Sessions::default();
+        // Each try lands after any short cooldown (those are covered below).
+        let mut t = 1.0;
         for left in (1..p.max_attempts).rev() {
-            assert_eq!(s.unlock_pin(false, true, &p, 1.0, "x".into()).unwrap_err(), Refusal::BadPin { remaining: left });
+            assert_eq!(s.unlock_pin(false, true, &p, t, "x".into()).unwrap_err(), Refusal::BadPin { remaining: left });
+            t += 60.0;
         }
-        let until = 1.0 + p.lockout_s;
-        assert_eq!(s.unlock_pin(false, true, &p, 1.0, "x".into()).unwrap_err(), Refusal::LockedOut { until });
+        let until = t + p.lockout_s;
+        assert_eq!(s.unlock_pin(false, true, &p, t, "x".into()).unwrap_err(), Refusal::LockedOut { until });
         assert_eq!(s.unlock_pin(true, true, &p, 2.0, "x".into()).unwrap_err(), Refusal::LockedOut { until }, "even the right PIN waits");
         assert!(s.unlock_pin(true, true, &p, until, "x".into()).is_ok());
         assert_eq!(s.elevate("trading", false, &p, until + 1.0).unwrap_err(), Refusal::BadPin { remaining: p.max_attempts - 1 });
+    }
+
+    #[test]
+    fn several_wrong_pins_add_a_short_growing_pause() {
+        let p = pol();
+        let mut s = Sessions::default();
+        assert!(s.unlock_pin(false, true, &p, 0.0, "x".into()).is_err());
+        assert!(s.unlock_pin(false, true, &p, 0.5, "x".into()).is_err());
+        assert!(s.check_lockout(0.6).is_ok(), "two slips: no pause");
+        let r = s.unlock_pin(false, true, &p, 1.0, "x".into()).unwrap_err();
+        assert!(matches!(r, Refusal::BadPin { .. }), "still a wrong-PIN answer, with the attempts left");
+        let first = throttle_delay(3).unwrap();
+        assert_eq!(s.check_lockout(1.5).unwrap_err(), Refusal::LockedOut { until: 1.0 + first });
+        // A try during the pause isn't counted.
+        assert_eq!(s.unlock_pin(true, true, &p, 2.0, "x".into()).unwrap_err(), Refusal::LockedOut { until: 1.0 + first });
+        let t = 1.0 + first;
+        assert!(s.unlock_pin(false, true, &p, t, "x".into()).is_err());
+        assert!(throttle_delay(4).unwrap() > first, "the pause grows");
+        assert!(throttle_delay(4).unwrap() < p.lockout_s, "and stays short of the full lockout");
+        assert!(s.check_lockout(t + throttle_delay(4).unwrap()).is_ok());
+        assert_eq!(throttle_delay(1), None);
     }
 
     #[test]

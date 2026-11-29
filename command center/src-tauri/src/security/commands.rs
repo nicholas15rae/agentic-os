@@ -98,6 +98,9 @@ pub struct Status {
     pub hard_lock_reason: Option<String>,
     pub pin_set: bool,
     pub pin_min_length: usize,
+    /// Section 25: the PIN's length once a correct entry recorded it (the keypad unlocks on the
+    /// last digit); None = unknown, the keypad shows an OK key.
+    pub pin_length: Option<usize>,
     pub biometric_available: bool,
     pub companion_enabled: bool,
     pub companion_paired: bool,
@@ -162,6 +165,7 @@ pub fn status(app: &AppHandle) -> Status {
         hard_lock_reason: st.hard_lock_reason,
         pin_set: pin::is_set(&dir),
         pin_min_length: cfg.pin.min_length,
+        pin_length: pin::known_length(&dir),
         biometric_available: bio_available(app),
         companion_enabled: cfg.companion.enabled,
         companion_paired: companion::pair_key(&dir).is_some(),

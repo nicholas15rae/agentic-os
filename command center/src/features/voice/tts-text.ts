@@ -35,8 +35,9 @@ export function stripForSpeech(text: string): string {
     .replace(/(\*\*|__)(.*?)\1/g, "$2") // bold
     .replace(/(\*|_)([^*_]+)\1/g, "$2") // italics
     .replace(/~~(.*?)~~/g, "$1") // strikethrough
-    // Emoji & pictographs (leaves plain punctuation/symbols alone).
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    // Emoji & pictographs, flags, skin tones, variation selectors, ZWJ, keycaps (honesty fix 6;
+    // Rust's speech_clean is the last word before ElevenLabs). Plain punctuation stays.
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu, "")
     .replace(/[ \t]+/g, " ")
     .trim();
 }

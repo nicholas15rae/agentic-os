@@ -4,7 +4,8 @@ import { Check, Lock, Smartphone, X } from "lucide-react";
 import { isTauri, onNativeEvent } from "@/lib/platform";
 import { gateway } from "@/lib/gateway";
 import { describePurpose, securityApi, type InboxAlert, type SecurityStatus } from "./api";
-import { systemNotify } from "@/features/reminders/notify";
+import { smartNotify } from "@/features/notify/smart-notify";
+import { categoryOfAlert } from "@/features/notify/smart";
 import { useSecurity } from "./store";
 import { LockScreen } from "./LockScreen";
 import { StepUpModal } from "./StepUpModal";
@@ -86,7 +87,7 @@ export function LockNowButton() {
   return (
     <button
       onClick={() => void securityApi.lock().then(setStatus)}
-      title="Lock the Command Center now (resuming needs biometrics or your phone, plus the PIN)"
+      title="Lock Gabagoul now (resuming needs biometrics or your phone, plus the PIN)"
       aria-label="Lock now"
       className="glass-thin flex h-11 w-11 items-center justify-center rounded-full text-ink-2 transition-colors hover:text-ink"
     >
@@ -124,7 +125,7 @@ function CompanionApprovals() {
         for (const q of fresh) {
           if (notified.has(q.id)) continue;
           notified.add(q.id);
-          void systemNotify("Command Center approval", `${q.device} wants to ${describePurpose(q.purpose)}. Open the app to approve.`);
+          void smartNotify("approvals", { key: `approval:${q.id}`, title: "Gabagoul approval", body: `${q.device} wants to ${describePurpose(q.purpose)}. Open the app to approve with your fingerprint.` });
         }
         setReqs(fresh);
       } catch {
@@ -216,7 +217,9 @@ function CompanionAlerts() {
         since = Math.max(since, ...items.map((a) => a.ts));
         safeSet(SINCE_KEY, String(since));
         useCompanionInbox.getState().add(items);
-        for (const a of items.slice(-3)) void systemNotify(a.title, a.verified ? a.body : `${a.body} (via gateway)`);
+        // Section 27.2: each alert in its category (agent reports, trading, security...), with its
+        // quick actions; a category Nic turned off stays in this inbox only.
+        for (const a of items.slice(-3)) void smartNotify(categoryOfAlert(a), { key: `alert:${a.id}`, title: a.title, body: a.verified ? a.body : `${a.body} (via gateway)` });
       } catch {
         /* gateway away (off the mesh): try again */
       }

@@ -68,3 +68,8 @@ export function sanitizeFloats(s: PagesState, isLocked: IsLocked): PagesState {
     })),
   };
 }
+
+/** Pop-up windows: the one on top (highest z), or null. Pure. */
+export function frontWindow<T extends { z: number }>(ws: T[]): T | null {
+  return ws.reduce<T | null>((a, b) => (!a || b.z > a.z ? b : a), null);
+}

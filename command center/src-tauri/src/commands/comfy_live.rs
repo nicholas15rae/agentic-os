@@ -105,7 +105,7 @@ pub(super) fn preempt_file_reason(dir: &Path) -> Option<String> {
 /// A Command Center build (installed: productName.exe; dev: the cargo bin name).
 pub(super) fn is_app_exe(name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
-    ["command-center.exe", "command-center", "jarvis command center.exe", "jarvis command center"].contains(&n.as_str())
+    ["command-center.exe", "command-center", "gabagoul.exe", "gabagoul", "jarvis command center.exe", "jarvis command center"].contains(&n.as_str())
 }
 
 /// `nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits`
@@ -899,7 +899,7 @@ fn lease_lm_and_app_checks() {
     assert!(check_lm_target(LM_BASE, TONY_MODEL).is_ok());
     assert!(check_lm_target("http://127.0.0.1:1234", TONY_MODEL).is_err());
     assert!(check_lm_target(LM_BASE, "local-model").is_err());
-    assert!(is_app_exe("Jarvis Command Center.exe") && is_app_exe("command-center.exe"));
+    assert!(is_app_exe("Jarvis Command Center.exe") && is_app_exe("command-center.exe") && is_app_exe("Gabagoul.exe"));
     assert!(!is_app_exe("command_center_lib-0123abcd.exe"));
 }
 

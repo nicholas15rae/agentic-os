@@ -96,13 +96,13 @@ export function PinButton({ target, size = "sm" }: { target: MountTarget; size?:
         aria-expanded={open}
         aria-haspopup="dialog"
         className={`pill-glass ${h} ${mounted ? "!border-amber/50 !text-amber-soft" : ""}`}
-        title={mounted ? `In the sidebar as “${mounted.label}” — edit or unpin` : "Add as a Command Center page (My Apps in the left rail)"}
+        title={mounted ? `In the sidebar as “${mounted.label}” — edit or unpin` : "Add as a Gabagoul page (My Apps in the left rail)"}
       >
         {mounted ? <Icon size={11} /> : <Pin size={11} />} {mounted ? "Pinned" : "Pin to Sidebar"}
       </button>
       {open && (
         <div role="dialog" aria-label="Sidebar page" className="glass absolute right-0 top-full z-30 mt-1 w-72 r-14 p-3 shadow-xl">
-          <p className="label-caps mb-2 text-ink-3">Command Center page</p>
+          <p className="label-caps mb-2 text-ink-3">Gabagoul page</p>
           <MountFields label={label} icon={icon} onLabel={setLabel} onIcon={setIcon} placeholder={target.title} />
           <div className="mt-3 flex gap-1.5">
             <button type="button" onClick={save} className="pill-primary !h-8 flex-1 text-xs">

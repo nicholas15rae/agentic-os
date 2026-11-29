@@ -70,7 +70,7 @@ export function buildPdf(pages: readonly (readonly PdfOp[])[], title = ""): Uint
   }
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
   objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;
-  const info = add(`<< /Title (${escPdf(title)}) /Producer (Command Center) >>`);
+  const info = add(`<< /Title (${escPdf(title)}) /Producer (Gabagoul) >>`);
   let pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   const offsets: number[] = [];
   objs.forEach((body, i) => {

@@ -94,7 +94,7 @@ function CueCard({ cue, onChange, onDelete }: { cue: CueWidget & { id: string };
         </Field>
         <Field label="Startup">
           <label className="flex h-10 items-center gap-2 text-sm text-ink-2">
-            <input type="checkbox" checked={cue.startup} onChange={(e) => onChange({ startup: e.target.checked })} className="accent-teal" /> Fire when the Command Center launches
+            <input type="checkbox" checked={cue.startup} onChange={(e) => onChange({ startup: e.target.checked })} className="accent-teal" /> Fire when Gabagoul launches
           </label>
         </Field>
       </div>

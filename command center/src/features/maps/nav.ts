@@ -196,3 +196,12 @@ export function relabelRoute<R extends Pick<MapRoute, "waypoints">>(route: R, la
   if (!route?.waypoints || labels.length !== route.waypoints.length) return route;
   return { ...route, waypoints: route.waypoints.map((w, i) => ({ ...w, label: cleanText(labels[i], SAVED_LABEL_MAX) || w.label })) };
 }
+
+/** The body of a "send to my phone" hand-off for `route` (pure; null when the end is off the map). */
+export function handoffBody(route: { waypoints: readonly { lat: number; lng: number; label: string }[] }): { lat: number; lng: number; label: string; mode: "navigate"; stops?: { lat: number; lng: number; label: string }[] } | null {
+  const pts = route.waypoints;
+  const dest = pts[pts.length - 1];
+  if (!dest || !isLatLng(dest.lat, dest.lng)) return null;
+  const stops = pts.slice(1, -1).filter((p) => isLatLng(p.lat, p.lng)).map((p) => ({ lat: p.lat, lng: p.lng, label: p.label.slice(0, 120) }));
+  return { lat: dest.lat, lng: dest.lng, label: dest.label.slice(0, 120), mode: "navigate", ...(stops.length ? { stops } : {}) };
+}

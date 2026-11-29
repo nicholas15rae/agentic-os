@@ -2,9 +2,14 @@ import { useEffect, useState } from "react";
 import type { WidgetProps } from "@/core/widgets/types";
 import { WidgetHeader } from "@/components/WidgetHeader";
 
-export default function QuickNotes({ config, setConfig, instanceId }: WidgetProps<{ text: string }>) {
+/** How many notes (non-empty lines) for the app-icon badge. Pure. */
+export const noteCount = (text: string) => text.split(/\r?\n/).filter((l) => l.trim()).length;
+
+export default function QuickNotes({ config, setConfig, instanceId, setBadge }: WidgetProps<{ text: string }>) {
   const [text, setText] = useState(config.text);
   const [saved, setSaved] = useState(true);
+  const count = noteCount(config.text ?? "");
+  useEffect(() => setBadge?.(count ? String(count) : null), [count, setBadge]);
 
   // Debounced persist so typing doesn't write storage on every keystroke.
   useEffect(() => {

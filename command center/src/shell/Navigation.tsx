@@ -1,21 +1,31 @@
 import { useState } from "react";
-import { MoreHorizontal } from "lucide-react";
-import { SECTIONS, useNav } from "@/stores/nav";
+import { ListTree, MoreHorizontal } from "lucide-react";
+import { useNav } from "@/stores/nav";
+import { orderedSections, useNavPrefs } from "@/stores/nav-prefs";
 import { usePipelines } from "@/features/os/pipeline-store";
 import { useOps } from "@/features/ops/ops-store";
 import { LifecycleRail } from "@/features/lifecycle/LifecycleRail";
 import { MyAppsRail, MyAppsSheet } from "@/features/myapps/MyAppsRail";
+import { useQuickSwitch } from "./QuickSwitcher";
+
+/** The sections in Nic's order, without the hidden ones (Settings → Appearance → Navigation). */
+function useSections() {
+  const order = useNavPrefs((s) => s.order);
+  const hidden = useNavPrefs((s) => s.hidden);
+  return orderedSections({ order, hidden });
+}
 
 /** Slim icon rail on desktop/tablet. */
 export function SideRail() {
   const { section, go } = useNav();
+  const sections = useSections();
   const unseen = usePipelines((s) => s.unseen);
   const review = useOps((s) => s.review?.pending ?? 0);
   const digest = useOps((s) => s.digestUnseen);
   return (
     <nav aria-label="Sections" className="hidden w-[72px] shrink-0 flex-col items-center gap-2.5 overflow-y-auto border-r border-white/[0.06] bg-[rgba(11,13,17,0.35)] py-4 backdrop-blur-md [scrollbar-width:none] md:flex">
       <img src={import.meta.env.BASE_URL + "icon.svg"} alt="" className="mb-3 size-9 r-10" />
-      {SECTIONS.map(({ id, label, icon: Icon }) => (
+      {sections.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
           onClick={() => go(id)}
@@ -41,13 +51,19 @@ export function SideRail() {
   );
 }
 
-/** Bottom tab bar on phones: four primary tabs + "More". */
+/**
+ * Bottom tab bar on phones: the primary tabs + "More". Press and hold anywhere on the bar, slide
+ * up through every section and named page, let go to land there (hold-to-switch); "Switch list"
+ * in More opens the same list for taps.
+ */
 export function MobileTabs() {
   const { section, go } = useNav();
   const [more, setMore] = useState(false);
-  const primary = SECTIONS.filter((s) => s.mobile);
-  const rest = SECTIONS.filter((s) => !s.mobile);
+  const sections = useSections();
+  const primary = sections.filter((s) => s.mobile);
+  const rest = sections.filter((s) => !primary.includes(s));
   const inRest = section === "app" || rest.some((s) => s.id === section);
+  const qs = useQuickSwitch();
   return (
     <>
       {more && (
@@ -57,6 +73,18 @@ export function MobileTabs() {
             role="menu"
             onClick={(e) => e.stopPropagation()}
           >
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMore(false);
+                qs.openList();
+              }}
+              className="col-span-4 flex min-h-12 items-center justify-center gap-2 r-14 text-ink-2"
+              title={qs.holdOn ? "Or press and hold the bottom bar, then slide" : undefined}
+            >
+              <ListTree size={18} />
+              <span className="fs-13">Switch list</span>
+            </button>
             {rest.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -75,7 +103,14 @@ export function MobileTabs() {
           </div>
         </div>
       )}
-      <nav aria-label="Sections" className="glass-thin fixed inset-x-0 bottom-0 z-40 flex justify-around border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav
+        aria-label="Sections"
+        data-quick-switch-bar
+        data-no-swipe
+        className="glass-thin fixed inset-x-0 bottom-0 z-40 flex touch-none select-none justify-around border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] [-webkit-touch-callout:none] md:hidden"
+        ref={qs.barRef}
+        {...qs.barProps}
+      >
         {primary.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -97,6 +132,7 @@ export function MobileTabs() {
           <span className="fs-10 font-medium">More</span>
         </button>
       </nav>
+      {qs.overlay}
     </>
   );
 }

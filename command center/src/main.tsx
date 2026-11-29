@@ -11,6 +11,7 @@ import { useSettings } from "./stores/settings";
 import { installAppearance } from "./features/appearance/install";
 import { resolvedFor, useAppearance } from "./features/appearance/appearance-store";
 import { useNav } from "./stores/nav";
+import { installSaver, resolveSaver, saverMotion, saverState, useSaver } from "./lib/saver";
 
 // Before any component adds its own keydown listener: text-editing shortcuts belong to the field.
 installEditingKeyGuard();
@@ -22,13 +23,16 @@ installBrowserMotionWatcher({
   calmWhenIdle: () => useSettings.getState().calmWhenIdle !== false,
   onCalmSetting: (fn) => useSettings.subscribe((s, prev) => s.calmWhenIdle !== prev.calmWhenIdle && fn()),
   // Settings → Appearance → Motion (app-wide, or the page's own) also drives the canvas loops.
-  motionPref: () => resolvedFor(useAppearance.getState(), useNav.getState().section).motion,
+  // Section 27.6: the battery / data saver caps it at calm (wallpaper rotation pauses too).
+  motionPref: () => saverMotion(resolvedFor(useAppearance.getState(), useNav.getState().section).motion, saverState().active),
   onMotionPref: (fn) => {
     const a = useAppearance.subscribe(fn);
     const n = useNav.subscribe((s, p) => s.section !== p.section && fn());
-    return () => (a(), n());
+    const sv = useSaver.subscribe((s, p) => resolveSaver(s).active !== resolveSaver(p).active && fn());
+    return () => (a(), n(), sv());
   },
 });
+installSaver();
 
 // Settings → Appearance: the theme's CSS variables before the first paint (and on every change).
 installAppearance();

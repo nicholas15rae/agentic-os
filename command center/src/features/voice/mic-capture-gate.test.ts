@@ -156,6 +156,8 @@ describe("mic locked off: zero capture, zero STT", () => {
     const push = fake.worklets[0].port.onmessage!;
     for (let i = 0; i < 40; i++) push(frame(LOUD));
     for (let i = 0; i < 60; i++) push(frame(QUIET)); // > 700 ms of quiet ends it
+    // Smart end of turn checks the words at the pause (async) before the utterance ends.
+    await vi.waitFor(() => expect(h.nativeRaw).toHaveBeenCalled(), { timeout: 2000 });
     await flush();
     expect(h.nativeRaw).toHaveBeenCalledTimes(1);
     expect(h.nativeRaw.mock.calls[0][0]).toBe("stt_transcribe");

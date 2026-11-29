@@ -248,6 +248,20 @@ class SecurityLayerTests(unittest.TestCase):
         self.assertEqual(inbox["alerts"][-1]["sig"], sig)
         (d / "companion.paired").unlink()
 
+    def test_typed_pairing_code_is_one_shot_and_locks_after_wrong_tries(self):
+        offer = lambda code: self.call("/api/security/companion/pair-offer", body=json.dumps({"code": code, "payload": "gbgpair1|k|d", "expiresAt": time.time() + 120}).encode())
+        claim = lambda code: self.call("/api/security/companion/pair-claim", body=json.dumps({"code": code}).encode())
+        self.assertEqual(offer("bad")[0], 400)
+        self.assertEqual(offer("ABCD2345")[0], 200)
+        self.assertEqual(claim("ZZZZ2222")[0], 404)
+        s, body, _ = claim("abcd-2345")
+        self.assertEqual((s, body["payload"]), (200, "gbgpair1|k|d"))
+        self.assertEqual(claim("ABCD2345")[0], 404, "one claim only")
+        offer("ABCD2345")
+        codes = [claim("ZZZZ2222")[0] for _ in range(sa.PAIR_MAX_FAILS)]
+        self.assertEqual(codes[-1], 429)
+        self.assertEqual(claim("ABCD2345")[0], 404, "wiped after too many wrong codes")
+
     def test_unknown_device_is_audited_once_per_host(self):
         sa._UNKNOWN_SEEN.clear()
         p = sa.sec_dir() / "security_audit.jsonl"

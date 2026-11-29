@@ -106,7 +106,25 @@ export interface SettingsState {
    * and only for listens that ask for captions (Tony's; not Brainstorm / System Map dictation).
    * Settings → Activation threshold → Live captions.
    */
-  vad: { activationDb: number; bargeMarginDb: number; endSilenceMs: number; maxUtteranceMs: number; partialMs?: number };
+  vad: {
+    activationDb: number;
+    bargeMarginDb: number;
+    endSilenceMs: number;
+    maxUtteranceMs: number;
+    partialMs?: number;
+    /** Honesty fix 4: check the words at the pause; an unfinished line waits up to ~1.5 s (default on). */
+    smartEnd?: boolean;
+    /** Honesty fix 4: Patient mode, a longer pause everywhere (default off). */
+    patient?: boolean;
+  };
+  /**
+   * Latency pass (Section 26 follow-up), every switch off by default (Settings → Voice → Latency):
+   * `streamTts` plays Tony's first sentence as ElevenLabs streams it (features/voice/tts-stream.ts);
+   * `earlyStt` starts Whisper in your pause, before the end-of-turn wait is over (stt-early.ts);
+   * `smartEnd` ends your turn after `smartEndMs` of quiet instead of `vad.endSilenceMs`, but only
+   * when Silero is deciding and the words so far don't trail off mid-sentence (end-of-turn.ts).
+   */
+  latency: { streamTts: boolean; earlyStt: boolean; smartEnd: boolean; smartEndMs: number };
   /**
    * Conversation: reopen the mic after Tony answers; let you talk over him.
    * `bargeEndSilenceMs`: end-of-speech pause for a listen opened over Tony (Phase 2 reflexes).
@@ -196,6 +214,7 @@ const defaults: Omit<SettingsState, "set"> = {
   calmWhenIdle: true,
   gatewayToken: "",
   vad: { activationDb: DEFAULT_ACTIVATION_DB, bargeMarginDb: DEFAULT_BARGE_MARGIN_DB, endSilenceMs: 700, maxUtteranceMs: 15000, partialMs: 0 },
+  latency: { streamTts: false, earlyStt: false, smartEnd: false, smartEndMs: 500 },
   conversation: { followUp: true, followUpSecs: 6, bargeIn: true, bargeEndSilenceMs: 500, audioRoute: "auto", mediaDuck: { ...MEDIA_DUCK_DEFAULTS } },
   routing: { announcerHandoff: true, vocalHandoffs: false },
   reminders: { osFallback: true },

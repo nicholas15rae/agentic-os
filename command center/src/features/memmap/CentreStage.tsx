@@ -4,6 +4,7 @@ import { ZoneCallouts } from "./ZoneCallouts";
 import { GabagoolBlueprint } from "./GabagoolBlueprint";
 import { GabagoulBadge, type GabagoulBadgeState } from "./GabagoulBadge";
 import { RoutingFlowchart } from "./RoutingFlowchart";
+import { SaverPause } from "@/components/SaverPause";
 
 /** Below this stage height the exhaust callout goes compact (no node pills, bottom row).
  * At 420 the tall exhaust card (with pills, ~90 px from max(31%, 8.5rem)) already touched
@@ -86,11 +87,13 @@ export function CentreStage({ narrow, className = "", badgeState, flow = true }:
         className="@container relative min-h-[340px] flex-1 overflow-hidden r-14 border border-holo/20 bg-[radial-gradient(ellipse_at_50%_55%,rgba(0,210,255,0.10),rgba(4,8,13,0.55)_65%)]"
       >
         <div data-slot="viewport" className="absolute inset-0">
-          <HoloBoundary>
-            <Suspense fallback={<ChassisFallback />}>
-              <HoloViewport stage={stage} />
-            </Suspense>
-          </HoloBoundary>
+          <SaverPause what="The 3D blueprint" id="holo">
+            <HoloBoundary>
+              <Suspense fallback={<ChassisFallback />}>
+                <HoloViewport stage={stage} />
+              </Suspense>
+            </HoloBoundary>
+          </SaverPause>
         </div>
         <ZoneCallouts layout="overlay" compact={short} />
         {/* Top-centre is the only free edge. Its max width is the gap between the engine and cargo

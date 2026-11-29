@@ -4,8 +4,8 @@ import type { MapTab, TabsFit } from "@/features/maps/contract";
 export const MAP_TABS: readonly MapTab[] = ["map", "upcoming", "saved"];
 
 /** The saved tab if valid; else Upcoming on the phone (list first, no GPU map until asked), Map on the PC. */
-export function resolveTab(saved: unknown, android: boolean): MapTab {
-  return typeof saved === "string" && (MAP_TABS as readonly string[]).includes(saved) ? (saved as MapTab) : android ? "upcoming" : "map";
+export function resolveTab(saved: unknown, _android?: boolean): MapTab {
+  return typeof saved === "string" && (MAP_TABS as readonly string[]).includes(saved) ? (saved as MapTab) : "map"; // the map first everywhere (Nic, 11-27: the phone opened on a list and showed no map)
 }
 
 /** Icon-only tabs below 4 columns wide; full labels otherwise. */

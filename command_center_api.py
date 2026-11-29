@@ -162,7 +162,9 @@ if PRIVATE_COLLECTIONS & VAULT_FIELDS.keys():
     raise RuntimeError("a private collection must never be embedded")
 
 MAX_UPLOAD = 15 * 1024 * 1024
-ALLOWED_UPLOAD = ("image/", "application/pdf", "audio/", "text/plain")
+# Section 27.1 (Share to Tony): phone videos for the Director's media bin.
+MAX_VIDEO_UPLOAD = 100 * 1024 * 1024
+ALLOWED_UPLOAD = ("image/", "application/pdf", "audio/", "text/plain", "video/")
 
 router = APIRouter(prefix="/api/cc", tags=["command-center"])
 _db_lock = threading.Lock()
@@ -1764,8 +1766,9 @@ async def upload_file(file: UploadFile = File(...)):
     if not mime.startswith(ALLOWED_UPLOAD):
         raise HTTPException(415, f"Unsupported type {mime}")
     data = await file.read()
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "File larger than 15 MB")
+    cap = MAX_VIDEO_UPLOAD if mime.startswith("video/") else MAX_UPLOAD
+    if len(data) > cap:
+        raise HTTPException(413, f"File larger than {cap // (1024 * 1024)} MB")
     # The disk write and the DB insert (which can wait on _db_lock / a busy SQLite) block: keep them
     # off the event loop that every gateway request shares.
     return await run_in_threadpool(_store_upload, data, mime, file.filename or "")

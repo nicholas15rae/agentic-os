@@ -1353,3 +1353,58 @@ class BudgetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class HonestyGuardTests(unittest.TestCase):
+    """Honesty fix 1 on the phone with the desktop closed (gateway Tony has no tools)."""
+
+    def test_fact_asks_are_caught_beyond_the_old_gmail_pattern(self):
+        for text, want in [
+            ("did Chris get back to me about the shoot?", "mail"),
+            ("find the thread where I asked Chris about the rate", "mail"),
+            ("what have I got on Friday?", "calendar"),
+            ("what's my schedule tomorrow", "calendar"),
+            ("any callbacks this week?", "booking"),
+            ("what do I owe ML Talent", "money"),
+            ("what's Stella's number", "contacts"),
+            ("hey tony how's it going", None),
+            ("what's the weather", None),
+        ]:
+            self.assertEqual(gt.fact_domain(text), want, text)
+        self.assertEqual(gt.fact_domain("what about the fifth message?", "find the thread with Chris"), "mail")
+        self.assertIsNone(gt.fact_domain("what about the fifth one?", "what's the weather"))
+        # The old pattern alone let these reach the model.
+        for text in ["did Chris get back to me about the shoot?", "what have I got on Friday?"]:
+            self.assertFalse(gt.needs_desktop_tools(text), text)
+
+    def test_asks_vs_statements(self):
+        self.assertTrue(gt.asks("did Chris reply?"))
+        self.assertTrue(gt.asks("Tony, check my inbox"))
+        self.assertFalse(gt.asks("I emailed Chris yesterday"))
+
+    def test_claims_from_the_test_drive_and_honest_lines(self):
+        self.assertEqual(gt.claims("I checked your inbox and Chris hasn't replied.", "mail"), "mail")
+        self.assertEqual(gt.claims("You've got a meeting at 3 pm.", "calendar"), "calendar")
+        self.assertEqual(gt.claims("Let me look for that thread, give me a sec.", "mail"), "mail")
+        self.assertEqual(gt.claims("I just went through your emails, nothing new.", None), "mail")
+        self.assertIsNone(gt.claims("I can only check your inbox through the desktop app.", "mail"))
+        self.assertIsNone(gt.claims("Doing well, Nic. What's up?", None))
+        self.assertIn("desktop app", gt.honest_desktop_line("calendar"))
+        self.assertIn("your calendar", gt.honest_desktop_line("calendar"))
+
+    def test_the_switch_reads_tony_fixes_json(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(gt, "_app_dir", return_value=Path(d)):
+            self.assertTrue(gt.honesty_on())
+            (Path(d) / "tony-fixes.json").write_text('{"honestyGuard": false}', encoding="utf-8")
+            self.assertFalse(gt.honesty_on())
+
+    def test_answer_runs_the_guard_before_and_after_the_model(self):
+        src = Path(gt.__file__).read_text(encoding="utf-8")
+        body = src[src.index("def _answer("):src.index("def _run(")]
+        self.assertIn('turn.answer, turn.reason = honest_desktop_line(asked), "honesty-no-tools"', body)
+        self.assertIn("d = claims(answer, asked)", body)
+        self.assertLess(body.index("honesty-no-tools"), body.index("cc.llm_stream("), "fact asks never reach the model")
+
+    def test_a_check_with_didnt_find_is_still_a_claim(self):
+        self.assertEqual(gt.claims("I checked the thread but didn't find a wrap time.", None), "mail")
+        self.assertIsNone(gt.claims("I can't pull up your calendar right now.", "calendar"))

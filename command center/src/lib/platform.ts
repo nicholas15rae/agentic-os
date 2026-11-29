@@ -14,6 +14,7 @@ import { recordIpc } from "./ipc-ring";
 import { MicLockedError, micEnabled } from "@/features/voice/mic-gate";
 import type { Curiosity, DispatchPolicy, ModesView, TonyMode, Verbosity } from "@/features/modes/modes";
 import type { EngineSwitchView, FastPathSettings } from "@/features/engine/engine";
+import type { TonyFixes } from "@/features/honesty/tony-fixes";
 
 export type Platform = "desktop" | "pwa";
 
@@ -336,6 +337,11 @@ export interface NativeCommands {
   engine_call: { args: { method: string; path: string; body?: unknown; timeoutSecs?: number }; result: unknown };
   fastpath_get: { args: undefined; result: FastPathSettings };
   fastpath_set: { args: { value: FastPathSettings }; result: FastPathSettings };
+  tony_fixes_get: { args: undefined; result: TonyFixes };
+  tony_fixes_set: { args: { fixes: TonyFixes }; result: TonyFixes };
+  names_get: { args: undefined; result: { refreshedAt: number; count: number; bySource: Record<string, number>; corrections: { heard: string; right: string }[]; hints: string } };
+  names_refresh: { args: undefined; result: { refreshedAt: number; count: number; bySource: Record<string, number>; corrections: { heard: string; right: string }[]; hints: string } };
+  names_set_corrections: { args: { corrections: { heard: string; right: string }[] }; result: { refreshedAt: number; count: number; bySource: Record<string, number>; corrections: { heard: string; right: string }[]; hints: string } };
 }
 
 /**
@@ -395,6 +401,8 @@ export type NativeEventName =
   | "gpu-slot"
   | "droplet-status"
   | "tony-token"
+  /** Honesty fix 1: a slow tool's "still checking" line for this turn (agents.rs Prefetch::call). */
+  | "tony-progress"
   | "os-step"
   | "tts-fallback"
   | "tts-unpin"

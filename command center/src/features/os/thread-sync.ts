@@ -76,7 +76,7 @@ export function useOsBoot() {
 
   const name = useSettings((s) => s.osName);
   useEffect(() => {
-    document.title = `${name || "Tony"} · Command Center`;
+    document.title = `${name || "Tony"} · Gabagoul`;
   }, [name]);
 
   // Ultra-glass opacity is a CSS variable so every glass-ultra panel follows the slider.

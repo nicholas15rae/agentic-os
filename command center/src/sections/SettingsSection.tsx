@@ -17,6 +17,7 @@ import { EngineCard } from "./settings/EngineCard";
 import { EngineSwitchCard } from "./settings/EngineSwitchCard";
 import { FastPathCard } from "./settings/FastPathCard";
 import { VisionCard } from "./settings/VisionCard";
+import { TonyHonestyCard } from "./settings/TonyHonestyCard";
 import { CueStudio } from "./settings/CueStudio";
 import { BusinessProfilesSettings } from "./settings/BusinessProfilesSettings";
 import { VoiceDetectionCard } from "./settings/VadSettings";
@@ -31,6 +32,10 @@ import { panelShown, revealPanel } from "@/core/widgets/reveal";
 import { GmailInboxCard } from "./settings/CommsSettings";
 import { GlassOpacitySlider } from "@/features/os/OsControls";
 import { AppearanceStudio } from "./settings/AppearanceStudio";
+import { NavigationCard } from "./settings/NavigationSettings";
+import { PhoneNotificationsCard } from "./settings/NotifySettings";
+import { SaverCard } from "./settings/SaverSettings";
+import { FloatingMapSetting } from "@/features/maps/FloatingMap";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
 import { SecurityCard } from "@/features/security/SecurityCard";
 
@@ -123,6 +128,7 @@ export function SettingsContent() {
         <>
           <VoiceDetectionCard />
           <ConversationReflexesCard />
+          {desktop && <TonyHonestyCard />}
           {desktop ? (
             <>
               <SttCard />
@@ -143,7 +149,12 @@ export function SettingsContent() {
           {desktop ? <ModesManagerCard onOpenVoice={() => go("voice")} /> : <DesktopOnly what="Creating and editing Tony's modes and the switchboard" />}
         </>
       )}
-      {tab === "comms" && (desktop ? <GmailInboxCard /> : <DesktopOnly what="Which Gmail inbox Tony reads" />)}
+      {tab === "comms" && (
+        <>
+          <PhoneNotificationsCard />
+          {desktop ? <GmailInboxCard /> : <DesktopOnly what="Which Gmail inbox Tony reads" />}
+        </>
+      )}
       {tab === "integrations" && (
         <>
           {desktop && (
@@ -183,6 +194,11 @@ export function SettingsContent() {
       {tab === "appearance" && (
         <>
           <AppearanceStudio />
+          <NavigationCard />
+          <SaverCard />
+          <Card title="Floating map" hint="Off by default. Uses Android's picture-in-picture window; it appears only while a route is showing.">
+            <FloatingMapSetting />
+          </Card>
           <Card title="Ultra glass" hint="Opacity of every widget in Ultra-glass mode. 0–5 % is a crystal-clear floating HUD over the wallpaper.">
             <GlassOpacitySlider />
           </Card>

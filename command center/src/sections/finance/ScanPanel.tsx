@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useShareInbox } from "@/features/share/share-inbox";
 import { AlertTriangle, CheckCircle2, Copy, Loader2, RotateCcw, Save } from "lucide-react";
 import { Card, Chip, Field, Input } from "@/components/ui";
 import { CameraCapture } from "@/features/finance/CameraCapture";
@@ -29,14 +30,14 @@ export function ScanPanel({ onSaved }: { onSaved?: (where: SavedTo) => void }) {
   const [qr, setQr] = useState<string | null>(null);
 
   const process = useCallback(
-    async (blob: Blob) => {
+    async (blob: Blob, k: Kind = kind, name?: string) => {
       const preview = URL.createObjectURL(blob);
       setStage({ s: "working", msg: "Saving image locally…", preview });
       try {
-        const file = await cc.upload(blob, `${kind}-${new Date().toISOString().slice(0, 10)}.jpg`);
+        const file = await cc.upload(blob, name || `${k}-${new Date().toISOString().slice(0, 10)}.jpg`);
         setStage({ s: "working", msg: "Reading it with your local vision model…", preview });
         try {
-          const ocr = await cc.ocr(file.id, kind);
+          const ocr = await cc.ocr(file.id, k);
           setStage({ s: "review", preview, fileId: file.id, ocr });
         } catch (e) {
           // Image is saved; let the user type the fields in.
@@ -48,6 +49,16 @@ export function ScanPanel({ onSaved }: { onSaved?: (where: SavedTo) => void }) {
     },
     [kind],
   );
+
+  // Section 27.1: a receipt / bill shared from another app (Send to Tony) lands here, one at a time.
+  const queued = useShareInbox((s) => s.scans.length);
+  useEffect(() => {
+    if (stage.s !== "capture" || mode !== "document" || !queued) return;
+    const h = useShareInbox.getState().takeScan();
+    if (!h) return;
+    setKind(h.kind);
+    void process(h.blob, h.kind, h.name);
+  }, [stage.s, mode, queued, process]);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">

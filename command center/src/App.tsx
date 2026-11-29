@@ -9,12 +9,17 @@ import { useOsBoot } from "@/features/os/thread-sync";
 import { useCueScheduler } from "@/features/cues/cue-runtime";
 import { installSpotifyReauthNotice } from "@/features/integrations/spotify-connect";
 import { Toasts } from "@/components/Toasts";
+import { ShareSheet } from "@/features/share/ShareSheet";
+import { FloatingMap } from "@/features/maps/FloatingMap";
 import { TopBar } from "@/shell/TopBar";
 import { MobileTabs, SideRail } from "@/shell/Navigation";
 import { ReelDock } from "@/shell/ReelDock";
 import { PageSwitcher } from "@/shell/PageSwitcher";
 import { useNav, type Section } from "@/stores/nav";
-import { isDesktopApp, useSettings } from "@/stores/settings";
+import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
+import { startPhoneWatchers, startReportForwarder } from "@/features/notify/smart-notify";
+import { startHandoffOffers } from "@/features/maps/show-route";
+import { startLocationReminders } from "@/features/maps/location-reminders";
 import { useLayout } from "@/core/widgets/layout-store";
 import { useMyApps } from "@/features/myapps/store";
 import { cc } from "@/lib/cc-api";
@@ -27,6 +32,10 @@ import { SecurityGate } from "@/features/security/SecurityGate";
 import { installPageLinks } from "@/core/widgets/page-links";
 import { installWallTone } from "@/features/wallpaper/wall-tone";
 import { installUiPull, installUiPush } from "@/features/appearance/ui-sync";
+import { CharacterLayer } from "@/features/characters/CharacterLayer";
+import { installCharacterEvents } from "@/features/characters/events";
+import { useToasts } from "@/features/reminders/notify";
+import { useVoice } from "@/features/voice/voice-store";
 
 // Heavier tabs load on demand.
 const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.Element> | (() => React.JSX.Element)> = {
@@ -54,7 +63,8 @@ const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.E
 /**
  * Layer stack (back → front):
  *   WallpaperSlideshow (-z-10) → WeatherCanvas (-z-5) → shell + section →
- *   VoiceHUD / orb (z-50) → drawers and modals (z-75…z-85: Agents drawer,
+ *   VoiceHUD / orb (z-50) → live characters (z-60, corners only, never on a
+ *   safety control) → drawers and modals (z-75…z-85: Agents drawer,
  *   Intake / settings modals z-80, Play Place full screen z-85) →
  *   ConfirmCard (z-90) → Toasts (z-95)
  * The ConfirmCard sits above every modal because a modal can raise one (the
@@ -107,6 +117,15 @@ function MainApp() {
   useEffect(bootOps, []); // business registry + review-digest badge
   useEffect(installPageLinks, []); // page presets: a page ↔ Tony's mode, a page's own wallpaper
   useEffect(installWallTone, []); // widget text legibility follows the wallpaper's brightness
+  // Section 27.2: the desktop forwards agent reports / urgent trading alerts to the phone; the
+  // phone watches money owed, unpaid commissions and bookings.
+  useEffect(() => (isDesktopApp() ? startReportForwarder() : isAndroidApp() ? startPhoneWatchers() : undefined), []);
+  // Tony + Maps: directions the PC sent to this phone (Show on map / Open in Google Maps).
+  useEffect(() => (isAndroidApp() ? startHandoffOffers() : undefined), []);
+  // Section 27.5: location reminders (opt-in; the position never leaves the phone).
+  useEffect(() => (isAndroidApp() ? startLocationReminders() : undefined), []);
+  // Live characters pop in now and then (things done, streaks, a rare hello); never on a call, typing, full screen, Trading or DND.
+  useEffect(() => installCharacterEvents({ toasts: useToasts, voiceState: () => useVoice.getState().state, section: () => useNav.getState().section }), []);
   return (
     <>
       <WallpaperSlideshow />
@@ -126,6 +145,9 @@ function MainApp() {
       <MobileTabs />
       {section === "command" && <PageSwitcher mobile />}
       <VoiceHUD />
+      <ShareSheet />
+      <FloatingMap />
+      <CharacterLayer />
       <ConfirmCard />
       <Toasts />
     </>

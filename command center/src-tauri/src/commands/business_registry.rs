@@ -133,6 +133,23 @@ pub struct BusinessPatch {
 // ── Validation (pure) ───────────────────────────────────────────────────────
 
 /// `^[a-z][a-z0-9_]{1,31}$`, not a Windows device name, not an existing agent role id.
+/// Honesty fix 5: the business names and aliases (Whisper hint words), read straight from
+/// businesses.json in `dir`; missing / broken = none.
+pub fn load_names(dir: &Path) -> Vec<String> {
+    let Ok(t) = std::fs::read_to_string(dir.join(REGISTRY_FILE)) else { return vec![] };
+    let Ok(v) = serde_json::from_str::<Value>(t.strip_prefix('\u{feff}').unwrap_or(&t)) else { return vec![] };
+    let mut out = Vec::new();
+    for b in v["businesses"].as_array().into_iter().flatten() {
+        if let Some(n) = b["displayName"].as_str() {
+            out.push(n.to_string());
+        }
+        for a in b["aliases"].as_array().into_iter().flatten().filter_map(Value::as_str).take(5) {
+            out.push(a.to_string());
+        }
+    }
+    out
+}
+
 pub fn validate_business_id(id: &str) -> Result<(), String> {
     let b = id.as_bytes();
     let shape = (2..=32).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_');

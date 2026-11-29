@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { Bookmark, BookmarkPlus, CalendarClock, ExternalLink, Loader2, Map as MapIcon, Navigation, Search, X } from "lucide-react";
+import { Bookmark, BookmarkPlus, CalendarClock, ExternalLink, Loader2, Map as MapIcon, Navigation, Search, Smartphone, X } from "lucide-react";
 import { Empty, WidgetHeader } from "@/components/WidgetHeader";
 import type { WidgetProps } from "@/core/widgets/types";
 import { cmd, isTauri, type MapPlace, type MapRoute } from "@/lib/platform";
-import { savedRoutes, type SavedRoute } from "@/lib/cc-api";
+import { savedRoutes, useSavedRoutes, type SavedRoute } from "@/lib/cc-api";
+import { upcomingTrips, useTrips, useTripsAutoRefresh } from "@/features/maps/trips-store";
+import { mapPoints, mePoint } from "@/features/maps/points";
 import { isAndroidApp } from "@/stores/settings";
 import { listenForRoutes, useMapRoute } from "@/features/maps/map-store";
 import { fmtDistance, fmtDuration, shortLabel } from "@/features/maps/map-geo";
@@ -92,6 +94,20 @@ export default function RouteMap({ config, setConfig, size }: WidgetProps<RouteM
 
   useEffect(listenForRoutes, []);
 
+  // The map's places: upcoming bookings / job sites, saved places, and you (phone: its own fix).
+  const trips = useTrips();
+  useTripsAutoRefresh(mapSeen && isTauri());
+  const saved = useSavedRoutes();
+  const [fix, setFix] = useState<{ lat: number; lng: number } | null>(null);
+  useEffect(() => {
+    if (!mapSeen || !isAndroidApp()) return;
+    let alive = true;
+    void getDeviceFix().then((f) => alive && f && setFix({ lat: f.lat, lng: f.lng }));
+    return () => {
+      alive = false;
+    };
+  }, [mapSeen]);
+
   const setTab = (t: MapTab) => {
     setTabState(t);
     if (config?.tab !== t) setConfig({ tab: t });
@@ -158,6 +174,15 @@ export default function RouteMap({ config, setConfig, size }: WidgetProps<RouteM
 
   const dst = route?.waypoints[route.waypoints.length - 1];
 
+  const points = mapPoints(
+    { me: mePoint(fix, trips.view?.origin), trips: upcomingTrips(trips.view, Date.now(), trips.view?.horizonHours), saved: saved.items },
+    (t) => trips.view && void routeTrip(t, trips.view.origin),
+    (id) => {
+      const s = saved.items.find((x) => x.id === id);
+      if (s) void routeSaved(s);
+    },
+  );
+
   return (
     <div className="flex h-full flex-col">
       <WidgetHeader title="Maps" status={tab === "map" && route ? <span className="label-caps text-ink-3">OSM · no live traffic</span> : null} />
@@ -200,7 +225,7 @@ export default function RouteMap({ config, setConfig, size }: WidgetProps<RouteM
           {mapSeen && (
             <div data-map-canvas="" className={tab === "map" ? "flex min-h-0 flex-1 flex-col" : "hidden"} aria-hidden={tab !== "map" || undefined}>
               <Suspense fallback={<div className="min-h-[120px] flex-1 r-12 border border-white/[0.07]" />}>
-                <MapCanvas active={tab === "map"} />
+                <MapCanvas active={tab === "map"} points={points} />
               </Suspense>
             </div>
           )}
@@ -210,11 +235,20 @@ export default function RouteMap({ config, setConfig, size }: WidgetProps<RouteM
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                   <Navigation size={13} className="text-amber" />
                   <span className="min-w-0 text-ink">
-                    <b className="font-mono tabular">{fmtDuration(route.durationS)}</b> · {fmtDistance(route.distanceM)} to {shortLabel(dst.label)}
+                    about <b className="font-mono tabular">{fmtDuration(route.durationS)}</b> <span className="text-ink-3">(estimate, no live traffic)</span> · {fmtDistance(route.distanceM)} to {shortLabel(dst.label)}
                   </span>
                   <button onClick={openInMaps} className="pill-glass ml-auto !h-7 fs-11" title="Turn-by-turn in Google Maps (hand off to your phone)">
                     <ExternalLink size={12} /> {fit === "full" && "Open in Maps"}
                   </button>
+                  {!isAndroidApp() && (
+                    <button
+                      onClick={() => void run(async () => (await (await import("@/features/maps/show-route")).sendRouteToPhone(route), setNote("Sent to your phone: open Gabagoul there for directions.")))}
+                      className="pill-glass !h-7 fs-11"
+                      title="Put these directions on your phone (it offers Show on map / Open in Google Maps)"
+                    >
+                      <Smartphone size={12} /> {fit === "full" && "To my phone"}
+                    </button>
+                  )}
                   <button onClick={() => setSaving((v) => !v)} className="pill-glass !h-7 !px-2 fs-11" aria-label="Save route" title="Save this route">
                     <BookmarkPlus size={12} />
                   </button>

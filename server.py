@@ -438,6 +438,14 @@ def ping():
     return {"ok": True, "t": time.time()}
 
 
+@app.get("/api/system/stats")
+def get_system_stats():
+    """Mortadella's CPU / RAM / GPU / VRAM / GPU temperature, for the phone's System widget."""
+    import system_stats
+
+    return system_stats.snapshot()
+
+
 @app.get("/api/status")
 def get_status():
     agents = [check_agent(a) for a in AGENT_NAMES]

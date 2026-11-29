@@ -225,6 +225,31 @@
   animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
 }
 
+/*
+ * Live characters (features/characters): nothing at rest. A character peeks in from its screen
+ * edge with a little lean (data-phase="in"), the coin flips once, and it ducks back out the way it
+ * came (data-phase="out", faster than it came). Every keyframe runs once, so the GPU idles the rest
+ * of the time. Reduced motion (data-calm, or the OS / Appearance setting) fades instead.
+ */
+.char-sprite { filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
+.char-sprite[data-phase="in"][data-side="right"] { animation: char-peek-r 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both; }
+.char-sprite[data-phase="in"][data-side="left"] { animation: char-peek-l 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both; }
+.char-sprite[data-phase="out"][data-side="right"] { animation: char-duck-r 240ms cubic-bezier(0.4, 0, 1, 1) both; }
+.char-sprite[data-phase="out"][data-side="left"] { animation: char-duck-l 240ms cubic-bezier(0.4, 0, 1, 1) both; }
+.char-sprite[data-calm="true"][data-phase="in"] { animation: char-fade-in 220ms ease-out both; }
+.char-sprite[data-calm="true"][data-phase="out"] { animation: char-fade-out 200ms ease-in both; }
+.char-sprite .char-coin { transform-box: fill-box; transform-origin: 50% 50%; }
+.char-sprite[data-phase="in"]:not([data-calm="true"]) .char-coin { animation: char-flip 640ms ease-in-out 380ms 1; }
+.char-bubble { animation: char-bubble-in 220ms cubic-bezier(0.23, 1, 0.32, 1) 1 both; }
+.char-bubble-fade { animation: char-fade-in 200ms ease-out 1 both; }
+@keyframes char-peek-r { from { transform: translateX(140%) rotate(14deg); } to { transform: translateX(14px) rotate(-8deg); } }
+@keyframes char-peek-l { from { transform: translateX(-140%) rotate(-14deg); } to { transform: translateX(-14px) rotate(8deg); } }
+@keyframes char-duck-r { from { transform: translateX(14px) rotate(-8deg); } to { transform: translateX(140%) rotate(10deg); } }
+@keyframes char-duck-l { from { transform: translateX(-14px) rotate(8deg); } to { transform: translateX(-140%) rotate(-10deg); } }
+@keyframes char-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes char-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes char-flip { 0%, 100% { transform: scaleX(1); } 25% { transform: scaleX(0.08); } 50% { transform: scaleX(-1); } 75% { transform: scaleX(0.08); } }
+@keyframes char-bubble-in { from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: none; } }
 /* Icon line weight (only when changed, so icons drawn thinner on purpose keep their weight). */
 [data-icon-stroke] svg.lucide { stroke-width: var(--cc-icon-stroke); }
 
@@ -369,6 +394,17 @@ html:is([data-motion="calm"], [data-motion="off"])
 .sysmap-ctl[aria-pressed="true"] { border-color: rgba(251, 146, 60, 0.7); color: #fdba74; }
 .sysmap-drawer { animation: sysmap-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); transform: translateZ(0); }
 @keyframes sysmap-in { from { transform: translateX(24px); opacity: 0; } }
+/* Maps widget places (MapCanvas points): you, upcoming bookings / job sites, saved places. */
+.map-point { width: 16px; height: 16px; border-radius: 999px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); cursor: pointer; padding: 0; }
+.map-point-me { background: #3b82f6; box-shadow: 0 0 0 6px rgba(59,130,246,.25); cursor: default; }
+.map-point-trip { background: #ff7a2f; width: 18px; height: 18px; }
+.map-point-saved { background: #00e5c3; width: 13px; height: 13px; }
+/* Hold-to-switch: while a hold is armed or the list is up, nothing is selectable and Android's
+   copy menu / callout can't open (QuickSwitcher toggles the class). */
+.qs-holding, .qs-holding * { user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none !important; }
+/* Section 25: the keypad's dots shake once on a wrong PIN (one-shot, not a loop). */
+.pin-shake { animation: pinshake 0.35s ease-in-out; }
+@keyframes pinshake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 .sysmap-callout { pointer-events: none; transform: translate(-0.5px, -100%); white-space: nowrap; }
 .sysmap-callout .stem { width: 1px; margin: 0; background: linear-gradient(to top, rgba(251, 146, 60, 0.85), rgba(251, 146, 60, 0.15)); }
 .sysmap-callout .tag { pointer-events: auto; cursor: pointer; border-left: 1px solid rgba(251, 146, 60, 0.9); padding: 1px 0 1px 7px; font-family: "JetBrains Mono Variable", ui-monospace, monospace; }

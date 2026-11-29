@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, Home, Image, Link2, MoreHorizontal, Plus, Power, X } from "lucide-react";
 import { useLayout } from "@/core/widgets/layout-store";
 import { startupOf } from "@/core/widgets/pages";
+import { useActiveSurface } from "@/core/widgets/surface-context";
 import { useModes } from "@/features/modes/modes-store";
 import { useWallpapers } from "@/features/wallpaper/wallpaper-store";
+import { AUTO_HIDE_MS, classifySwipe, stepPage, swipeAllowedFrom } from "./page-swipe";
 
 /**
  * Dashboard pages: one pill per page, "+ New", rename (double-click, or click the
@@ -11,6 +13,135 @@ import { useWallpapers } from "@/features/wallpaper/wallpaper-store";
  * Desktop sits at the end of the ReelDock; `mobile` floats bottom-right above the tabs.
  */
 export function PageSwitcher({ mobile = false }: { mobile?: boolean }) {
+  // Phone: no permanent pill over the widgets; an edge handle + slide-out + swipes instead.
+  return mobile ? <MobilePages /> : <DesktopPages />;
+}
+
+/**
+ * Phone pages: hidden by default. A thin handle on the right edge (or a swipe in from it) slides
+ * the page list out; it hides itself after a few seconds. Swipe left / right on the page to change
+ * page (a short label says which). Never sits over the widgets or the bottom bar for long.
+ */
+function MobilePages() {
+  const pages = useLayout((s) => s.pages);
+  const activePage = useLayout((s) => s.activePage);
+  const editing = useLayout((s) => s.editing);
+  const [open, setOpen] = useState(false);
+  const [poke, setPoke] = useState(0);
+  const [flash, setFlash] = useState<{ name: string; n: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+
+  // Auto-hide (any touch inside the panel restarts the clock); never while renaming.
+  useEffect(() => {
+    if (!open || renaming) return;
+    const t = window.setTimeout(() => setOpen(false), AUTO_HIDE_MS);
+    return () => window.clearTimeout(t);
+  }, [open, poke, renaming]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const t = window.setTimeout(() => setFlash(null), 1200);
+    return () => window.clearTimeout(t);
+  }, [flash]);
+
+  // Swipes anywhere on the Command page (this component only mounts there).
+  useEffect(() => {
+    let start: { x: number; y: number; t: number; ok: boolean } | null = null;
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return void (start = null);
+      const t = e.touches[0];
+      start = { x: t.clientX, y: t.clientY, t: performance.now(), ok: !useLayout.getState().editing && swipeAllowedFrom(e.target as Element) };
+    };
+    const onEnd = (e: TouchEvent) => {
+      const s0 = start;
+      start = null;
+      if (!s0?.ok) return;
+      const c = e.changedTouches[0];
+      const kind = classifySwipe(s0, { x: c.clientX, y: c.clientY, t: performance.now() }, window.innerWidth);
+      if (kind === "edge") return setOpen(true);
+      if (!kind) return;
+      const { pages: list, activePage: cur, setActivePage } = useLayout.getState();
+      const p = stepPage(list, cur, kind);
+      if (!p) return;
+      setActivePage(p.id);
+      setFlash({ name: p.name, n: list.indexOf(p) + 1 });
+    };
+    document.addEventListener("touchstart", onStart, { passive: true });
+    document.addEventListener("touchend", onEnd, { passive: true });
+    return () => {
+      document.removeEventListener("touchstart", onStart);
+      document.removeEventListener("touchend", onEnd);
+    };
+  }, []);
+
+  const { setActivePage, addPage, removePage } = useLayout.getState();
+  const total = pages.length;
+  return (
+    <div className="md:hidden">
+      {flash && (
+        <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4.25rem)] z-40 flex justify-center" aria-live="polite">
+          <span className="glass-thin rounded-full px-3 py-1 font-mono fs-11 text-ink">
+            {flash.name} · {flash.n}/{total}
+          </span>
+        </div>
+      )}
+      {!open && total > 0 && (
+        <button
+          aria-label={`Pages (${total})`}
+          onClick={() => setOpen(true)}
+          data-no-swipe
+          className="fixed right-0 top-1/2 z-30 flex h-16 w-3.5 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-l-lg bg-white/10 backdrop-blur-sm"
+        >
+          {pages.slice(0, 6).map((p) => (
+            <span key={p.id} className={`size-1 rounded-full ${p.id === activePage ? "bg-amber" : "bg-white/40"}`} />
+          ))}
+        </button>
+      )}
+      {open && (
+        <div className="fixed inset-0 z-[45]" onClick={() => setOpen(false)} data-no-swipe>
+          <nav
+            aria-label="Dashboard pages"
+            className="glass absolute right-0 top-1/2 flex max-h-[60vh] w-40 -translate-y-1/2 flex-col gap-1.5 overflow-y-auto rounded-l-2xl p-2"
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={() => setPoke((n) => n + 1)}
+          >
+            {pages.map((p) => {
+              const active = p.id === activePage;
+              if (renaming === p.id) return <RenameField key={p.id} id={p.id} name={p.name} mobile onDone={() => setRenaming(null)} />;
+              return (
+                <span key={p.id} className="flex items-center gap-1">
+                  <button
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => {
+                      setActivePage(p.id);
+                      setOpen(false);
+                    }}
+                    onDoubleClick={() => setRenaming(p.id)}
+                    className={`min-h-10 flex-1 truncate rounded-xl border px-3 text-left font-mono fs-12 ${active ? "border-amber/70 bg-amber/10 text-ink" : "border-white/10 text-ink-2"}`}
+                  >
+                    {p.name}
+                  </button>
+                  {editing && total > 1 && (
+                    <button aria-label={`Remove ${p.name}`} onClick={() => removePage(p.id)} className="grid size-8 place-items-center rounded-full text-ink-3">
+                      <X size={12} />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+            <button onClick={() => addPage()} className="flex min-h-10 items-center justify-center gap-1 rounded-xl border border-dashed border-white/15 fs-12 text-ink-2">
+              <Plus size={13} /> New page
+            </button>
+            <p className="px-1 fs-10 text-ink-3">Swipe left / right to change page. Double-tap to rename.</p>
+          </nav>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DesktopPages() {
+  const mobile = false;
   const pages = useLayout((s) => s.pages);
   const activePage = useLayout((s) => s.activePage);
   const editing = useLayout((s) => s.editing);
@@ -30,6 +161,8 @@ export function PageSwitcher({ mobile = false }: { mobile?: boolean }) {
       if (!e.ctrlKey || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      // A section on screen steps through its own pages (SubPageTabs), not the dashboard's.
+      if (useActiveSurface.getState().store !== useLayout) return;
       const { pages: list, activePage: cur, setActivePage } = useLayout.getState();
       const i = list.findIndex((p) => p.id === cur);
       const next = list[i + (e.key === "ArrowRight" ? 1 : -1)];

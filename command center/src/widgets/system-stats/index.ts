@@ -5,7 +5,7 @@ import { defineWidget } from "@/core/widgets/types";
 export default defineWidget({
   id: "system-stats",
   title: "System",
-  description: "CPU, RAM and GPU/VRAM telemetry (desktop) or gateway reachability (mobile).",
+  description: "CPU, RAM, GPU, VRAM and GPU temperature: this PC on the desktop, Mortadella (through the gateway) on the phone.",
   icon: Cpu,
   defaultSize: { w: 3, h: 2 },
   minSize: { w: 2, h: 2 },

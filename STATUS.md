@@ -225,7 +225,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 27.1 Share to Tony: "Send to Tony" in Android's share sheet (photos, receipts, PDFs, scripts, videos, links, text; one or several). Files are copied into the app's private cache only; a confirm card shows each item with where it goes (changeable): photos / bills → Finance scan (opens the Scan panel, read by the local vision model), scripts → Scene Reader, videos / audio → Director media, links / text → Idea board. Cancel deletes the cached copies. Gateway: video uploads allowed up to 100 MB (photos / PDFs stay 15 MB) | claude/login-widget-navigation-8ae672 | b820115 | Yes (bce147b), not pushed |
 | Section 27.2 smart notifications: one Android channel per category (approvals, trading urgent, agent reports, payments owed to you, unpaid commissions, booking emails, security), each on/off in Settings → Comms → Phone notifications (security always on). Quick actions: Open, Snooze 1 h, Reply (opens the app with your text ready, never sends from the shade), Approve (opens the fingerprint card). The desktop forwards new agent reports and urgent trading alerts to the phone's alert inbox (switch on the same card); the phone checks money owed (due / overdue), commissions unpaid 2+ weeks and new bookings every 15 min and when opened, at most once a day each | claude/login-widget-navigation-8ae672 | see branch | Yes (bce147b), not pushed |
 | Section 27.5 location reminders (phone, opt-in, off by default: Settings → Comms → Phone notifications): while the app is open it compares the phone's position, on the phone only, with the places of today's bookings, auditions and job sites. Arriving (within 150 m) at a job site or booking shows its details; leaving an audition (past 300 m, after 5+ min there) offers "Log it", which marks it done in Audition & production (or adds it). New notification category "Location reminders". Not in the background yet (needs a native service) | claude/login-widget-navigation-8ae672 | see branch | Yes (bce147b), not pushed |
-| Section 28 Gabagool coins: tell Tony you finished something (task, workout, audition / self-tape, job, invoice sent, lines learned, a good day) and you earn coins (amounts per kind in Settings → Business); daily power-ups at 3 / 5 / 10 things, streak bonuses at 3 / 7 / 14 / 30 days. Questions, plans and "haven't" lines never count; it never changes what Tony does with the line. "Just for me" fund = your % of every income payment (default 10 %); coins unlock it ($1 per coin by default); "Treat yourself" asks to confirm, then logs a Personal "Just for me" expense in Finance. Points only, no penalties, pause and rename in Settings. Easter egg: Finance's Overview shows only "Gabagool coins: 0" until the first coin, the secret phrase ("where are my gabagool coins", "show me the gabagool") or Gabagool mode; then the mascot (the existing Gabagool character) pops in, and the coins open from that line and as a widget (hidden from the drawer until found). Shared phone ↔ desktop through the gateway (kv "gabagool-coins") | claude/login-widget-navigation-8ae672 | see branch | No |
+| Section 28 Gabagool coins: tell Tony you finished something (task, workout, audition / self-tape, job, invoice sent, lines learned, a good day) and you earn coins (amounts per kind in Settings → Business); daily power-ups at 3 / 5 / 10 things, streak bonuses at 3 / 7 / 14 / 30 days. Questions, plans and "haven't" lines never count; it never changes what Tony does with the line. "Just for me" fund = your % of every income payment (default 10 %); coins unlock it ($1 per coin by default); "Treat yourself" asks to confirm, then logs a Personal "Just for me" expense in Finance. Points only, no penalties, pause and rename in Settings. Easter egg: Finance's Overview shows only "Gabagool coins: 0" until the first coin, the secret phrase ("where are my gabagool coins", "show me the gabagool") or Gabagool mode; then the mascot (the existing Gabagool character) pops in, and the coins open from that line and as a widget (hidden from the drawer until found). Shared phone ↔ desktop through the gateway (kv "gabagool-coins") | claude/login-widget-navigation-8ae672 | f06571e | Yes (103c5a9), not pushed |
 
 ## 2. In progress
 
@@ -452,13 +452,12 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 20:51 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 20:56 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/login-widget-navigation-8ae672` | 1 | `f06571e` 2026-11-28 feat: Section 28 Gabagool coins (rewards Easter egg) | 23 files |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
@@ -468,10 +467,10 @@ _Refreshed 2026-11-28 20:51 by `python scripts/update_status.py`._
 
 **Latest on main**
 
-- `6900e03` 2026-11-28 docs(status): S33 vision merged into main 11bcb11 and pushed
-- `11bcb11` 2026-11-28 Merge main (1ff069b) into Section 33 vision
-- `fa3aa3d` 2026-11-28 fix(engine): own slot folder per engine; a failed Tony restart keeps the look
-- `5c148b0` 2026-11-28 feat(vision): Section 33 Tony vision, "point and ask" (all off)
-- `0a3cb36` 2026-11-27 docs(status): handoff: S26 merged on this branch, tests, switches changed, gateway restart plan
-- `8852576` 2026-11-27 fix(engine): tests never read the live engine.json; gateway Tony reads the switch from its own config dir
+- `103c5a9` 2026-11-28 Merge main (6900e03: Section 33 vision) into login-widget-navigation for Section 28
+- `f06571e` 2026-11-28 feat: Section 28 Gabagool coins (rewards Easter egg)
+- `1ff069b` 2026-11-28 docs(status): login / widgets / phone branch merged into main bce147b
+- `bce147b` 2026-11-28 Merge main (21c0c68 + Tony honesty, Section 26, UI fixes) into login-widget-navigation
+- `0af4154` 2026-11-28 docs(status): gateway + app restarted from main 21c0c68 (gateway had stopped at 14:53)
+- `a7b2bad` 2026-11-28 feat(phone): Section 27.5 location reminders (opt-in)
 <!-- /AUTO:BRANCHES -->

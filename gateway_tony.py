@@ -779,9 +779,52 @@ def _read_json(p: Path) -> Any:
         return None
 
 
+def engine_route() -> Optional[tuple[str, str]]:
+    """Section 26 switch: (Tony's alias, engine base url) when the built-in engine is on AND
+    engine.json route_tony is on; else None and Tony stays on Bionic exactly as before. Read per
+    turn; any problem reading the settings means Bionic (the switch can only fail closed)."""
+    try:
+        from engine.llama_engine import load_settings
+        # The same folder as every other gateway setting (providers.json), not the engine
+        # module's own copy of the path: a repointed APP_CFG_DIR (tests) must reach this too.
+        s = load_settings(_app_dir())
+    except Exception:
+        return None
+    if not (s.enabled and s.route_tony):
+        return None
+    return s.alias, s.base_url
+
+
+def _engine_root(root: str) -> bool:
+    r = engine_route()
+    return bool(r) and bionic_root(r[1]) == (root or "").rstrip("/")
+
+
+def _engine_state(root: str, model: str) -> Optional[str]:
+    """model_state for the built-in engine: 'loaded' (healthy and serving `model`), 'loading' (503
+    while it loads), 'not-loaded' (nothing answers: a cold load starts it), 'absent' (it serves
+    another model), None (it answers with an error)."""
+    try:
+        cc._http_json(f"{root}/health", timeout=3)
+    except urllib.error.HTTPError as e:
+        return "loading" if e.code == 503 else None
+    except Exception:
+        return "not-loaded"
+    try:
+        data = cc._http_json(f"{root}/v1/models", timeout=4)
+    except Exception:
+        return None
+    ids = [m.get("id") for m in (data.get("data") or []) if isinstance(m, dict)] if isinstance(data, dict) else []
+    return "loaded" if model in ids else "absent"
+
+
 def tony_model() -> tuple[str, str]:
     """(model, base url) of Tony's model: providers.json provider `lmstudio`. Never '' and never a
-    'whatever is loaded' pick (cc._pick_model would answer on pixtral if that's what Bionic has)."""
+    'whatever is loaded' pick (cc._pick_model would answer on pixtral if that's what Bionic has).
+    With the Section 26 switch on (engine_route), the built-in engine's alias and base instead."""
+    routed = engine_route()
+    if routed:
+        return routed
     prov = _read_json(_app_dir() / "providers.json")
     for p in (prov.get("providers") if isinstance(prov, dict) else None) or []:
         if isinstance(p, dict) and p.get("id") == "lmstudio":
@@ -804,6 +847,8 @@ def load_body(model: str) -> dict:
 def model_state(root: str, model: str) -> Optional[str]:
     """Bionic's state for `model` from a fresh GET /api/v0/models: 'loaded', 'not-loaded' (or another
     state name), 'absent' when it isn't listed, None when Bionic doesn't answer."""
+    if _engine_root(root):
+        return _engine_state(root, model)
     try:
         data = cc._http_json(f"{root}/api/v0/models", timeout=4)
     except Exception:
@@ -837,13 +882,24 @@ class _Loader(threading.Thread):
     `answered` (Bionic loaded it), `failed` (Bionic said no, or went away), neither (still in flight,
     or our request timed out while Bionic goes on loading)."""
 
-    def __init__(self, root: str, model: str, timeout: float):
+    def __init__(self, root: str, model: str, timeout: float, engine: bool = False):
         super().__init__(daemon=True, name="gateway-tony-load")
         self.url, self.body, self.timeout = f"{root}/api/v1/models/load", load_body(model), timeout
+        self.engine, self.model = engine, model
         self.failed = False
         self.answered = False
 
     def run(self) -> None:
+        if self.engine:  # Section 26: start the built-in engine with Tony's model (fit-checked; refused while off)
+            try:
+                from engine.llama_engine import Engine, load_settings
+                from engine.models import ModelManager
+                s = load_settings()
+                ModelManager(Engine(s)).load(s.model_path, alias=self.model)
+                self.answered = True
+            except Exception:
+                self.failed = True  # off, won't fit next to Bionic, or llama-server didn't come up
+            return
         try:
             cc._http_json(self.url, self.body, timeout=self.timeout)
             self.answered = True
@@ -881,9 +937,10 @@ def _request_load(root: str, model: str, now: float, timeout: float) -> Optional
     if (prev is not None and key == model and not prev.failed and not prev.answered
             and at is not None and 0 <= now - at < COLD_LOAD_MAX_SECS):
         return prev
-    if loaded_instances(root, model):
+    engine = _engine_root(root)
+    if not engine and loaded_instances(root, model):
         return None
-    loader = _Loader(root, model, timeout)
+    loader = _Loader(root, model, timeout, engine=engine)
     with _load_lock:
         _last_load.update(key=model, at=now, loader=loader)
     loader.start()
@@ -1264,6 +1321,85 @@ def _route_norm(text: Any) -> str:
     return " ".join(kept.split())
 
 
+# ── Honesty fix 1 (test drive 11-27): no pretend tool calls on the phone either ──────────────
+# The desktop's guard lives in honesty.rs; this is its gateway copy (same words, same switch:
+# tony-fixes.json `honestyGuard`, missing = on). Gateway Tony has NO tools, so any inbox / calendar
+# / booking / money / contact ask gets an honest "only through the desktop app" line with no model
+# call, and a reply that still claims a check is replaced before it's posted.
+_HN_BOOKING = re.compile(r"\b(?:booked|bookings?|gigs?|auditions?|callbacks?|call ?sheets?|deal memos?|on hold|avails?)\b")
+_HN_MONEY = re.compile(r"\b(?:owe|owes|owed|owing|invoices?|invoiced|commissions?|unpaid|paid me|been paid|get paid|got paid|pending payments?|how much (?:did|have|do) i (?:make|made|earn|earned)|hst|gst)\b")
+_HN_CAL = re.compile(r"\b(?:calendar|agenda|schedule|scheduled|appointments?|meetings?|am i (?:free|busy)|whats on (?:today|tonight|tomorrow|this|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|what do i have (?:on|today|tonight|tomorrow|this|next)|what have i got (?:on|today|tonight|tomorrow|this|next)|call time|my day (?:look|looking))\b")
+_HN_CONTACTS = re.compile(r"\b(?:phone number|(?:his|her|their|whats \w+s) number|number for|email address|contact (?:info|details|card)|address for)\b")
+_HN_MAIL = re.compile(r"\b(?:gmail|inbox|e ?mails?|emailed|mail|threads?|replied|reply|replies|respond(?:ed)?|wrote back|write back|got back to me|get back to me|gotten back|sent me|heard back|hear back)\b")
+_HN_POINTER = re.compile(r"\b(?:that|this|the) (?:thread|email|message|one|1|reply)\b|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|latest|\d{1,2}(?:st|nd|rd|th)?) (?:message|email|one|1|reply)\b|\bmessage (?:number )?\d{1,2}\b|\bthe (?:one|1) (?:where|about|from|with)\b")
+_HN_ASK = re.compile(r"^(?:(?:hey|ok|okay|so|and|um|uh|also|then|now|alright|yo|tony)\s+)*(?:what|whats|when|whens|where|wheres|who|whos|which|how|hows|did|do|does|is|isnt|are|was|were|has|have|had|can you|could you|would you|will you|any|anything|check|find|look|search|read|show|pull|tell me|give me|go through|open|see if|let me know)\b")
+# Honest = the CHECK itself is negated ("I couldn't check"); "I checked but didn't find" is a claim.
+_HN_NEGATED = re.compile(r"\b(?:couldnt|cant|cannot|didnt|did not|wasnt able to|unable to|havent|have not|not able to|wont be able to|dont)\s+(?:\w+\s+){0,2}(?:check|look|pull|get into|get to|access|reach|open|search|read|see your|dig)\b|\b(?:no access|wont guess|dont have access|only through|only get into|only check)\b")
+_HN_CHECKED = re.compile(r"\bi (?:just |already |quickly )?(?:checked|looked|searched|scanned|went through|pulled up|pulled|found|see|can see|read|took a look|had a look|dug through)\b[^.?!]{0,40}\b(?:inbox|e ?mails?|mail|gmail|thread|calendar|schedule|agenda|bookings?|finance|invoices?|contacts?)\b|\b(?:your|the) (?:inbox|calendar|schedule|thread|gmail) (?:shows|says|has)\b|\blooking at your (?:inbox|calendar|schedule|e ?mails?)\b")
+_HN_PROMISE = re.compile(r"\b(?:let me (?:check|look|search|pull|see|dig|find|go through|take a look)|give me (?:a|one|1) (?:sec|second|moment|minute)|hang on (?:while|i)|one sec|bear with me|im (?:checking|looking|searching|pulling)|i(?:ll| will) (?:check|look|search|pull|find) (?:that|it|now|for)|checking (?:now|your|that|the|it|on|in)|pulling (?:up|that|your|it)|looking (?:into|through|at) (?:your|that|it|the)|on it)\b")
+_HN_FACT = re.compile(r"\b\d{1,2}(?::\d{2})? ?(?:am|pm)\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight) (?:at|morning|afternoon|evening)\b|\b\d+ (?:dollars|bucks)\b|\byou (?:have|ve got|got) (?:a|an|one|two|three|four|five|\d+) (?:new |unread )?(?:e ?mails?|messages?|meetings?|appointments?|calls?|events?|bookings?|auditions?|invoices?)\b|\b(?:emailed|replied|wrote back|sent you|got back to you|messaged you)\b|\bsubject\b|\b(?:his|her|their) number is\b")
+_HN_NOUN = {"mail": "your inbox", "calendar": "your calendar", "booking": "your booking emails", "money": "your Finance numbers", "contacts": "your contacts"}
+
+
+def honesty_on() -> bool:
+    """tony-fixes.json `honestyGuard` (missing / unreadable = on), beside providers.json."""
+    f = _read_json(_app_dir() / "tony-fixes.json") or {}
+    return f.get("honestyGuard", True) is not False
+
+
+def fact_domain(text: Any, prev_user: Any = None) -> Optional[str]:
+    """honesty.rs fact_domain: mail | calendar | booking | money | contacts | None. A pointer ("the
+    fifth message") follows Nic's previous line."""
+    n = _route_norm(text)
+    if _HN_BOOKING.search(n):
+        return "booking"
+    if _HN_MONEY.search(n):
+        return "money"
+    if _HN_CAL.search(n):
+        return "calendar"
+    if _HN_CONTACTS.search(n):
+        return "contacts"
+    if _HN_MAIL.search(n):
+        return "mail"
+    if _HN_POINTER.search(n) and prev_user:
+        return fact_domain(prev_user)
+    return None
+
+
+def asks(text: Any) -> bool:
+    """honesty.rs asks: a question or a read command, not a statement ("I emailed Chris")."""
+    t = str(text or "")
+    return "?" in t or bool(_HN_ASK.search(_route_norm(t)))
+
+
+def claims(answer: Any, asked: Optional[str]) -> Optional[str]:
+    """honesty.rs claims: the fact kind `answer` claims to have checked or states, or None."""
+    n = _route_norm(answer)
+    honest = bool(_HN_NEGATED.search(n))
+    if not honest and _HN_CHECKED.search(n):
+        return asked or "mail"
+    if not asked:
+        return None
+    if _HN_PROMISE.search(n):
+        return asked
+    if honest:
+        return None
+    if _HN_FACT.search(n) or (asked == "money" and "$" in str(answer)):
+        return asked
+    return None
+
+
+def honest_desktop_line(domain: str) -> str:
+    return f"Nic, I can only check {_HN_NOUN.get(domain, 'that')} through the desktop app, so I won't guess from here. Open the app on the PC and ask me again."
+
+
+def _prev_user(payload: dict) -> str:
+    for m in reversed(_chat_history(payload.get("history"))):
+        if m.get("role") == "user":
+            return str(m.get("content") or "")
+    return ""
+
+
 def needs_desktop_tools(text: Any) -> bool:
     """A2: the line reads Nic's Gmail or Google Calendar ("check my email for bookings", "what's
     on my calendar", "add the shoot to my calendar"), which only the desktop app can reach. A line
@@ -1325,6 +1461,12 @@ def _answer(turn: _Turn, payload: dict, deadline: float) -> None:
     if needs_desktop_tools(payload.get("text")):
         turn.answer, turn.reason = DESKTOP_TOOLS_LINE, "needs-desktop-tools"
         return
+    # Honesty fix 1: every other fact ask too ("did Chris get back to me?", "what have I got Friday?").
+    guard = honesty_on()
+    asked = fact_domain(payload.get("text"), _prev_user(payload)) if guard else None
+    if asked and asks(payload.get("text")):
+        turn.answer, turn.reason = honest_desktop_line(asked), "honesty-no-tools"
+        return
     # A short maintenance window (a reload): wait it out (bounded), then answer normally.
     if not _wait_out_maintenance(turn, deadline):
         return
@@ -1368,8 +1510,14 @@ def _answer(turn: _Turn, payload: dict, deadline: float) -> None:
         turn.reason = f"stream-{type(e).__name__}"
         raw = turn.stream.raw
     answer = clean_answer(raw)
+    # Honesty fix 1: a reply that still claims a check (gateway Tony has no tools) is replaced; the
+    # posted result is the phone's authoritative answer.
+    if answer and guard:
+        d = claims(answer, asked)
+        if d:
+            answer, turn.reason = honest_desktop_line(d), "honesty-guard"
     if answer:
-        turn.answer, turn.provider = answer, "gateway:lmstudio"
+        turn.answer, turn.provider = answer, ("gateway:engine" if _engine_root(root) else "gateway:lmstudio")
     elif not turn.reason:
         turn.reason = "empty"
 

@@ -1,15 +1,105 @@
 # STATUS
 
-Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
+Updated 2026-11-28 15:10. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
-## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; written on claude/login-widget-navigation-8ae672, lands on main with its merge)
+## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; run by `claude/login-widget-navigation-8ae672`)
 
 - **Found:** the gateway from the 14:38 restart had stopped around 14:53 (no listener on 8080 / 8443; the log just ends, no crash trace; the repeating "Extra data: line 4866" errors are the scheduler history, which repairs itself). At 14:53 the app's keeper had started an engine sidecar (`python -m engine.serve --port 8081`, pid 51476) holding Tony's model (llama-server pid 53992).
 - **Done, following main's "Section 26 merge + gateway" RESTART STEPS:** stopped the app (pid 48836, process only); sidecar `POST /api/engine/unload` → `{"unloaded":true}`, then stopped it; `G:\agentic os` on main 21c0c68, clean; gateway started with the handoff's command at 14:57 → pid **32544** (8080 + 8443); its boot loaded Tony on the engine (llama-server pid **46404**, health ok); engine test reply 1.56 s (first token 1.11 s).
 - **App:** rebuilt from main (`npx tauri build --no-bundle`, exe 15:06:49; includes 6108a01 and everything after) and started with `scripts\restart-desktop-app.ps1` → pid **25780**, app_start logged 15:07. No second sidecar (nothing on 8081). The other llama-server (pid 13108) is Bionic's nomic embedding model, up since 09:25.
 - **Slip, undone:** a status-table refresh was committed on main by mistake (7e0019b, STATUS.md only, never pushed); reset to 21c0c68, checkout clean.
 - **Not checked:** a spoken Tony turn on the desktop or the phone. This branch's own gateway / app code (Mortadella stats, typed pairing code, 100 MB videos) is NOT in this restart: it runs main.
+
+## HANDOFF: Tony honesty fixes (branch `claude/tony-honesty-6769c2`), merged into main 528fcd0 and live, 11-28 14:50
+
+All six test-drive fixes plus what the live eval found, each behind a switch, **all ON** (`tony-fixes.json` beside providers.json; Settings → Voice & Triggers → Tony honesty; fix 4 is Voice detection → Smart end of turn / Patient mode). Notes, diagnosis and the full before/after table: `docs/tony-honesty.md`.
+- **Merged** into main (528fcd0, Nic's go-ahead) and **pushed to origin** 11-28. App rebuilt from main and restarted 14:49 (pid 48836, `G:gentic os\command center\src-tauri	arget
+elease`). Gateway restarted 14:38 from `G:gentic os` on main; it loaded Tony on the engine (:1238, llama-server pid 42956, test reply 0.54 s). Bionic's copy of Tony was unloaded first (it wouldn't fit beside the engine).
+- **Live check (14:52, phone-style inbox turns, desktop on the engine):** greeting 0.66 s; "Did Chris get back to me?", "What have I got on Friday?", "What CAVCO number did I send Chris?" all answered honestly: Tony is in **Learning** mode, which runs no tools, so he says so and offers Operations / Executive.
+- **Eval (real Gmail read-only, nothing sent, config copy):** invented / pretended facts per 10 questions, before → after: Operations 5 → 0, Executive 6 → 0, phone path 6 → 0, Gmail + Calendar off 7 → 0, Learning 8 → 0. 24-message thread test: 0 / 6 → 6 / 6 with message numbers.
+- The restart script also stopped a **debug** `command-center.exe` from `target-director\debug` (pid 44096, started 14:3x): another session's dev app, if it was in use.
+
+## RESTART STEPS: run 11-28 14:30-14:50 by `claude/tony-honesty-6769c2` (written 11-27 22:20 by `claude/section-26-merge-latency-61c93b`)
+
+Done, adapted to after this morning's reboot: no sidecar was running (steps 1-2 skipped), engine data re-copied and the stale engine.pid removed (3), `G:gentic os` checked out on main (4), Bionic's Tony unloaded, gateway restarted (5), engine loaded and answering (6), app rebuilt from main and restarted (7). The original steps below are kept for reference.
+
+### Original steps (11-27 22:20)
+
+State: Section 26 is merged into main, keeper 492853e included. `G:\agentic-os-engine\data\engine\` was copied to `G:\agentic os\data\engine\` at 22:10. The switches haven't been touched: engine on, Route Tony on, fast path all on. **None of the steps below has been run.** Run them in PowerShell, in order:
+
+1. Make the sidecar drop Tony's model. It owns llama-server pid 39608, so only it can unload it: `Invoke-RestMethod -Method Post http://127.0.0.1:8081/api/engine/unload`
+2. Stop the sidecar: `Stop-Process -Id 50796`. First check `Get-NetTCPConnection -LocalPort 8081 -State Listen` still shows that pid.
+3. Copy the engine data again so chats made after 22:10 come along, then delete the stale pid file: `robocopy "G:\agentic-os-engine\data\engine" "G:\agentic os\data\engine" /E /XO`, then `Remove-Item "G:\agentic os\data\engine\engine.pid" -ErrorAction SilentlyContinue`
+4. Put the gateway's folder on main: `cd "G:\agentic os"; git checkout main`. It's on feat/language-hub 4866634 and clean apart from data/engine, which main ignores.
+5. Restart the gateway. Stop it with `Stop-Process -Id 41228` (python server.py on :8080 and :8443), then start it the same way it runs now, from `G:\agentic os`:
+   `Start-Process -WindowStyle Hidden -WorkingDirectory "G:\agentic os" cmd.exe '/d /s /c "set PYTHONUNBUFFERED=1& set PYTHONIOENCODING=utf-8& C:\Users\nicho\AppData\Local\Programs\Python\Python311\python.exe server.py --port 8080 1>>logs\gateway.out.log 2>>logs\gateway.err.log"'`
+   Because `enabled` is on, its `boot()` loads Tony's model on the engine, which takes about 35 s. Phone Tony moves to the engine at the same time, since gateway Tony reads `route_tony`.
+6. Check it worked: in Settings -> Engine / Models the model row should say "loaded"; then press "Test reply".
+7. The app: you asked for no rebuild, so it still runs `G:\agentic-os-engine\command center\src-tauri\target\release\command-center.exe` (the 19:23 build, pid 4032). That build has all of Section 26 except the sidecar keeper. You don't have to restart it. The Part 2 latency switches only reach the app after a rebuild from main.
+
+## HANDOFF: Latency pass (branch `claude/section-26-merge-latency-61c93b`, from main b803a9f), updated 11-28
+
+Every fix is behind its own switch, **off by default**, and none is live: the app isn't rebuilt (you asked). The after numbers come from `python scripts/bench_voice_latency.py tts|stt|early|prefill`, run against the live ElevenLabs, Whisper and engine. **Merged into main and pushed 11-28 (your go-ahead); app not rebuilt.**
+
+- [x] 1. **Stream ElevenLabs** (`latency.streamTts`, Settings → Voice detection → Latency). The first sentence of a reply comes as 24 kHz PCM through Rust `tts_stream` over a Tauri channel, and plays from its first 100 ms of audio. Tony's cloned voice and `eleven_v4_turbo` are unchanged (no flash). The other sentences come whole, as before. Anything that wouldn't reach ElevenLabs right now (kill switch, breaker cooldown, another engine, an error before the first byte) falls back to today's path. A hold replays the sentence whole.
+- [x] 2. **Whisper early start** (`latency.earlyStt`, desktop). After 150 ms of quiet, the clip so far goes to Whisper (the same `stt_transcribe` call). If the turn ends with no new word and the final clip starts with that same audio, that text is the final. A word in between throws it away. A failed early decode falls back to today's decode. Bench on real Tony clips: Whisper wait median 0.54 s → 0.17 s at a 500 ms end wait (0 s at 700 ms). Transcripts were the same apart from one comma
+- [x] 3. **Shorter end-of-turn wait** (`latency.smartEnd`; `latency.smartEndMs` 500 by default, adjustable 300-650 ms in Settings). Silero already runs on the CPU (onnxruntime wasm) and gates every frame. A pause now ends the turn at the shorter wait only if Silero judged every frame of it as clear silence (probability ≤ 0.15). A breath, an "mmm", a trailing sound, or energy-only detection keeps the full `vad.endSilenceMs` (700). Only listens that use the global pause get it; barge-in and Brainstorm keep their own. Saves 0.2 s on clean pauses. **Risk:** a long, fully silent pause mid-thought can still end your turn; raise the wait if it cuts you off. It hasn't been tried on your mic yet
+- [x] 4. **Tony's turn setup, profiled** (from the engine's own log, `bench_voice_latency.py prefill`). The Rust setup (routing, recall, prompt build) isn't the cost. **The cost is prompt prefill:** on your real turns (11-27 21:31-21:36) the engine re-read **540-790 tokens per turn (0.47-0.76 s)**, and only the ~1,450-token system prompt stayed cached. The cause is the rolling history window (the newest 6 messages): each turn drops the oldest message, so everything after the system prompt is new to the engine. The bench's "extra 0.4 s on small talk" breaks down as about 0.2 s re-reading the per-turn TURN CONTEXT block (~120 tokens; the bench sends no history) plus the inbox posting text only at a sentence end or after 400 ms. That second part is a bench artifact: the voice waits for the first sentence anyway. **Fix** (`fastpath.json` `stableHistory`, Settings → Engine / Models → Fast replies → "Keep the conversation cached", off): the desktop sends up to 11 earlier messages plus their position. Rust keeps a window that starts on a multiple of 6 messages (6-10 messages), so two turns in three only add to the end of the prompt. Nothing was removed from the prompt. With the switch off, Rust keeps the newest 6 exactly as before
+- [x] 5. **Before / after**, end of speech → Tony's first audio, desktop voice turn. Measured 11-28 09:30-09:40 on the live services (engine + fast path on, as you left them).
+
+| Stage | Before | After (all four switches on) | How measured |
+|---|---|---|---|
+| End-of-turn silence wait | 0.70 s | **0.50 s** on a clean silent pause; 0.70 s when Silero hears a breath or trailing sound | `vad.endSilenceMs` vs `latency.smartEndMs` (unit-tested gate; not yet on your mic) |
+| Whisper (large-v3-turbo, beam 5, GPU) | **0.46 s** median (0.26-0.75) on your 20 latest turns; 0.51-0.54 s on bench clips | **0.17 s** at a 0.5 s end wait; **0 s** at 0.7 s (decode starts 150 ms into the pause) | `/health` last decodes; `bench_voice_latency.py early --end 500/700` |
+| Tony to first token: prompt prefill | **0.55 s** median (0.47-0.76) re-reading ~650 tokens per turn | about **0.3 s** on 2 turns in 3 (prior answer + your line + turn block re-read; estimate from the log's ~0.85 ms/token); the 3rd turn as before | engine log (`prefill`) |
+| Tony: first sentence written | ~0.15-0.3 s (22 ms/token) | same | engine log |
+| ElevenLabs, first sentence (eleven_v4_turbo, your voice) | **0.82 s** median (0.45-0.87) for the whole MP3 | **0.29 s** median (0.27-0.33) to the first 100 ms of PCM | `bench_voice_latency.py tts` (2 × 3 sentences) |
+| **Total, typical turn** | **about 2.7-2.9 s** | **about 1.4-1.6 s** (2 turns in 3), about 1.6-1.8 s on the 3rd | sum of the medians above |
+
+The handoff's earlier Whisper number (0.28-0.34 s) was on short lines. Last night's real lines took longer, and the GPU had only 379 MB free with the engine loaded. Not live: none of this runs until a rebuild from this branch with the switches on. Try them one at a time; Shorter end-of-turn wait is the one that can cut you off.
+
+## HANDOFF: UI fixes round (branch `claude/ui-fixes-round-4f8159`, from main 0a3cb36), updated 11-28 09:25
+
+Five items from Nic's UI fixes list (plus Nic's mid-run mascot change), one commit each. **Merged into main 11-28 and pushed to origin (daabcf8), Nic's go-ahead. App not rebuilt** (Nic's call).
+- [x] 1. Sub-pages for every section: tabs under the edit bar once a section has a 2nd page (or in Edit layout: + Page, rename, reorder, remove); sideways swipe and Ctrl+Alt+←/→; Look panel "Move to page"; Add panel offers another page's panels again (never a 2nd safety control). One-page sections look as before.
+- [x] 2. Live pop-up characters: overlay layer (z-60, under windows / modals / confirm cards / toasts); only the character takes clicks, its bubble never does; corner picked to avoid `[data-safety]`, nav and the page dock (re-checked every 4 s); idle = short blink/bob bursts every ~10 s (nothing loops); reduced motion drops the motion. Gabagool (original drawing, slice + gold coin) pops on 'got it done' toasts (Staged/Saved/Sent/Done…), streaks at 3/5/10, a once-a-day hello, and taps. Right-click / hold: Mute, Hide, Settings. Settings → Appearance → Live characters: show, mute, how often (taps only / rarely / now and then / often), corner, Try it, Reset. `characterEvent()` is the hook for the real coins (Section 28, not built).
+- [x] 3. Fortune cookie crack: the old build set clip-path to SVG path syntax (ignored by the browser), so it never cracked; history kept the previous text; New Fortune wiped history; no daily fortune. Rebuilt by hand: folded-cookie drawing, wobble, two halves swing apart, paper slip slides out; same fortune all day, Another fortune, history of 5, 6 lucky numbers, reduced motion. Source `command center/assets-src/widgets/fortune-cookie/index.html`, copied to `staging/fortune-cookie/index.html` (old one kept as `.iterations/3-pre-uifix.html`). Its pipeline status still says failed (Repair): Nic promotes it after a look.
+- [x] 4. Play Place steers back: Ideas ledger → 'Shape a new idea'. It reads the rough idea, says which kind it is (live character / widget / its own app) and which words decided it, pitches its pick plus a better fit (e.g. 'This would work better as a pop-up character than a box. Want that instead?' with a Yes, that button), asks 3 sharp questions per kind (+ a feeling question for very short ideas), shows the brief (idea in Nic's words + that kind's house rules + answers + taste), then Build raises the usual confirmation card (mode gate respected). New local taste profile (`cc.taste`): answers teach it, shown with forget / reset; the start of Section 5 item 13 (not yet shared with Designer / Director). Standalone builds still go through the same pipeline with an 'own folder, not wired in' brief: a real export path (Section 5 item 15) isn't built.
+- [x] 5. Animated widgets: a tap plays Bounce (default), Flip, Glow or Expand, short and ending where it started. Settings → Appearance → Widget animations On/Off (app-wide, per page override). Each widget's Look panel: Tap animation style + strength, saved with the page and its mode preset. Off under OS reduced motion or Motion Reduced/Off; page panels and the hero default to None; safety controls never animate; nothing animates in Edit layout.
+- [x] 6. (Nic, mid-run) Coin mascot is now occasional pop-ins: nothing at rest; he peeks in from his screen edge with a lean, says one line, ducks back out after 5 s. Triggers: coins (`characterEvent({kind:'reward'})`, Section 28 hook), things finished (good-news toasts; streaks 3/5/10), a random 'Hey, what's up?' at most once an hour. Never during a live Tony voice conversation, typing (focused field or a key in the last 4 s), full screen, the Trading page, or DND. Click = his menu (Mute pop-ups / Hide characters / Character settings / Bye for now), he stays while it's open; ignored he leaves. Frequency Off / Rare / Normal (old saves mapped). Reduced motion = fade. Same art and lines. **Note:** the app has no phone-call or DND state yet; `setQuiet('call'|'dnd', on)` is the hook for when they exist.
+
+## HANDOFF: Section 26 engine (branch `section-26-engine`, worktree `G:\agentic-os-engine`), updated 11-27 20:05
+
+**Merged into main 11-27 22:15:** first merge 33841f2 plus test fixes 8852576, then the keeper 492853e. For the gateway hand-over, use RESTART STEPS above. Read `docs/section-26-plan.md` too.
+
+**Live right now (Nic switched these on 19:31-19:40):** `engine.json` enabled + **route_tony ON** (route_agents off); `fastpath.json` smallTalkSkipsTools, instantCues, statsCache all ON. Both files sit beside providers.json and are read fresh every turn, so an app restart keeps them. Tony's `D:\LM Studio\lmstudio-community\Qwen3.5-9B-GGUF\Qwen3.5-9B-Q4_K_M.gguf` runs on the engine (:1238, llama-server pid 39608) under the **engine sidecar** (`python -m engine.serve`, 127.0.0.1:8081, pid 50796, from this worktree). App: pid 4032 from this worktree's release build (19:23). Bionic is up with no model.
+
+**The 19:23 "restart on its own" (Nic, 11-27):** that was this session restarting the app to load the new build; the startup cue then played its greeting into the hidden window. No crash (no panic.log, no WebView2 crash dumps, the process has run since 19:23:52), not the watchdog, not a switch (switches only write engine.json). Lesson: never restart the app while Nic may be talking; ask first.
+
+**Merging session, in this order:**
+1. Merge, run the suites, rebuild from main.
+2. **Copy `G:\agentic-os-engine\data\engine\` to `G:\agentic os\data\engine\`** (gitignored, so a merge doesn't bring it): the agent table, doc store (7 AnythingLLM docs + 5 scrolls), threads (227 chats), bench results, and the AnythingLLM export (secrets scrubbed; keep it local, never in Drive; never delete it without Nic's OK).
+3. Hand the engine to the gateway: `POST http://127.0.0.1:8081/api/engine/unload`, stop the sidecar (pid 50796), then restart the gateway on main. Its `boot()` starts Tony's model on the engine, because enabled is on. Until then the sidecar owns the llama-server process, and only it can unload it.
+4. Restart the app on the main build **only when Nic says**. The app's new engine keeper starts the sidecar again after a reboot when nothing serves `/api/engine/*`. With the gateway on main it stays idle.
+5. Phone Tony moves to the engine once the gateway runs main (gateway_tony reads route_tony).
+
+**Voice turn, end of speech → first audio (Nic's stopwatch 1.7-3 s), measured 11-27 19:50:**
+
+| Stage | Before (LM Studio, fast path off) | After (engine + fast path) | Notes |
+|---|---|---|---|
+| End-of-turn silence wait | 0.70 s | 0.70 s | `vad.endSilenceMs` 700 (Settings → Voice) |
+| Whisper (faster-whisper large-v3-turbo, GPU) | 0.28-0.34 s | 0.28-0.34 s | 1.5-4 s lines; 0.41 s cold |
+| Tony to first word (inbox, desktop answering) | 0.59 small talk / 1.80 greeting / 1.01 time / 1.16 weather | 0.53 / 0.69 / **0.09 / 0.10** | median of all 0.78 → 0.52 s |
+| ElevenLabs, first sentence (eleven_v4_turbo) | 0.47-0.73 s | 0.47-0.73 s | first byte 0.21-0.27 s, but the app waits for the whole sentence's MP3 |
+| Total, small talk | about 2.3-2.6 s | about 2.2-2.5 s | plus the first sentence finishing (~0.3 s) |
+| Total, time / weather | about 2.5-2.9 s | about 1.5-1.8 s | |
+
+Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byte instead of the whole sentence (-0.25 to -0.45 s); `eleven_flash_v2_5` (whole sentence 0.25-0.32 s, -0.2 to -0.4 s, a different voice quality); end-of-turn 700 → 500 ms (-0.2 s, risks cutting Nic off); streaming STT partials (`vad.partialMs`) so Whisper overlaps speech (-0.2 to -0.3 s); the desktop turn pipeline adds about 0.4 s over the raw engine (0.11 s Test reply vs 0.53 s small talk): recall, routing and the inbox hop are worth profiling.
+
+**Left:** desktop bridge so gateway agents run desktop-only tools; engine tuning run (needs Nic's OK); Biz Ops review; vault join (Nic); vision via Tony's mmproj (plan only).
+
+**Commands:** `python -m engine.connections`, `python -m engine.bench_turns --label <x>`, `scripts\start-engine-sidecar.ps1`, `python -m engine.bench_swap`, `python -m engine.template_check --live engine`, `python -m engine.smoke_cpu`, `python -m engine.models fit|list|vram`, `python -m engine.allm_import report|redact <export>`, `python -m engine.ingest scrolls`.
 
 ## 1. Done
 
@@ -62,7 +152,39 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 | Tony live-test fixes (11-27), 6 of 7: Gmail reads/searches Primary only (`category:primary in:inbox`) unless you name a tab; saved in Settings → Comms (new tab, default Primary only); each email line names sender, subject and inbox; prompt rule: never claim a read with no tool run; Gmail tab names in the Whisper hint list (one-time migration moves an unedited old default); internal labels like "Spoken reply" stripped before TTS; to-do adds ask "Add “…”?" with your exact words and save only on yes | claude/tony-live-test-fixes-5d85d5 | 1318759 | Yes (9d37071), pushed to origin; in the 0418649 rebuild the parroting session is restarting |
 | Tony live-test fix 6, barge-in (you said build it): "hold on" is a hard stop like "stop" (start of a line only; "hold on a sec" too; a passive room listen still needs the wake word); talking over Tony while he's audible stops him at speech onset and drops the rest of the reply (never resumed or repeated; the bubble keeps what was written). Over a turn still thinking, he only ducks, as before | claude/tony-live-test-fixes-5d85d5 | e802ad3 | Yes (9d37071), pushed to origin; in the 0418649 rebuild the parroting session is restarting |
 | Ops agent removed: its infra topics and Maps are Tony's, quotes / estimates stay Tony's (your call 11-26), frozen-Ops placeholder gone; one-time `ops-removed` os.json migration (backup first; dry run on the live 23:40 os.json: 5 sections change, roster 8) | claude/elated-kare-67e4c4 | 90ac158 | Yes (9c57359), not pushed; live since the 00:31 restart, os.json migrated (backup `os.json.bak-20261127-003126-ops-removed`) |
-| Tony's read-only `system.status` tool: droplet (over NetBird), gateway, Bionic, STT, Kokoro, Docker, n8n, up/down + latency; status questions run it with no router call (phone turns included); never starts or changes anything | claude/unruffled-mayer-1247f9 | 6eae983 | Yes (87b6527), on origin; live since the 10:41 restart (main 0418649): "is the droplet up?" on the phone path answered "up, 62 ms" |
+| Tony's read-only `system.status` tool: droplet (over NetBird), gateway, Bionic, STT, Kokoro, Docker, n8n, up/down + latency; status questions run it with no router call (phone turns included); never starts or changes anything | claude/unruffled-mayer-1247f9 | 6eae983 | Yes (merged 11-27 09:50 on top of PR #10), not pushed; app rebuild + live check in progress |
+| S26: plan + Tony latency bench (`engine/bench_tony.py`; refuses unless Tony's model is loaded and the baton is free) | section-26-engine | 686860b | No |
+| S26: pinned official llama.cpp b12317 CUDA 12.4 in `D:\llama.cpp\b12317` (sha256-pinned) + llama-server runner on :1238, off by default (`engine.json` enabled=false) | section-26-engine | 5a45469 | No |
+| S26: model manager: lists the library, VRAM from nvidia-smi, GGUF-based fit check (Tony's 9B needs ~7.3 GB at 32k: 5.2 weights + 1.0 KV + 0.8 compute), refuses loads that don't fit | section-26-engine | 406619d | No |
+| S26: document store (own SQLite, CPU nomic via the vault's `embed()`, hybrid search; the vault itself untouched) | section-26-engine | 92528ab | No |
+| S26: AnythingLLM export + import, read-only on AnythingLLM. Export `G:\agentic-os-engine\data\engine\allm-export\20261127-101548` (11 workspaces, 227 chats, 7 docs, integrity ok); 7 docs -> 22 chunks, all embedded | section-26-engine | 101fd2a | No |
+| S26: AnythingLLM inventory: 14 functions mapped to their gateway home (docs/section-26-allm-inventory.md); Gmail/Calendar already call Apps Script directly; phone has no AnythingLLM endpoint | section-26-engine | e1fe0c1 | No |
+| S26: watchdog (restart a crashed llama-server with the same model, 3 restarts / 5 min limit, waits for the baton, never acts while off) | section-26-engine | d3d1993 | No |
+| S26: Qwen template + tool-call checks; engine defaults thinking OFF (Qwen3.5's template ignores reasoning_effort) | section-26-engine | 08c0d0d | No |
+| S26: `llamacpp` provider listed in dispatch.rs, never in any chain (test pins it) | section-26-engine | b05c691 | No |
+| S26: resumable Hugging Face GGUF download + Recycle-Bin delete (typed confirm) | section-26-engine | 285d583 | No |
+| S26: Settings -> Services -> Built-in engine card (status, VRAM, models + fit, load/unload, settings, download, delete); needs a rebuild to see | section-26-engine | 0162a7d | No |
+| S26: gateway `/api/engine/*` (loopback only), boot hook, GPU baton yield/reclaim | section-26-engine | 24dbfe8 | No |
+| S26: agent-table proposal from os.json + the export (read-only, not wired) | section-26-engine | 840aadc | No |
+| S26: CPU-only smoke test of the real llama-server (no GPU): 3/3 live checks, first token 1.0 s on CPU | section-26-engine | 1569272 | No |
+| S26: AnythingLLM export holds no API key or token in plain text (6/6 live secrets scrubbed, VACUUMed; new exports scrub automatically); gitignored; no Drive sync on this PC | section-26-engine | 47ae063 | No |
+| S26: your tool owners in the agent proposal (Coder owns filesystem + fetch, Tony owns knowledge-graph writes, readers read-only; one writer per tool, tested) | section-26-engine | 145949e | No |
+| S26: Tony's gateway prompt is the only Tony prompt; Booking takes the detailed Booking Desk prompt (to confirm) | section-26-engine | 95e021a | No |
+| S26: Biz Ops shared prompt DRAFT (Acting, Contracting, BF Supplements sections by business tag); both business workspaces map to it | section-26-engine | 5a66c07 | No |
+| S26: Biz Ops prompt builder (only the tagged business's section; refuses scope bleed) | section-26-engine | 5a6df42 | No |
+| S26: **step 5 GPU benchmark** (engine vs LM Studio) with Tony restored exactly (same 6 load settings, answered in 1.7 s); VRAM estimate calibrated | section-26-engine | 7d08994 | No |
+| S26: Designer reads the repo widget folders only; Booking's future access recorded (read-only WhatsApp, draft-only Gmail, Tony owns both; stays frozen) | section-26-engine | f2e8545 | No |
+| S26: Drive sync never uploads the AnythingLLM export, `data/engine` or backup archives (`never_syncs`, tested); OneDrive covers only your user folders, not G: | section-26-engine | acbad0b | No |
+| S26: agent table carries the 4 built-in role prompts verbatim (from agent_prompts.rs) | section-26-engine | 96a13a6 | No |
+| S26: **gateway agents run their MCP-registry tools** under Nic's policy (owner / read / draft, registry read-only, permissions, kill switch, folders, no money tools); live CPU check: Director listed its projects, a read outside was refused; switch `route_agents` OFF | section-26-engine | f63a78b | No |
+| S26: **thread store** for gateway agents; 227 AnythingLLM chats archived as 32 threads (history only, Finance never imported) | section-26-engine | 6d73548 | No |
+| S26: **document ingest**: Tony-only notes + memory-scroll sync into the doc store (5 scrolls in) | section-26-engine | b3d31e5 | No |
+| S26: **gateway Tony's switch to the engine**, built and tested behind `route_tony` (OFF; with it off Tony's path is unchanged) | section-26-engine | 756feda | No |
+| S26: **desktop Tony's chat switch** behind `route_tony` (OFF): chat chain, streaming, director, status tool, Language Hub, compaction, builder intake; ComfyUI GPU hand-off yields / reclaims the engine | section-26-engine | cff8257 | No |
+| S26: **Settings → Engine / Models** tab: Engine on / Route Tony / Gateway agents switches, where chat and memory run, Test reply (first word + total), last benchmark, Set as Tony's model, load blocked when it won't fit | section-26-engine | aee7208 | No |
+| S26: **Tony's fast path** (`fastpath.json`, all OFF): small talk skips tools, instant time / date / weather / PC-stats answers with no model run, stats cache (CPU, RAM, GPU, VRAM, GPU temp every 5 s; weather every 10 min) | section-26-engine | 2b44e0f | No |
+| S26: engine keeper: the app starts the engine sidecar again after a reboot when the engine is on and nothing serves `/api/engine/*`; voice latency measured per stage (handoff table) | section-26-engine | (this commit) | No |
+| S26: app rebuilt and restarted from the worktree (origin/main 3d2e38d merged first); connection check 24 pass, 1 expected warn | section-26-engine | 2b44e0f | No |
 | Section 5 cleanup: no Librarian in the build chain, one true build status, archive | section-pass | d94c6cd | Yes (f555484), pushed |
 | Section 6 home grid: push-aside, widget drawer, page presets, widget looks, tap to focus, icons + windows | section-pass | b5b98ee, 604c334 | Yes (f555484), pushed |
 | Everything-is-customizable rule (AGENTS.md) + shared layout plan (docs/shared-layout-plan.md) | section-pass | 76eb094 | Yes (f555484), pushed |
@@ -79,6 +201,12 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 | Fortune-cookie live build (section-pass app, 11-27 10:06-10:25): every brief point reached the verifier and the widget used the style kit; it went to Repair because click probes on its SVG cookie misfired (checker bug, fixed) and the local verifier quoted code not in the page | section-pass | 96829e3 | Yes (f555484), pushed |
 | Build checks catch an animation that never shows (style values the browser rejects, e.g. the cookie's clip-path; elements with click handlers are clicked in the smoke) | section-pass | febc6e9 | Yes (f555484), pushed |
 | Phone APK rebuilt from main 4866634 (arm64 debug, 431 MB) and installed on the S22 over the 11-25 build: same signing key, so app data and the gateway token are kept | claude/phone-apk-agentic-os-764f34 | 4866634 (no code change) | Yes, built from main |
+| UI fixes 1: sub-pages for every section (tabs, swipe, Ctrl+Alt+arrows, Move to page, per-page Add panel) | claude/ui-fixes-round-4f8159 | 2eccbda | Yes (main daabcf8), pushed |
+| UI fixes 2: live pop-up characters, Gabagool coins mascot first (overlay layer, mute / hide / frequency, safety-control avoidance) | claude/ui-fixes-round-4f8159 | 80b180b | Yes (main daabcf8), pushed |
+| UI fixes 3: fortune cookie rebuilt (real crack animation, daily fortune, history, lucky numbers); staging copy updated, still in Repair until Nic promotes | claude/ui-fixes-round-4f8159 | 17969b1 | Yes (main daabcf8), pushed |
+| UI fixes 4: Play Place steers back (kind, pitch, sharp questions, brief, taste profile) | claude/ui-fixes-round-4f8159 | 75b9e74 | Yes (main daabcf8), pushed |
+| UI fixes 5: widget tap animations (global switch, per-widget style + strength, reduced motion) | claude/ui-fixes-round-4f8159 | d6bb57d | Yes (main daabcf8), pushed |
+| Coin mascot: occasional pop-ins from the screen edge (quiet during calls / typing / full screen / Trading / DND; click for menu) | claude/ui-fixes-round-4f8159 | 0a4e2dc | Yes (main daabcf8), pushed |
 | Section 25 quick login: phone-style keypad (big keys, keyboard digits work anywhere, dots fill, unlocks on the last digit; an OK key shows only until the PIN's length is known). Windows Hello and "Log in with my phone" stay above it as the faster options. Wrong PINs: from the 3rd in a row a short growing pause (5 s, 10 s...), then the existing 5-min lockout at 5; every failure is audited as before. Argon2id unchanged; only the PIN length is kept, tied to a hash of the current PIN hash and written after a correct entry | claude/login-widget-navigation-8ae672 | dccd67d | No |
 | Widgets as app icons, follow-up: icon mode, badges and movable / resizable pop-up windows were already in main (section-pass). Added: a Show / Hide badge choice per widget (Edit layout → Look → Badge), live values on two more icons (System: CPU %, Notes: how many), and several pop-ups open at once on the phone (one full-screen sheet with a strip to switch to the others) | claude/login-widget-navigation-8ae672 | 879b0e9 | No |
 | Hold-to-switch (Section 7 follow-up), on the phone's bottom bar (Tony's button untouched): press and hold anywhere on the bar, slide up through every section and the home page's named pages, let go to land there; a light buzz as each item passes. Let go without reaching the list and it stays open for taps; More → Switch list opens the same list (the tap way, Esc closes). New Settings → Appearance → Navigation card: order and show / hide sections (Settings can't be hidden), named pages on/off, hold on/off, Reset; the side rail and More follow the same list. Android VIBRATE permission added for the buzz (takes effect at the next APK build) | claude/login-widget-navigation-8ae672 | 101b292 | No |
@@ -99,8 +227,11 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
+| Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes + live-eval fixes, all on | Merged into main 528fcd0 and pushed, app rebuilt + restarted, gateway on main with the engine. Done |
+| Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
 - Login / widgets / phone branch (claude/login-widget-navigation-8ae672): (1) The S22 now runs this branch's APK. Android may be asking to allow notifications: tap Allow. Then try it: share a photo or a link from another app → "Send to Tony"; hold the bottom bar and slide. The desktop app still runs main, so the PC keypad and forwarded reports wait for a desktop rebuild. (2) Shared videos need the gateway restart (already pending for Finance records) to lift the 15 MB cap to 100 MB. (3) Shared scripts and Director media land in Documents tagged for Scene Reader / the Director; the Director page and Scene Reader don't list them yet (other sessions own those pages). (4) Merge into main when you say.
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
@@ -110,11 +241,18 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 - Director Part 3 contract questions (defaults picked, change any): (1) ComfyUI policy select sits on the Queue card and applies to every project; (2) Re-roll of a style-transfer whose job was pruned from the queue is disabled; (3) Restore is offered only from the Versions tab.
 - Director Part 3 phone review needs a gateway (server.py) /api/media proxy behind the security gate: shared core, so not built. OK to build it?
 
+**Questions for Nic (Section 26, section-26-engine)** (answers through your 2nd 11-27 message are applied; these are my calls for you to review)
+- S26 fast path: you asked for "what's pending" as an instant answer, but on 11-27 you decided it stays Tony's live Finance read, and money code is off limits for me. I left it as is. Say if you want it changed.
+- S26: to use the Engine / Models model list, Test reply and turning the engine on, the gateway has to run this branch. Merge it, or restart the gateway from `G:\agentic-os-engine`?
+- **Biz Ops draft, my calls on its 4 questions (kept UNUSED until you approve):** (1) Name "Biz Ops" and the old workspaces' tone: kept, because the scope rules are already proven in the two live workspaces and one name across businesses keeps routing simple. (2) Acting: casting posts and Gmail drafts stay with the **Booking Desk**, so Biz Ops points there. Booking already owns that flow and its templates, and two agents drafting the same emails would double up. (3) Section title **"BF Supplements"**, since that's what you call it; the registry name stays "Supplements & E-Commerce" for matching. (4) `instagram`: Biz Ops keeps it **read-only / draft posts only**, never posts; same pattern as Booking's draft-only Gmail.
+- Play Place has no assets folder in the repo (its items live in the gateway's shared store, next to the vault), so Designer gets only `command center\src\widgets` and `recovered-widgets`. Name a Play Place folder if you want one added.
+- Engine tuning (optional): the engine's first-token tail is worse than LM Studio's (p90 1.61 s vs 0.27 s back to back), most likely prompt-cache misses across its 2 slots. Each tuning run unloads Tony for ~3 min (Bionic's reload took 100 s). OK to try `--cache-ram` / one unified KV slot set in one more run when the GPU is idle?
+
+
 **Decisions**
 - section-pass converted Comms and Operations to the shared layout. The Communications/brainstorming and Remove-Ops sessions also touch those pages: expect merge conflicts in `CommsSection.tsx` / `OperationsSection.tsx`; Brainstorm and Director were left alone for them.
 - section-pass (now in main): fortune-cookie rerun wanted LATER (Nic, 11-27): when you say go, rebuild main, restart the app on it, then you send Fix on the Fortune cookie tile (Tony in Builder).
 - section-pass, parked for you: (1) native pop-out windows for panels (need a section-pass app build to test); (2) Section 7 hold-to-switch on Tony's button (that button is also Tony's stop, a safety control: your call how it should work); (3) Play Place redesign (Section 5: you asked to see the plan first); (4) Brainstorm and Director pages on the shared layout (other sessions own them).
-- Push main (overnight batch merged, not pushed)?
 - Parked overnight (safety or hardware): 14.5 Full auto gate (PIN + phone approval, live-trading control), 14.8 IBKR data everywhere, 14.9; 15.2 camera translate (phone), 15.3 pronunciation (GPU Whisper), 15.4 accents (Scene Reader), 15.7 vocabulary images (ComfyUI); 16.3 recovery key (would change the vault encryption); wiring language curveballs into Tony's turn.
 - Instant cues: "what's pending" deliberately stays Tony's Finance read (live data); only reminders / to-do are instant.
 - Tony live-test fixes (all 7, merged into main 11-27 on your go). Choices I made overnight (safest option each time):
@@ -178,16 +316,15 @@ Updated 2026-11-27 18:07. One page for every Claude Code session and branch.
 
 ## 4. Not started
 
-**Section-by-Section Pass**
-- 5 rest: builder checklist, fortune-cookie test, style kit, Play Place redesign
-- 6 Home + widget edit mode
+**Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.pdf`, text copy `.txt` beside it; next up are the sections tagged NOT SENT YET)
+- 5 rest: Play Place redesign (builder checklist, style kit and the fortune-cookie run are done, in main f555484)
 - 7 Phone quick access to Tony (needs Android build)
 - 8: native Android bridge, notification capture, tabs UI, official Meta API, taint/injection guards
 - 9: Talk-it-through mode, send-to after wrap-up, one-tap mode switch, E46 clock build
 - 10.4 Maps: phone "Open in Maps" (Android NavPlugin), hand-off listener wiring, location permission (widget UI done overnight, local branch)
 - 14.5, 14.8, 14.9 Trading (parked: safety / needs IBKR)
 - 15.2, 15.3, 15.4, 15.7 Language (parked: phone, GPU, Scene Reader)
-- 17 Wallpapers, 18 Flowchart/Blueprint/Orbital, 23 Appearance (held until Section 6)
+- 17 Wallpapers, 18 Flowchart/Blueprint/Orbital (were held until Section 6, which is done; both pages are already on the shared layout)
 - 21 setup walkthroughs: Instagram reconnect + expiry, n8n key and webhooks, Maps home in settings, Calendar route pick
 
 Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S20.10, and the Tony-Rust parts of 8 and 9.
@@ -218,7 +355,23 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 | claude/login-widget-navigation-8ae672 (+ 27.1 share to Tony) | tsc clean; vitest 3,512/3,512; cargo share_target 2/2; pytest upload tests 2/2 (new: a phone video uploads). Confirm card checked in the browser at phone width with fake items. The Kotlin plugin and share-sheet entry are NOT compiled or tried yet: they need the APK rebuild (asking first) | 11-27 19:54 |
 | claude/login-widget-navigation-8ae672 (+ widget icons, hold-to-switch) | tsc clean; vitest 3,505/3,505. Browser at phone width: phone window switcher swaps sheets; hold on the bottom bar opens the list (17 items), sliding highlights, release lands on Finance; a short tap still opens its tab; More → Switch list → Travel opens that home page. Not checked on the phone (no APK build) | 11-27 19:47 |
 | claude/login-widget-navigation-8ae672 (Section 25 keypad) | tsc clean; vitest 3,494/3,494; cargo security 40/40 (full cargo not re-run). Keypad checked in the browser at desktop and phone width (taps and keyboard digits fill the dots, the 6th digit submits). Not checked in the app (no rebuild) | 11-27 19:40 |
+| main 528fcd0 (Tony honesty merged with the latency pass) | tsc clean; vitest 3,585/3,585; pytest 1,984 pass, 1 skip; cargo lib 1,756 pass (+2 known CRLF: allm, buildhub); release build OK; live: 4 phone-style turns honest on the engine | 11-28 14:52 |
+| Tony honesty live eval (claude/tony-honesty-6769c2) | real Gmail read-only, 10 questions per setup: invented before → after Operations 5→0, Executive 6→0, phone 6→0, off 7→0, Learning 8→0; 24-message thread 0/6 → 6/6 with message numbers | 11-28 11:00 |
+| latency pass step 4 (stable history) | cargo lib 1,718 pass; 6 failed = 2 known CRLF scans (allm, buildhub) + 4 real-browser tests under load (taskworker::quality 70/70 alone); stable_history 2/2, fastpath 5/5; vitest 3,568/3,568; tsc clean | 11-28 09:55 |
+| latency pass step 3 (smart end) | vitest 3,568/3,568 (+6 vad-fast-end, vad-gate 11/11 unchanged); tsc clean; Settings → Voice & Triggers → Latency checked in the browser preview (renders; toggle enables the 300-650 ms select) | 11-28 09:45 |
+| latency pass step 2 (early Whisper) | vitest 3,562/3,562 (+5 stt-early); tsc clean. Bench (`early --end 500/700`): 0.54 → 0.17 s / 0.51 → 0 s. Not checked in the app | 11-28 09:40 |
+| latency pass step 1 (stream TTS) | vitest 3,557/3,557 (+6 tts-stream); tsc clean; cargo elevenlabs 11/11; cargo check OK. Live bench: streamed PCM playable at 0.27-0.33 s vs whole MP3 0.45-0.87 s. Not checked in the app (no rebuild) | 11-28 09:40 |
+| main + section-26-engine keeper (merge 11-27 22:30, re-merged with origin/main 6108a01 11-28) | tsc clean; vitest 3,551/3,551 after the re-merge (3,498 before); pytest tests/ 1,978 pass, 1 skip; cargo lib 1,719 pass, 2 known CRLF source scans (allm, buildhub) | 11-27 22:30 |
+| section-26-engine (keeper, 20:00) | cargo lib 1,716 pass; 5 failed under load = 1 known CRLF scan (allm) + 4 real-browser tests that pass alone (re-run 4/4 ok); engine_route 9/9; pytest + vitest unchanged since 2b44e0f (1,975 / 3,498 pass) | 11-27 20:00 |
+| claude/ui-fixes-round-4f8159, mascot pop-ins | vitest 3,551/3,551 (21 character tests); tsc clean; browser preview: none at rest, Try it peeks in from the right, click opens menu and he stays past 5 s, click-away sends him off | 11-28 09:25 |
+| claude/ui-fixes-round-4f8159, item 5 | vitest 3,546/3,546 (+6 tap animations); tsc clean; browser preview: tap on Weather plays the bounce keyframes; switch off = no animation | 11-27 23:00 |
+| claude/ui-fixes-round-4f8159, item 4 | vitest 3,540/3,540 (+16 steer / taste); tsc clean; browser preview: frog-tracker idea → Widget suggested + pop-up character pitch, Yes, that switches kind and questions, Build held by the mode gate | 11-27 22:40 |
+| claude/ui-fixes-round-4f8159, item 3 | widget test 3/3; browser preview: crack opens (halves at ±17°), today's fortune stable across re-crack, Another fortune adds to history, no duplicates | 11-27 22:20 |
+| claude/ui-fixes-round-4f8159, item 2 | vitest 3,521/3,521 (+16 characters); tsc clean; browser preview: hello popped above the dock, bubble lets clicks through (elementFromPoint), right-click menu, Settings card | 11-27 22:05 |
+| claude/ui-fixes-round-4f8159, item 1 | vitest 3,505/3,505 (+7 sub-pages); tsc clean; Finance page checked in the browser preview (add page, switch, back to Page 1) | 11-27 20:35 |
 | Phone APK, main 4866634 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK; `adb install -r` Success; app process up, plugins loaded, no FATAL/panic in logcat. Screen not checked (phone locked) | 11-27 18:01 |
+| section-26-engine (2b44e0f, origin/main 3d2e38d merged) | pytest 1,975 pass, 1 skip; cargo lib 1,715 pass, 3 known (2 real-browser under load, 1 CRLF scan: allm); vitest 3,498/3,498; tsc clean; release build OK (11 m 51 s) | 11-27 18:15 |
+| section-26-engine (756feda) | full pytest 1,841 pass, 1 skip; engine tests 101 + switch 5; test_gateway_tony 80/80; vitest engine 6/6, tsc clean; cargo lib 1,630 pass, 7 fail = 5 load-sensitive real-browser + 2 known CRLF (none in code I changed); pipelines 4/4; GPU bench + CPU smoke 3/3 | 11-27 12:40 |
 | main 8647df7 (kill switch merge) | tsc clean; vitest 3,352/3,352; pytest run_all 988 OK; all test_trading_* 748 OK; cargo 1,693 (+2 known CRLF; 1 real-browser test failed under load, passes alone) | 11-27 11:05 |
 | Live app (10:41 build, main 0418649), the system.status session's own check | 2 phone-style inbox turns, both answered by the desktop: "Tony, is the droplet up?" -> "Yeah, the Droplet is up and running, Nic..." (system.status 382 ms; droplet 61 ms, from the app's own 15-second check 2 s earlier); "is Docker running?" -> "Yeah, Docker is running good." First words 1.8 s and 1.2 s | 11-27 11:01 |
 | main 8647df7 (+ kill switch / options guard hardening) | tsc clean; vitest 3,352/3,352; cargo 1,694 (+2 known CRLF; Edge tests passed) | 11-27 11:30 |
@@ -262,6 +415,14 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 | Playwright | not run (`@playwright/test` not installed in one worktree) | |
 | Stress (Heavy probe) | Tony 13.8 s, 35.9 tok/s; VRAM peak 74.6%, no spill | 11-25 21:51 |
 
+**Section 26 bench: Tony at the model server, real phone-turn messages, 4 prompts x 3 (11-27 10:31)**
+- LM Studio / Bionic (today): first token **0.37 s** median (p90 1.11, min 0.22; first turn of each prompt 0.83); total **1.71 s** median (p90 3.53); 11/12 under 1.5 s
+- **Built-in engine on GPU (11:13, Tony's 9B, 32k x 2, same prompts): first token 0.38 s median** (p90 1.61, min 0.23; first turn of each prompt 0.56); **total 1.93 s** median (p90 3.50); 10/12 under 1.5 s; live checks 3/3; **6.2 GB VRAM vs LM Studio's 7.3 GB**; loads in 19 s
+- LM Studio again right after (11:15, warm): first token **0.25 s** median (p90 0.27); total **1.45 s** (p90 2.02); 12/12 under 1.5 s
+- Verdict: about level on a typical turn, better on cold turns, worse tail (cache misses across slots, tuneable); uses 1.1 GB less VRAM. Tony restored exactly after the run.
+- CPU-only smoke test: first token 1.0 s, total 3.4 s for a short reply; live checks 3/3
+- Live template checks on Bionic: thinking off, native tool call, JSON router: 3/3 OK
+
 **Tony, time to first word (11-26)**
 - Phone, desktop answering: **1.33 s** median (was 2.7 s); done 2.17 s
 - Phone, app closed, gateway answers: 0.66-1.29 s
@@ -272,13 +433,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 15:08 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 19:26 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/login-widget-navigation-8ae672` | 20 | `a7b2bad` 2026-11-28 feat(phone): Section 27.5 location reminders (opt-in) | 1 files |
+| `claude/login-widget-navigation-8ae672` | 21 | `0af4154` 2026-11-28 docs(status): gateway + app restarted from main 21c0c68 (gateway ha... | 143 files |
 | `claude/lock-screen-quick-launch` | 14 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
@@ -288,10 +449,10 @@ _Refreshed 2026-11-28 15:08 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `92246cc` 2026-11-28 docs(status): gateway + app restarted from main 21c0c68 (gateway had stopped at 14:53)
 - `21c0c68` 2026-11-28 docs(status): main pushed to origin (Tony honesty)
 - `3501f99` 2026-11-28 docs(status): Tony honesty merged into main 528fcd0, app rebuilt + restarted, gateway on main with the engine
 - `528fcd0` 2026-11-28 Merge the router test update from claude/tony-honesty-6769c2
 - `b3cfa97` 2026-11-28 Merge the live-test fixes from claude/tony-honesty-6769c2
 - `f206e19` 2026-11-28 Merge main (7e20279: latency pass, UI fixes, S26 keeper) into the Tony honesty fixes
-- `dcafde8` 2026-11-28 test(tony): live eval covers the phone path (inbox sink) and fast replies off
 <!-- /AUTO:BRANCHES -->

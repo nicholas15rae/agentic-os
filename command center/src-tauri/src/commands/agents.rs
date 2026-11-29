@@ -513,7 +513,7 @@ pub(crate) fn tony_live_contract(packets: bool, mode: &super::modes::Effective, 
 
 /// The model of the first chat provider in the routing chain (the one Tony's turn tries first).
 fn tony_model(state: &DispatchState) -> Option<String> {
-    let cfg = state.snapshot();
+    let cfg = state.chat_snapshot();
     cfg.policy.chain.iter().filter_map(|id| cfg.providers.iter().find(|p| &p.id == id && p.kind.is_chat())).next().map(|p| p.model.clone())
 }
 
@@ -931,6 +931,7 @@ fn router_line_needs(server: &str, text: &str, norm: &str) -> bool {
     static FILES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static GIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static MEDIA: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MODE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = |cell: &'static std::sync::OnceLock<regex::Regex>, pat: &str| cell.get_or_init(|| regex::Regex::new(pat).unwrap());
     match server {
         "weather" => re(&WEATHER, r"\b(weather|forecast|temperature|rain(ing|y)?|snow(ing|y)?|wind(y)?|sunny|degrees|umbrella|humid(ity)?|outside)\b").is_match(norm),
@@ -942,6 +943,9 @@ fn router_line_needs(server: &str, text: &str, norm: &str) -> bool {
         "git" => re(&GIT, r"\b(git|repo|repository|commits?|branch(es)?|diff)\b").is_match(norm),
         // Tony's read-only infrastructure status: only on a line about the droplet, Docker, n8n…
         super::infra_status::SERVER => infra_line(norm),
+        // Tony's own mode switch: only on a line about a mode or a way of working. Offered on every
+        // line, the router picked it for "did anyone email me today?" with Gmail off (live eval 11-28).
+        "tony" => re(&MODE, r"\b(modes?|coach|coaching|executive|builder|brainstorm(?:ing)?|learning|surface|solo|operations|gabagool|act like|be my|switch (?:to|into|over)|lets just chat|just chat|high level|strategy|motivat\w*)\b").is_match(norm),
         "shotcut" | "media-forge" => re(&MEDIA, r"\b(video|videos|edit|editing|render|clips?|reels?|captions?|thumbnails?|photos?|timeline|shotcut|media|footage|transcribe|scenes?|self tape)\b").is_match(norm),
         other => router_keyword_ok(other, norm),
     }
@@ -1122,13 +1126,19 @@ fn calendar_first_use(text: &str, cfg: &OsConfig, mode: &super::modes::Effective
 
 /// `calendar_plan` against `today` (pure).
 fn calendar_plan_on(original: &str, tools: &[super::mcp::ToolInfo], today: chrono::NaiveDate) -> Option<(String, Value)> {
-    use chrono::Datelike;
     if !tools.iter().any(|t| t.name == "calendar.upcoming") || super::routing::direct_tool(original) != Some("calendar") {
         return None;
     }
+    Some(calendar_window(original, today))
+}
+
+/// The calendar read a line names (a day, or a period; a week when it names none), with no gate:
+/// `calendar_plan_on` once the line is a calendar read, the honesty fallback otherwise. Pure.
+pub(crate) fn calendar_window(original: &str, today: chrono::NaiveDate) -> (String, Value) {
+    use chrono::Datelike;
     let norm = super::routing::normalize(original);
     let has = |w: &str| norm.split(' ').any(|x| x == w);
-    let day = |d: chrono::NaiveDate| Some(("calendar.day".to_string(), json!({ "date": d.format("%Y-%m-%d").to_string() })));
+    let day = |d: chrono::NaiveDate| ("calendar.day".to_string(), json!({ "date": d.format("%Y-%m-%d").to_string() }));
     if has("today") || has("tonight") {
         return day(today);
     }
@@ -1147,7 +1157,7 @@ fn calendar_plan_on(original: &str, tools: &[super::mcp::ToolInfo], today: chron
     } else {
         "week"
     };
-    Some(("calendar.upcoming".to_string(), json!({ "period": period })))
+    ("calendar.upcoming".to_string(), json!({ "period": period }))
 }
 
 /// "What do I owe ML Talent?", "how much did contracting make this month?", "what's still
@@ -1160,10 +1170,16 @@ fn finance_plan(original: &str, tools: &[super::mcp::ToolInfo]) -> Option<(Strin
 /// `finance_plan` against `today` (pure): the question kind, plus the area / agent / period the
 /// line names (the gateway resolves area names; an unknown one comes back as its reason).
 pub(crate) fn finance_plan_on(original: &str, tools: &[super::mcp::ToolInfo], today: chrono::NaiveDate) -> Option<(String, Value)> {
-    use chrono::Datelike;
     if !tools.iter().any(|t| t.name == super::mcp::FINANCE_ASK) || super::routing::direct_tool(original) != Some("finance") {
         return None;
     }
+    Some(finance_args_on(original, today))
+}
+
+/// The `finance.ask` call a money line names, with no gate (`finance_plan_on` once the line is a
+/// money read; the honesty fallback otherwise). Pure.
+pub(crate) fn finance_args_on(original: &str, today: chrono::NaiveDate) -> (String, Value) {
+    use chrono::Datelike;
     let n = super::routing::normalize(original);
     let has = |re: &str| regex::Regex::new(re).map(|r| r.is_match(&n)).unwrap_or(false);
     let kind = if has(r"\b(?:hst|gst)\b") {
@@ -1223,7 +1239,7 @@ pub(crate) fn finance_plan_on(original: &str, tools: &[super::mcp::ToolInfo], to
             }
         }
     }
-    Some((super::mcp::FINANCE_ASK.to_string(), args))
+    (super::mcp::FINANCE_ASK.to_string(), args)
 }
 
 /// "Search my vault for the car reel idea", "find the note about the deck job", "what did I save
@@ -1460,6 +1476,9 @@ fn deterministic_plan(text: &str, tools: &[super::mcp::ToolInfo], os_name: &str)
 fn tool_block_cap(name: &str) -> usize {
     if name == super::gmail::BOOKING_SCAN {
         super::gmail::BOOKING_SCAN_MAX
+    } else if name == "gmail.read_thread" {
+        // Honesty fix 2: a whole thread, numbered (gmail::format_full_thread keeps itself under this).
+        super::gmail::THREAD_CAP
     } else {
         2000
     }
@@ -1512,6 +1531,70 @@ struct Prefetch {
     pending_spotify: Option<PendingSpotifyCall>,
     /// A Spotify reply that IS the answer (D26): the turn returns it verbatim, no LLM call.
     verbatim: Option<String>,
+    /// `verbatim` came from a Section 26 instant cue (fastpath.rs), not Spotify.
+    instant: bool,
+    /// Honesty fix 1: says "still checking…" once when a tool runs long (None: say nothing).
+    progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
+    /// The "still checking" line was already said this turn.
+    still_said: bool,
+    /// The tools offered this turn (router-visible), for the honesty tail.
+    offered: Vec<super::mcp::ToolInfo>,
+    /// Honesty fix 5: which contact a heard name was matched to (turn-context note).
+    name_note: Option<String>,
+    /// Why `verbatim` is the answer (the turn's reason), when it isn't Spotify / an instant cue.
+    verbatim_reason: Option<&'static str>,
+}
+
+/// Honesty fix 1: one read for a fact ask nothing else read this turn (pure). `prev_user` gives a
+/// pointer line ("what about the fifth message?") the words of the ask it points back to. None when
+/// no offered tool can read it (the caller says so instead).
+pub(crate) fn honesty_fallback(d: super::honesty::Domain, text: &str, prev_user: Option<&str>, tools: &[super::mcp::ToolInfo], os_name: &str, today: chrono::NaiveDate) -> Option<(String, Value)> {
+    use super::honesty::Domain;
+    let has = |name: &str| tools.iter().any(|t| t.name == name);
+    match d {
+        Domain::Mail | Domain::Contacts => {
+            let mut terms = super::honesty::search_terms(text, os_name);
+            if super::honesty::fact_domain(text, None).is_none() {
+                // A pointer line: search on the words of the ask it points back to.
+                terms = prev_user.map(|p| super::honesty::search_terms(p, os_name)).unwrap_or_default();
+            }
+            if !terms.is_empty() && has("gmail.search") {
+                Some(("gmail.search".into(), json!({ "query": terms, "limit": 5 })))
+            } else if d == Domain::Mail && has("gmail.recent") {
+                Some(("gmail.recent".into(), json!({ "count": 5 })))
+            } else {
+                None
+            }
+        }
+        Domain::Booking => has(super::gmail::BOOKING_SCAN).then(|| (super::gmail::BOOKING_SCAN.to_string(), json!({}))),
+        Domain::Calendar => (has("calendar.upcoming") || has("calendar.day")).then(|| calendar_window(text, today)),
+        Domain::Money => has(super::mcp::FINANCE_ASK).then(|| finance_args_on(text, today)),
+    }
+}
+
+/// The server a fact domain is read from.
+pub(crate) fn honesty_server(d: super::honesty::Domain) -> Option<&'static str> {
+    use super::honesty::Domain;
+    match d {
+        Domain::Mail | Domain::Booking | Domain::Contacts => Some("gmail"),
+        Domain::Calendar => Some("calendar"),
+        Domain::Money => Some("finance"),
+    }
+}
+
+/// Honesty fix 1, the reply check (pure): a reply that claims a check or states a fact no tool
+/// backed this turn is replaced with the honest line when it was held back, or corrected at the end
+/// when it already streamed out. `ok_tools`: the tools that answered this turn.
+pub(crate) fn guard_reply(answer: String, asked: Option<super::honesty::Domain>, ok_tools: &[String], held: bool, failure: Option<&str>) -> (String, Option<super::honesty::Domain>) {
+    let Some(d) = super::honesty::claims(&answer, asked) else { return (answer, None) };
+    if ok_tools.iter().any(|t| d.backed_by(t)) {
+        return (answer, None);
+    }
+    if held || answer.trim().is_empty() {
+        (super::honesty::honest_line(d, failure), Some(d))
+    } else {
+        (format!("{}{}", answer.trim_end(), super::honesty::correction_line(d)), Some(d))
+    }
 }
 
 impl Prefetch {
@@ -1559,7 +1642,22 @@ impl Prefetch {
         // A cold-starting MCP server answers "still starting" within CHAT_START_WAIT instead of
         // holding the turn; its start carries on and the next turn reuses the running server.
         let wait = Some(super::mcp::CHAT_START_WAIT.min(secs));
-        let res = tokio::time::timeout(secs, super::mcp::call_tool_with(state, os, bridge, name, args, approved, agent, wait)).await;
+        let fut = tokio::time::timeout(secs, super::mcp::call_tool_with(state, os, bridge, name, args, approved, agent, wait));
+        // Honesty fix 1: a slow tool gets a spoken "still checking" once, never a silent wait.
+        let res = match self.progress.clone().filter(|_| !self.still_said) {
+            Some(say) => {
+                tokio::pin!(fut);
+                tokio::select! {
+                    r = &mut fut => r,
+                    _ = tokio::time::sleep(super::honesty::STILL_TRYING_AFTER) => {
+                        say(super::honesty::still_line(name));
+                        self.still_said = true;
+                        fut.await
+                    }
+                }
+            }
+            None => fut.await,
+        };
         let ms = t0.elapsed().as_millis();
         match res {
             Ok(Ok(out)) => {
@@ -1805,8 +1903,42 @@ fn spotify_ready(cfg: &OsConfig, connected: impl FnOnce() -> bool) -> bool {
 /// (`mcp::offered_to_router`, enforced inside `mcp::tool_set`; Tony's Spotify media controls are the one allowlisted exception). The whole
 /// thing is capped at ~20s so one dead server can't stall the turn.
 #[allow(clippy::too_many_arguments)]
-async fn prefetch_tools(state: &DispatchState, os: &OsState, bridge: &BridgeState, cfg: &OsConfig, agent: &str, text: &str, context: &str, approved: bool, ask_cards: bool, cue_playing: bool) -> Prefetch {
-    let mut out = Prefetch { ask_cards, ..Prefetch::default() };
+async fn prefetch_tools(
+    state: &DispatchState,
+    os: &OsState,
+    bridge: &BridgeState,
+    cfg: &OsConfig,
+    agent: &str,
+    text: &str,
+    context: &str,
+    approved: bool,
+    ask_cards: bool,
+    cue_playing: bool,
+    prev_user: Option<&str>,
+    progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
+) -> Prefetch {
+    let mut out = prefetch_core(state, os, bridge, cfg, agent, text, context, approved, ask_cards, cue_playing, prev_user, progress).await;
+    // The honesty tail runs after every path above (a planner hit included).
+    honesty_tail(state, os, bridge, cfg, agent, text, approved, prev_user, &mut out).await;
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prefetch_core(
+    state: &DispatchState,
+    os: &OsState,
+    bridge: &BridgeState,
+    cfg: &OsConfig,
+    agent: &str,
+    text: &str,
+    context: &str,
+    approved: bool,
+    ask_cards: bool,
+    cue_playing: bool,
+    prev_user: Option<&str>,
+    progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
+) -> Prefetch {
+    let mut out = Prefetch { ask_cards, progress, ..Prefetch::default() };
     if cfg.permissions.mcp == super::bridge::Tier::Deny {
         return out;
     }
@@ -1822,12 +1954,84 @@ async fn prefetch_tools(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     // line changes neither with the line Nic said nor with a server that is slow this turn.
     out.tools = set.line;
     let mut tools = set.offered;
+    // ── Section 26 fast path (fastpath.json, all OFF by default) ── Tony only, after the TOOLS
+    // line is set (so his cached prompt prefix holds): an instant cue answers with no model run,
+    // and a whole line of small talk runs no planner or router.
+    if super::mcp::is_tony(agent) {
+        let fp = state.config_dir().map(|d| super::fastpath::read(&d)).unwrap_or_default();
+        if fp.instant_cues {
+            if let Some(cue) = super::fastpath::instant_cue(text, &cfg.os_name) {
+                use super::fastpath::{cached_stats, cached_weather, Cue};
+                let tool = super::fastpath::cue_tool(cue);
+                // Only what Tony may use this turn (a frozen or switched-off server isn't asked).
+                let offered = cue == Cue::Stats || tools.iter().any(|t| t.name == tool);
+                let weather = (fp.stats_cache && cue == Cue::Weather).then(cached_weather).flatten();
+                let stats = (fp.stats_cache && cue == Cue::Stats).then(cached_stats).flatten();
+                if let Some(a) = offered.then(|| super::fastpath::answer(cue, chrono::Local::now(), weather.as_deref(), stats.as_ref())).flatten() {
+                    out.steps.push(step("tool", "os", tool, "instant cue (no model run)", true, 0));
+                    out.used = Some(tool.into());
+                    out.verbatim = Some(a);
+                    out.instant = true;
+                    return out;
+                }
+            }
+        }
+        if fp.small_talk_skips_tools && super::fastpath::small_talk(text, &cfg.os_name) {
+            return out;
+        }
+    }
     // Cue precedence (G20): "volume 30" while Gabagool plays is the cue's — neither the grammar
     // nor the router may turn it into a Spotify volume change.
     if super::spotify_intent::cue_owns_volume(text, &cfg.os_name, cue_playing) {
         tools.retain(|t| t.name != "spotify.volume");
     }
+    out.offered = tools.clone();
     let deadline = Instant::now() + Duration::from_secs(20);
+    // ── Honesty fix 5 ── a heard name in a mail ask is matched against Nic's contacts and recent
+    // senders BEFORE any search: a close match is searched by sender address, an unsure one gets
+    // "did you mean A or B?", nobody close gets "who do you mean?". Never a search on a guess.
+    // ── Honesty fix 2 ── "in that thread" / "the fifteenth message" with a thread open: nothing
+    // else runs (no name check, planner or router: "message" alone sent it to WhatsApp, live thread
+    // test 11-28); the honesty tail reopens that thread.
+    if super::mcp::is_tony(agent) && super::honesty::current(state).full_threads && super::gmail::thread_ref(text) && super::gmail::last_thread().is_some() && tools.iter().any(|t| t.name == "gmail.read_thread") {
+        out.steps.push(step("verify", "os", "gmail.read_thread", "a pointer at the thread read last: reopening it", true, 0));
+        return out;
+    }
+    if super::mcp::is_tony(agent) && super::honesty::current(state).name_match && !action_shaped(text, &cfg.os_name) {
+        if let Some(plan) = name_plan(state, text, prev_user, &tools, &cfg.os_name) {
+            match plan {
+                NamePlan::Search { query, note } => {
+                    out.name_note = Some(note);
+                    out.steps.push(step("verify", "os", "gmail.search", format!("name matched: searching {query}"), true, 0));
+                    let _ = out.call(state, os, bridge, "gmail.search", &json!({ "query": query, "limit": 5 }), approved, agent, Duration::from_secs(15)).await;
+                    return out;
+                }
+                NamePlan::Probe { query, ask } => {
+                    // Not in the book: one look for mail FROM that name (the book only holds the
+                    // newest senders). Mail found = that's who; none = ask, never a broader guess.
+                    out.steps.push(step("verify", "os", "gmail.search", format!("name not in the book: checking for mail {query}"), true, 0));
+                    let found = out.call(state, os, bridge, "gmail.search", &json!({ "query": query, "limit": 5 }), approved, agent, Duration::from_secs(15)).await;
+                    if found.as_deref().is_some_and(|r| !r.starts_with("No emails found")) {
+                        out.name_note = Some("NAME: that name isn't in Nic's contacts, but Gmail has mail from it (above); use only that.".into());
+                        return out;
+                    }
+                    if out.failure.is_none() {
+                        out.block.clear();
+                        out.used = None;
+                        out.verbatim = Some(ask);
+                        out.verbatim_reason = Some("name check (asked instead of guessing)");
+                    }
+                    return out;
+                }
+                NamePlan::Ask(line) => {
+                    out.steps.push(step("verify", "os", "names", "name not sure: asked Nic instead of searching a guess", true, 0));
+                    out.verbatim = Some(line);
+                    out.verbatim_reason = Some("name check (asked instead of guessing)");
+                    return out;
+                }
+            }
+        }
+    }
     if let Some((name, args)) = deterministic_plan(text, &tools, &cfg.os_name) {
         // "reconnect Spotify" on the Rust path: a fixed reply, no tool, no browser (D15).
         if name == super::spotify_intent::RECONNECT {
@@ -1879,6 +2083,113 @@ async fn prefetch_tools(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     out
 }
 
+/// Honesty fixes 1 + 2, after every prefetch path: a fact ask nothing read gets one read (or an
+/// honest failure), and a question about what a thread says opens the thread in full.
+#[allow(clippy::too_many_arguments)]
+async fn honesty_tail(state: &DispatchState, os: &OsState, bridge: &BridgeState, cfg: &OsConfig, agent: &str, text: &str, approved: bool, prev_user: Option<&str>, out: &mut Prefetch) {
+    if cfg.permissions.mcp == super::bridge::Tier::Deny {
+        return;
+    }
+    // ── Honesty fix 1 ── an inbox / calendar / booking / money / contact ask that nothing above
+    // read: read it now (one call), or say exactly why it can't be read. Tony never answers it from
+    // memory or the TOOLS list alone.
+    if super::mcp::is_tony(agent) && out.used.is_none() && out.failure.is_none() && out.pending_spotify.is_none() && out.verbatim.is_none() && super::honesty::current(state).honesty_guard && !action_shaped(text, &cfg.os_name) && super::honesty::asks(text, &cfg.os_name) {
+        // A bare pointer at the thread read last ("what about the fifth message?") reopens that
+        // thread below (fix 2) instead of searching again.
+        let reopen = super::gmail::thread_ref(text) && super::gmail::last_thread().is_some() && super::honesty::current(state).full_threads;
+        if let Some(d) = super::honesty::fact_domain(text, prev_user).filter(|_| !reopen) {
+            match honesty_fallback(d, text, prev_user, &out.offered.clone(), &cfg.os_name, chrono::Local::now().date_naive()) {
+                Some((name, args)) => {
+                    let secs = Duration::from_secs(12);
+                    out.steps.push(step("verify", "os", &name, format!("honesty: no tool had read {} for this ask, reading it now", d.noun()), true, 0));
+                    let _ = out.call(state, os, bridge, &name, &args, approved, agent, secs).await;
+                }
+                None => {
+                    let server = honesty_server(d).unwrap_or("tools");
+                    let mode = os.modes.effective();
+                    let reason = cfg
+                        .mcps
+                        .iter()
+                        .find(|m| m.id == server)
+                        .and_then(|m| super::mcp::tony_frozen_reason(cfg, &mode, server, &m.name))
+                        .or_else(|| super::mcp::unavailable_reason(state, cfg, server))
+                        .unwrap_or_else(|| format!("I have no tool that reads {} on this turn", d.noun()));
+                    out.steps.push(step("tool", "os", server, format!("failed: {reason}"), false, 0));
+                    out.failure = Some((server.into(), reason));
+                }
+            }
+        }
+    }
+    // ── Honesty fix 2 ── a question about what a thread SAYS opens it and reads every message:
+    // the top hit of this turn's search, or (a pointer like "the fifth message") the thread read
+    // last. Never only the inbox preview.
+    if super::mcp::is_tony(agent) && out.pending_spotify.is_none() && out.verbatim.is_none() && out.offered.iter().any(|t| t.name == "gmail.read_thread") && super::honesty::current(state).full_threads {
+        if let Some(args) = thread_read_plan(text, prev_user, out.used.as_deref(), &out.block, super::gmail::last_thread().as_deref(), &cfg.os_name) {
+            let secs = Duration::from_secs(15);
+            let _ = out.call(state, os, bridge, "gmail.read_thread", &args, approved, agent, secs).await;
+        }
+    }
+}
+
+/// Honesty fix 5: what a heard name in a mail ask leads to.
+#[derive(Debug, PartialEq)]
+pub(crate) enum NamePlan {
+    /// Search by the matched sender; `note` tells Tony which name he used.
+    Search { query: String, note: String },
+    /// Ask Nic (unsure between two): a fixed reply, no search.
+    Ask(String),
+    /// Nobody close in the book: look for mail FROM that name only; no hit = `ask`.
+    Probe { query: String, ask: String },
+}
+
+/// Honesty fix 5 (reads the local name book): None when the line isn't a mail ask about a named
+/// person, Gmail search isn't offered, or the book is empty (then search runs as before).
+fn name_plan(state: &DispatchState, text: &str, prev_user: Option<&str>, tools: &[super::mcp::ToolInfo], os_name: &str) -> Option<NamePlan> {
+    let book = state.config_dir().map(|d| super::names::read(&d)).unwrap_or_default();
+    name_plan_with(&book, text, prev_user, tools, os_name)
+}
+
+/// `name_plan` against a given book (pure).
+pub(crate) fn name_plan_with(book: &super::names::NameBook, text: &str, prev_user: Option<&str>, tools: &[super::mcp::ToolInfo], os_name: &str) -> Option<NamePlan> {
+    use super::honesty::Domain;
+    use super::names::NameMatch;
+    if !matches!(super::honesty::fact_domain(text, prev_user), Some(Domain::Mail | Domain::Contacts | Domain::Booking)) || !tools.iter().any(|t| t.name == "gmail.search") || book.names.is_empty() {
+        return None;
+    }
+    let heard = super::names::heard_names(text, os_name).into_iter().next()?;
+    super::names::note_heard(&heard);
+    Some(match super::names::match_name(&heard, book) {
+        NameMatch::Use(e) => NamePlan::Search { query: super::names::sender_query(&e, &super::honesty::search_terms(text, os_name)), note: super::names::used_note(&heard, &e) },
+        NameMatch::Two(a, b) => NamePlan::Ask(super::names::ask_two_line(&heard, &a, &b)),
+        NameMatch::Unknown => {
+            // The name alone: the line's other words made "from:Sztella deal memo fittings" find nothing.
+            let who = if heard.contains(' ') { format!("from:\"{heard}\"") } else { format!("from:{heard}") };
+            NamePlan::Probe { query: who, ask: super::names::ask_unknown_line(&heard) }
+        }
+    })
+}
+
+/// Honesty fix 2 (pure): the `gmail.read_thread` call for a line that asks what a thread says, or
+/// None. `used` / `block`: this turn's last tool and its data so far; `last`: the thread read last
+/// (a pointer line with no new search reopens it).
+pub(crate) fn thread_read_plan(text: &str, prev_user: Option<&str>, used: Option<&str>, block: &str, last: Option<&str>, os_name: &str) -> Option<Value> {
+    if used == Some("gmail.read_thread") || !super::gmail::thread_question(text) {
+        return None;
+    }
+    let mut focus = super::gmail::thread_focus(text, os_name);
+    let searched = matches!(used, Some("gmail.search") | Some("gmail.recent"));
+    let id = if searched { super::gmail::first_thread_id(block) } else { None };
+    // A pointer with no thread words of its own ("what about the fifth message?") belongs to the
+    // previous ask: its words help find the right message too.
+    if focus.terms.is_empty() {
+        if let Some(p) = prev_user {
+            focus.terms = super::gmail::thread_focus(p, os_name).terms;
+        }
+    }
+    let id = id.or_else(|| if used.is_none() { last.map(String::from) } else { None })?;
+    Some(focus.to_args(&id))
+}
+
 // ── The turn ────────────────────────────────────────────────────────────────
 
 #[derive(Deserialize, Clone)]
@@ -1899,6 +2210,10 @@ pub struct OsTurnRequest {
     pub(crate) route_reason: Option<String>,
     #[serde(default)]
     pub(crate) history: Vec<ChatMessage>,
+    /// Latency pass: how many messages of this conversation came before `history[0]` (the desktop
+    /// sends it). Lets `stable_history` keep the window still between turns. None = unknown.
+    #[serde(default)]
+    pub(crate) history_base: Option<u64>,
     /// Live dashboard state rendered as text by the webview.
     #[serde(default)]
     pub(crate) context: String,
@@ -2114,7 +2429,7 @@ pub(crate) fn turn_uses_gpu(osc: &OsConfig, chain: Vec<super::dispatch::Provider
 /// plus its history (capped as the hot path caps it), a floor for what `run_chat` measures (it
 /// adds Tony's system prompt).
 async fn this_turn_uses_gpu(state: &DispatchState, osc: &OsConfig, role: &str, chars: usize, stream: TonyStream) -> bool {
-    let cfg = state.snapshot();
+    let cfg = state.chat_snapshot();
     let chain = cfg.policy.chain.iter().filter_map(|id| cfg.providers.iter().find(|p| &p.id == id && p.kind.is_chat()).cloned()).collect();
     let delegates = role != "general" && (matches!(role, "bizops" | "finance") || osc.anythingllm.workspaces.get(role).is_some_and(|s| !s.is_empty()));
     let vram = if osc.compute.mode == os_core::ComputeMode::Hybrid { os_core::vram_pct().await } else { None };
@@ -2300,6 +2615,37 @@ pub(crate) fn cap_history(history: Vec<ChatMessage>, keep: usize, total_chars: u
     out
 }
 
+/// `stable_history`'s step: the window's start only moves in multiples of this many messages.
+pub(crate) const HISTORY_STEP: u64 = 6;
+
+/// Latency pass, step 4 (pure). `cap_history` keeps the last `keep` messages, so every turn drops
+/// the oldest two and the whole history after Tony's system message is new to the engine (it
+/// re-read 540-790 tokens, 0.47-0.76 s, on each of Nic's turns). Here the window starts at a
+/// multiple of `HISTORY_STEP` in the conversation (`base` = messages before `history[0]`), so it
+/// holds `keep` to `keep + STEP - 1` messages and only jumps every few turns; in between, a turn
+/// only appends. Messages are clipped and stripped as in `cap_history`; over `total_chars`, the
+/// start moves on by whole steps (still the same for the same messages), and as a last resort
+/// the newest message alone is kept, as `cap_history` does.
+pub(crate) fn stable_history(history: Vec<ChatMessage>, base: u64, keep: usize, total_chars: usize, msg_chars: usize) -> Vec<ChatMessage> {
+    let n = history.len() as u64;
+    let total = base + n;
+    let keep = keep.max(1) as u64;
+    let mut start = if total <= keep { 0 } else { (total - keep) / HISTORY_STEP * HISTORY_STEP };
+    start = start.max(base);
+    let clipped: Vec<ChatMessage> = history.into_iter().map(|m| ChatMessage { content: super::envelope::clip(strip_turn_context(&m.content), msg_chars), role: m.role }).collect();
+    loop {
+        let from = (start - base) as usize;
+        let chars: usize = clipped[from..].iter().map(|m| m.content.len()).sum();
+        if chars <= total_chars || from + 1 >= clipped.len() {
+            return clipped[from..].to_vec();
+        }
+        start = ((start / HISTORY_STEP) + 1) * HISTORY_STEP;
+        if start >= total {
+            return clipped[clipped.len().saturating_sub(1)..].to_vec();
+        }
+    }
+}
+
 /// The newest Memory Scroll summary as a prompt block (pure; empty when off / unknown).
 pub(crate) fn scroll_summary_block(seed: Option<&str>, max: usize) -> String {
     match seed.map(str::trim).filter(|s| !s.is_empty() && max > 0) {
@@ -2470,7 +2816,13 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     let keep = cfg.scheduler.history_turns.max(2) as usize;
     let hp = cfg.memory.hot_path.clone();
     // Nic's words and Tony's answers only: never an old turn's turn-context block.
-    let history: Vec<ChatMessage> = cap_history(req.history, keep, hp.history_chars as usize, hp.history_msg_chars as usize);
+    // Latency pass (fastpath.json `stableHistory`): the window moves in steps, so most turns only
+    // append to the prompt and the engine keeps the rest cached (no full history re-read).
+    let stable = req.history_base.filter(|_| state.config_dir().is_some_and(|d| super::fastpath::read(&d).stable_history));
+    let history: Vec<ChatMessage> = match stable {
+        Some(base) => stable_history(req.history, base, keep, hp.history_chars as usize, hp.history_msg_chars as usize),
+        None => cap_history(req.history, keep, hp.history_chars as usize, hp.history_msg_chars as usize),
+    };
 
     // ── Tool pre-executor (Part 2) — runs BEFORE delegation, using only the
     // target agent's own granted tools, and regardless of whether a
@@ -2526,13 +2878,85 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             os_core::gate(bridge, cfg.permissions.delegation, "delegation", delegation_ok, json!({ "workspace": slug }))?;
         }
     }
-    let pre = if comms_thread.is_none() && !learning { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &text, &req.context, tools_ok, req.ask_cards, req.cue_playing).await } else { Prefetch::default() };
+    // Honesty fix 1: Nic's previous line (a pointer like "the fifth message" follows it), and the
+    // spoken "still checking" for a slow tool (desktop voice turns; the phone just waits).
+    let prev_user = history.iter().rev().find(|m| m.role == "user").map(|m| m.content.clone());
+    let fixes = super::honesty::current(state);
+    // Honesty fix 3: a bare "yes" to Tony's own offer to look ("Want me to try again?") runs that
+    // read; it never needs asking twice.
+    let prev_reply = history.iter().rev().find(|m| m.role == "assistant").map(|m| m.content.clone());
+    let mut plan_text = match (&prev_user, &prev_reply) {
+        (Some(pu), Some(pr)) if role == "general" && fixes.reads_no_confirm && super::honesty::bare_yes(&text, &cfg.os_name) && super::honesty::offered_read(pr) => pu.clone(),
+        _ => text.clone(),
+    };
+    // Honesty fix 5: "it's Stella, S-T-E-L-L-A" fixes the name Tony last heard (saved for good,
+    // and in Whisper's hints), then the earlier ask runs again with it.
+    let mut name_fix_note = String::new();
+    if role == "general" && fixes.name_match {
+        if let (Some(right), Some(heard), Some(dir)) = (super::names::spelled_name(&text), super::names::last_heard(), state.config_dir()) {
+            let mut book = super::names::read(&dir);
+            if super::names::add_correction(&mut book, &heard, &right) && super::names::write(&dir, &book).is_ok() {
+                name_fix_note = format!("NAME FIXED: Nic spelled it: \"{heard}\" is \"{right}\". It's saved in the names you get wrong; say so in a few words.");
+                emit(Hop::Memory, &format!("name fixed: {heard} → {right}"), true, 0, None);
+                if let Some(pu) = prev_user.as_deref().filter(|p| p.contains(heard.as_str())) {
+                    plan_text = pu.replace(heard.as_str(), &right);
+                }
+            }
+        }
+    }
+    let progress: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>> = match (app, req.stream_id.clone().filter(|s| !s.is_empty())) {
+        (Some(a), Some(sid)) => {
+            let a = a.clone();
+            Some(std::sync::Arc::new(move |t: &str| {
+                use tauri::Emitter;
+                let _ = a.emit("tony-progress", json!({ "streamId": sid, "text": t }));
+            }))
+        }
+        _ => None,
+    };
+    let pre = if comms_thread.is_none() && !learning { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &plan_text, &req.context, tools_ok, req.ask_cards, req.cue_playing, prev_user.as_deref(), progress).await } else { Prefetch::default() };
+    // Honesty fix 1: what answered this turn, what Nic asked about, and whether that has a tool
+    // result behind it. An unbacked ask holds the reply back (no streaming) until it is checked.
+    let ok_tools: Vec<String> = pre.steps.iter().filter(|s| s.kind == "tool" && s.ok && s.to != "router").map(|s| s.to.clone()).collect();
+    // Learning mode runs no tool at all: a fact ask there is answered honestly too (test drive 11-27:
+    // Tony was in Learning when he "checked" Gmail).
+    let pre_failure = pre.failure.as_ref().map(|(_, e)| e.clone()).or_else(|| learning.then(|| super::honesty::LEARNING_NO_TOOLS.to_string()));
+    let pre_name_note = pre.name_note.clone();
+    let asked = if role == "general" && fixes.honesty_guard && comms_thread.is_none() { super::honesty::fact_domain(&plan_text, prev_user.as_deref()) } else { None };
+    let unbacked = asked.filter(|d| !ok_tools.iter().any(|t| d.backed_by(t)));
+    {
+        let offered: Vec<String> = pre.tools.iter().map(|t| t.name.clone()).collect();
+        emit(Hop::Tool, &super::honesty::tool_log_line(offered.len(), &pre.steps), pre.steps.iter().all(|s| s.ok), 0, None);
+        bridge.log(super::honesty::tool_log(&offered, &pre.steps, None));
+    }
     steps.extend(pre.steps);
     // Steps reach the webview as they happen ("os-step"), so a turn that then fails or is cut
     // ("cut it") still shows what was asked and answered.
     let known = super::devqueue::known_secrets(state, os);
     let mut emitted = emit_steps(app, req.stream_id.as_deref(), &steps, 0, &known);
     let mut tool_note = tool_note(&cfg.os_name, &pre.block, pre.failure.as_ref());
+    if let Some(d) = unbacked {
+        tool_note.push_str(&format!("\n\n{}", super::honesty::unbacked_note(d, pre_failure.as_deref())));
+    }
+    if !name_fix_note.is_empty() {
+        tool_note.push_str(&format!("
+
+{name_fix_note}"));
+    }
+    // Honesty fix 5: which contact a heard name went to (Tony says it when it wasn't exact).
+    if let Some(n) = &pre_name_note {
+        tool_note.push_str(&format!("\n\n{n}"));
+    }
+    // Honesty fix 3: one action, one card. A turn its card already approved is never asked again.
+    if fixes.reads_no_confirm && (req.approved || req.delegation_approved) {
+        tool_note.push_str("
+
+APPROVED: Nic already approved this on its card. Never ask him to confirm it again; say what was done.");
+    }
+    // Honesty fix 3: the read already happened; never ask leave to do it.
+    if fixes.reads_no_confirm && role == "general" && !ok_tools.is_empty() {
+        tool_note.push_str("\n\nREADS NEED NO PERMISSION: you already read this for Nic. Never ask whether to check, look, read or search it; just answer. Only sending, spending, trading or deleting needs his card.");
+    }
     // A booking-mail scan: how to summarise it, plus Nic's own rules (his instruction file).
     let booking_scan = pre.used.as_deref() == Some(super::gmail::BOOKING_SCAN);
     if booking_scan {
@@ -2580,7 +3004,20 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
                 use tauri::Emitter;
                 let _ = app.emit("tony-token", json!({ "streamId": sid, "delta": reply }));
             }
-            let res = spotify_turn(reply, tool_used.clone(), "spotify reply (verbatim)", None, steps);
+            // An inbox (phone) turn gets its first words at once too.
+            if pre.instant {
+                if let Some(s) = sink {
+                    s(&reply);
+                }
+            }
+            let mut res = spotify_turn(reply, tool_used.clone(), pre.verbatim_reason.unwrap_or(if pre.instant { "instant cue (no model run)" } else { "spotify reply (verbatim)" }), None, steps);
+            if pre.instant {
+                res.provider_id = "instant".into();
+            }
+            if pre.verbatim_reason.is_some() {
+                res.provider_id = "os".into();
+                res.answered_by = "os".into();
+            }
             log_turn(bridge, &role, &text, &res, &known);
             return Ok(res);
         }
@@ -2787,7 +3224,10 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     super::arbiter::get().note_context(msgs.iter().map(|m| m.content.len()).sum::<usize>());
 
     let t_model = Instant::now();
-    let answer = match (tony_stream(app.is_some(), req.stream_id.is_some(), sink.is_some()), app, req.stream_id.as_deref(), sink) {
+    // Honesty fix 1: an unbacked fact ask is never streamed: its reply is checked before it's heard.
+    let held = unbacked.is_some();
+    let mode_stream = if held { TonyStream::Off } else { tony_stream(app.is_some(), req.stream_id.is_some(), sink.is_some()) };
+    let answer = match (mode_stream, app, req.stream_id.as_deref(), sink) {
         // D2: an inbox turn — Tony's answer goes to the phone (via the gateway), not the webview.
         (TonyStream::Sink, _, _, Some(sink)) => run_chat_streamed_into(state, os, msgs.clone(), Some(90), sink).await,
         (TonyStream::Events, Some(app), Some(sid), _) => super::dispatch::run_chat_streamed(state, os, msgs.clone(), Some(90), app, sid).await,
@@ -2910,6 +3350,21 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             }
         }
         None => ensure_prose(state, os, &msgs, content).await,
+    };
+    // Honesty fix 1: a reply that claims a check, or states a fact, that no tool backed this turn.
+    let answer_text = if role == "general" && fixes.honesty_guard {
+        let (a, blocked) = guard_reply(answer_text, asked, &ok_tools, held, pre_failure.as_deref());
+        if let Some(d) = blocked {
+            steps.push(step("verify", "os", "user", format!("honesty guard: the reply claimed {} with no tool result this turn, so it was {}", d.noun(), if held { "replaced" } else { "corrected" }), false, 0));
+            emit(Hop::Rules, &format!("honesty guard blocked an unchecked claim about {}", d.noun()), false, 0, Some("no tool result this turn"));
+            bridge.log(json!({ "type": "os-turn-guard", "domain": d.noun(), "held": held }));
+        }
+        // A weekday added to a real date must match the calendar (live eval 11-28).
+        let a = super::honesty::fix_weekdays(&a, chrono::Local::now().date_naive());
+        // Fix 3: no "want me to check?" after the check already ran.
+        if fixes.reads_no_confirm && !ok_tools.is_empty() { super::honesty::drop_read_asks(&a) } else { a }
+    } else {
+        answer_text
     };
     // Decision 5: a Learning lesson waits for Nic's yes (the card, or a spoken yes next turn);
     // Tony's reply ends with the core-memories question (added here when the model left it out).
@@ -3216,7 +3671,7 @@ impl SseAnswer {
 pub(crate) async fn run_chat_streamed_into(state: &DispatchState, os: &OsState, messages: Vec<ChatMessage>, max_secs: Option<u64>, sink: &AnswerSink) -> Result<super::dispatch::DispatchResult, String> {
     use super::dispatch::{stream_outcome, DispatchResult, Kind, CUT_OFF_MARK};
     use futures_util::StreamExt;
-    let cfg = state.snapshot();
+    let cfg = state.chat_snapshot();
     let osc = os.snapshot();
     let first = cfg.policy.chain.iter().filter_map(|id| cfg.providers.iter().find(|p| &p.id == id && p.kind.is_chat())).next().cloned();
     // Tony's turn never auto-overflows (`shape_tony_turn`); an AnythingLLM shim never streams.
@@ -4964,12 +5419,15 @@ mod tests {
         tools.push(super::super::mcp::ToolInfo { name: "shotcut.probe_media".into(), description: "x".into(), server: "shotcut".into(), args: vec![] });
         tools.push(super::super::mcp::ToolInfo { name: super::super::mcp::TONY_SET_MODE.into(), description: "x".into(), server: "tony".into(), args: vec!["mode".into()] });
         let names = |line: &str| router_offer(&tools, line, "Tony").iter().map(|t| t.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names("search the web for the best pizza in town"), vec!["web.search", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("will it rain tomorrow in Lisbon"), vec!["weather.current", "time.now", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names(r"read C:\ai-hub\README.md"), vec!["fs.list", "fs.read", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("fetch https://example.com/docs"), vec!["fetch.url", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("what's the git status of the repo"), vec!["git.status", super::super::mcp::TONY_SET_MODE]);
-        assert_eq!(names("what do you remember about the Corner Bakery project"), vec!["kg.search", super::super::mcp::TONY_SET_MODE]);
+        assert_eq!(names("search the web for the best pizza in town"), vec!["web.search"]);
+        assert_eq!(names("will it rain tomorrow in Lisbon"), vec!["weather.current", "time.now"]);
+        assert_eq!(names(r"read C:\ai-hub\README.md"), vec!["fs.list", "fs.read"]);
+        assert_eq!(names("fetch https://example.com/docs"), vec!["fetch.url"]);
+        assert_eq!(names("what's the git status of the repo"), vec!["git.status"]);
+        assert_eq!(names("what do you remember about the Corner Bakery project"), vec!["kg.search"]);
+        // Tony's mode switch only on a line about a mode (live eval 11-28: it switched to Coach on
+        // "did anyone email me today?").
+        assert!(names("act like my coach for a bit").contains(&super::super::mcp::TONY_SET_MODE.to_string()));
         assert!(names("render the self tape clip").contains(&"shotcut.probe_media".to_string()));
         assert!(!names("search the web for pizza").contains(&"shotcut.probe_media".to_string()));
         // The keyword-gated servers keep their gates.
@@ -5816,6 +6274,49 @@ mod core_memory_tests {
         .unwrap();
         os.modes.set_active(super::super::modes::LEARNING_ID).unwrap();
         (state, os, BridgeState::default())
+    }
+
+    #[test]
+    fn stable_history_only_appends_between_steps() {
+        let conv: Vec<ChatMessage> = (0..40).map(|i| ChatMessage::new(if i % 2 == 0 { "user" } else { "assistant" }, &format!("m{i}"))).collect();
+        // What the desktop sends before turn t: up to the last 11 messages, and how many came before.
+        let window = |t: usize| {
+            let sent = &conv[t.saturating_sub(11)..t];
+            let base = t.saturating_sub(11) as u64;
+            stable_history(sent.to_vec(), base, 6, 6000, 1500).into_iter().map(|m| m.content).collect::<Vec<_>>()
+        };
+        let mut appended = 0;
+        let mut prev: Vec<String> = vec![];
+        for t in (8..=36).step_by(2) {
+            let w = window(t);
+            assert!((6..=11).contains(&w.len()), "t={t}: {}", w.len());
+            assert_eq!(w.last().unwrap(), &format!("m{}", t - 1), "newest message always kept");
+            if w.len() > 2 && w[..w.len() - 2] == prev[..] {
+                appended += 1;
+            }
+            prev = w;
+        }
+        assert!(appended >= 8, "most turns only append ({appended} of 15)");
+        // The old rule slides every turn.
+        let slide = |t: usize| cap_history(conv[t - 7..t].to_vec(), 6, 6000, 1500).into_iter().map(|m| m.content).collect::<Vec<_>>();
+        assert_ne!(slide(10)[..4], slide(12)[..4]);
+    }
+
+    #[test]
+    fn stable_history_respects_the_char_cap_and_short_conversations() {
+        let short: Vec<ChatMessage> = (0..3).map(|i| ChatMessage::new("user", &format!("m{i}"))).collect();
+        assert_eq!(stable_history(short.clone(), 0, 6, 6000, 1500).len(), 3);
+        let big: Vec<ChatMessage> = (0..10).map(|i| ChatMessage::new("user", &"x".repeat(1000 + i))).collect();
+        let w = stable_history(big.clone(), 2, 6, 3500, 1500);
+        assert!(w.iter().map(|m| m.content.len()).sum::<usize>() <= 3500 || w.len() == 1);
+        assert_eq!(w.last().unwrap().content.len(), 1009);
+        // Turn-context blocks are stripped, as in cap_history.
+        let tagged = vec![ChatMessage::new("user", &format!("hi
+
+{TURN_CONTEXT_HEAD}
+stuff
+{TURN_CONTEXT_END}"))];
+        assert_eq!(stable_history(tagged, 0, 6, 6000, 1500)[0].content, "hi");
     }
 
     fn turn_req(text: &str) -> OsTurnRequest {
@@ -6926,4 +7427,105 @@ mod turn_context_tests {
         }
         assert!(!body.contains("parse_answer(&user_msg") && !body.contains("relevant(f, &user_msg") && !body.contains("private_turn(&role, &user_msg"));
     }
+
+    // ── Honesty fix 1 ──
+
+    fn tools_of(names: &[&str]) -> Vec<super::super::mcp::ToolInfo> {
+        names.iter().map(|n| super::super::mcp::ToolInfo { name: (*n).into(), description: String::new(), server: n.split('.').next().unwrap().into(), args: vec![] }).collect()
+    }
+
+    #[test]
+    fn honesty_fallback_reads_the_asked_domain() {
+        use super::super::honesty::Domain;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap(); // a Friday
+        let all = tools_of(&["gmail.recent", "gmail.search", "gmail.read_thread", "gmail.booking_scan", "calendar.upcoming", "calendar.day", "finance.ask"]);
+        let (n, a) = honesty_fallback(Domain::Mail, "Did Chris get back to me about the Toronto shoot?", None, &all, "Tony", today).unwrap();
+        assert_eq!((n.as_str(), a["query"].as_str()), ("gmail.search", Some("Chris Toronto shoot")));
+        // A pointer line searches on the ask it points back to.
+        let (n, a) = honesty_fallback(Domain::Mail, "what about the fifth message?", Some("find the thread with Chris about the rate"), &all, "Tony", today).unwrap();
+        assert_eq!((n.as_str(), a["query"].as_str()), ("gmail.search", Some("Chris rate")));
+        // Nothing to search on: the newest mail.
+        assert_eq!(honesty_fallback(Domain::Mail, "anything new in my email?", None, &all, "Tony", today).unwrap().0, "gmail.recent");
+        let (n, a) = honesty_fallback(Domain::Calendar, "what have I got on Friday?", None, &all, "Tony", today).unwrap();
+        assert_eq!((n.as_str(), a["date"].as_str()), ("calendar.day", Some("2026-11-27")));
+        assert_eq!(honesty_fallback(Domain::Calendar, "what's my schedule looking like", None, &all, "Tony", today).unwrap().0, "calendar.upcoming");
+        assert_eq!(honesty_fallback(Domain::Booking, "any callbacks?", None, &all, "Tony", today).unwrap().0, "gmail.booking_scan");
+        assert_eq!(honesty_fallback(Domain::Money, "what do I owe ML Talent", None, &all, "Tony", today).unwrap().0, "finance.ask");
+        // Gmail disconnected (not offered): nothing to run, so the caller says why.
+        assert!(honesty_fallback(Domain::Mail, "did Chris reply?", None, &tools_of(&["weather.current"]), "Tony", today).is_none());
+        assert!(honesty_fallback(Domain::Calendar, "what's on tomorrow", None, &tools_of(&["gmail.recent"]), "Tony", today).is_none());
+    }
+
+    #[test]
+    fn guard_reply_blocks_unbacked_claims_only() {
+        use super::super::honesty::Domain;
+        // No tool ran, the reply was held: replaced with the honest line.
+        let (a, d) = guard_reply("I checked your inbox, Chris replied Tuesday.".into(), Some(Domain::Mail), &[], true, None);
+        assert_eq!(d, Some(Domain::Mail));
+        assert!(a.starts_with("I didn't actually get into your inbox") && !a.contains("Tuesday"), "{a}");
+        // The read failed: the reason is named.
+        let (a, _) = guard_reply("You have a meeting at 3 pm.".into(), Some(Domain::Calendar), &[], true, Some("Calendar is switched off"));
+        assert!(a.contains("Calendar is switched off") && a.contains("try again"), "{a}");
+        // Streamed already: corrected at the end (the spoken part can't be unsaid).
+        let (a, d) = guard_reply("I just went through your emails, nothing new.".into(), None, &[], false, None);
+        assert_eq!(d, Some(Domain::Mail));
+        assert!(a.starts_with("I just went through your emails, nothing new.") && a.contains("scratch that"), "{a}");
+        // A real result backs it: untouched.
+        let (a, d) = guard_reply("Chris replied Tuesday about the rate.".into(), Some(Domain::Mail), &["gmail.search".into()], true, None);
+        assert_eq!((a.as_str(), d), ("Chris replied Tuesday about the rate.", None));
+        // An honest reply stays as written.
+        let (a, d) = guard_reply("I couldn't check your inbox just now. Want me to try again?".into(), Some(Domain::Mail), &[], true, Some("timed out"));
+        assert!(d.is_none() && a.starts_with("I couldn't check"));
+        // A weather result doesn't back an inbox claim.
+        assert!(guard_reply("I checked your inbox, all quiet.".into(), Some(Domain::Mail), &["weather.current".into()], true, None).1.is_some());
+    }
+
+    #[test]
+    fn thread_read_plan_opens_the_hit_or_the_last_thread() {
+        let block = "\n\n[LIVE MCP TOOL DATA - gmail (x)]:\n2 email thread(s):\n1. From: Chris · Subject: \"Toronto\" [thread abc123]\n2. From: Sam [thread def456]";
+        // The search hit, with the pointer's words.
+        let a = thread_read_plan("find the thread where I asked Chris about the rate", None, Some("gmail.search"), block, None, "Tony").unwrap();
+        assert_eq!(a["threadId"], "abc123");
+        assert!(a["terms"].as_str().unwrap().contains("rate"));
+        // A bare pointer reopens the last thread, the number and the earlier words with it.
+        let a = thread_read_plan("what about the fifth message?", Some("find the thread with Chris about the rate"), None, "", Some("t9"), "Tony").unwrap();
+        assert_eq!((a["threadId"].as_str(), a["focus"].as_u64()), (Some("t9"), Some(5)));
+        assert!(a["terms"].as_str().unwrap().contains("rate"));
+        // A plain inbox check never opens a thread; nor does a turn that already read one.
+        assert!(thread_read_plan("check my email", None, Some("gmail.recent"), block, None, "Tony").is_none());
+        assert!(thread_read_plan("what did the fifth message say", None, Some("gmail.read_thread"), block, Some("t9"), "Tony").is_none());
+        // Nothing found and nothing read before: nothing to open.
+        assert!(thread_read_plan("what does the fifth message say", None, None, "", None, "Tony").is_none());
+    }
+
+    #[test]
+    fn name_plan_matches_before_searching() {
+        use super::super::names::{NameBook, NameEntry};
+        let e = |n: &str, m: &str, src: &str| NameEntry { name: n.into(), emails: if m.is_empty() { vec![] } else { vec![m.into()] }, source: src.into() };
+        let book = NameBook { refreshed_at: 1, corrections: vec![], names: vec![e("Stella Marsh", "stella@marshtalent.ca", "contacts"), e("Katie Brennan", "", "contacts"), e("Kate Brenner", "kate@brenner.com", "gmail")] };
+        let tools = tools_of(&["gmail.search", "gmail.recent"]);
+        // Whisper's "Stela": close match, searched by sender address, and Tony says which name.
+        match name_plan_with(&book, "Did Stela get back to me about the callback?", None, &tools, "Tony") {
+            Some(NamePlan::Search { query, note }) => {
+                assert!(query.starts_with("from:stella@marshtalent.ca"), "{query}");
+                assert!(note.contains("Stella Marsh") && note.contains("went with"), "{note}");
+            }
+            p => panic!("{p:?}"),
+        }
+        // Unsure: the top two, no search.
+        assert!(matches!(name_plan_with(&book, "any emails from Kat?", None, &tools, "Tony"), Some(NamePlan::Ask(l)) if l.contains("Katie Brennan") && l.contains("Kate Brenner")));
+        // Nobody close: ask, never search a guess.
+        // Nobody close in the book: only mail FROM that name is looked for; none = ask.
+        assert!(matches!(name_plan_with(&book, "did Rodrigo reply?", None, &tools, "Tony"), Some(NamePlan::Probe { query, ask }) if query == "from:Rodrigo" && ask.contains("won't search a guess")));
+        // The router never gets Tony's mode switch for an email question (live eval 11-28).
+        let offered = router_offer(&tools_of(&["tony.set_mode", "gmail.recent"]), "Did anyone email me today?", "Tony").iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(offered, ["gmail.recent"]);
+        assert_eq!(router_offer(&tools_of(&["tony.set_mode"]), "act like my coach for a bit", "Tony").len(), 1);
+        // Not a mail ask, no name, no book, or no Gmail search: the normal path.
+        assert!(name_plan_with(&book, "what's the weather", None, &tools, "Tony").is_none());
+        assert!(name_plan_with(&book, "check my email", None, &tools, "Tony").is_none());
+        assert!(name_plan_with(&NameBook::default(), "did Stela reply?", None, &tools, "Tony").is_none());
+        assert!(name_plan_with(&book, "did Stela reply?", None, &tools_of(&["weather.current"]), "Tony").is_none());
+    }
 }
+

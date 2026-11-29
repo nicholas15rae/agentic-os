@@ -37,6 +37,9 @@ import { setSectionSource, tonyThread, useVoice, type Channel, type ThreadId, ty
 import { frozenHold, isSelfRelay, isSubAgentThread, relayThreadFor, routeFor, routingNotice, soloHold, type RoutedTurn } from "./route-for";
 import { toggleAction, type TurnOrigin } from "./voice-status";
 import { wakeCommand } from "./wake-word";
+import { needsTap, TAP_LINE } from "@/features/honesty/confirm-rules";
+import { joinBarge } from "./end-of-turn";
+import { tonyFixes } from "@/features/honesty/tony-fixes";
 import { isBareCut, listenTakesReflex, parseReflex, type Reflex, type ReflexCtx } from "./reflex-parse";
 import { detectRoute, detectedRoute, effectiveRoute } from "./audio-route";
 import { hydrateMic, micEnabled, onMicChange, requestMicEnabled, MIC_LOCKED_MSG } from "./mic-gate";
@@ -92,6 +95,16 @@ const history = (thread: ThreadId = tonyThread()): ChatMessage[] =>
     .turns.filter((t) => t.thread === thread && (t.who === "user" || t.who === "agent"))
     .slice(-8)
     .map((t) => ({ role: t.who === "user" ? "user" : "assistant", content: t.text }));
+
+/** Latency pass (fastpath.json `stableHistory`): Tony's own turn gets up to 11 earlier messages
+ * and how many came before them, so Rust can keep his history window still between turns (the
+ * engine then keeps it cached). With the switch off Rust keeps the newest 6, as before. */
+function turnHistory(thread: ThreadId): { history: ChatMessage[]; historyBase: number } {
+  const all = store().turns.filter((t) => t.thread === thread && (t.who === "user" || t.who === "agent"));
+  const from = Math.max(0, all.length - 12);
+  const history = all.slice(from, -1).map((t) => ({ role: t.who === "user" ? "user" : "assistant", content: t.text }) as ChatMessage);
+  return { history, historyBase: from };
+}
 
 /** Says can overlap (osRun's routing notice + streamed chunks), so the cue duck is held while
  * any is in flight. Replaced on a hard speech stop, so a cancelled say can't release a later one's duck. */
@@ -288,6 +301,7 @@ function speechHandlers() {
       if (p === "speech" && convo.active) {
         // Barge-in: you talked over Tony (or over a turn still thinking). Duck, don't stop:
         // the transcript decides (cut / hold / new command) — see onFinal.
+        bargeAt = Date.now();
         convo.barged = true;
         convo.active = false;
         convo.ducked = true;
@@ -317,6 +331,7 @@ function speechHandlers() {
         if (r && takeReflex(r, t)) return;
         // A new command said over Tony (or over a turn still thinking): he stops, the old turn's
         // server stream is dropped and it goes quiet (its bubble stays on screen).
+        let line = t;
         if (overTony || sayDepth > 0) {
           // Over a vocal handoff cue too: a surviving delegated turn would outlive its mic
           // generation and wedge the voice state (review #29, left for Nic to decide).
@@ -324,8 +339,19 @@ function speechHandlers() {
           droppedTasks.supersede();
           cancelStreams();
           supersedeTurn();
+          // Honesty fix 4: you kept talking just after he started. He stopped; what you said
+          // carries your earlier line on, and the joined line is the turn.
+          if (useSettings.getState().vad?.smartEnd !== false) {
+            const joined = joinBarge(lastVoiceLine, t, bargeAt || Date.now(), useSettings.getState().osName || "Tony");
+            if (joined) {
+              store().pushTurn({ who: "system", text: "Joined what you said to your last line.", thread: tonyThread() });
+              line = joined;
+            }
+          }
         }
-        return settleCommand(handleInput(t, { channel: "voice" }), ttsIdle);
+        bargeAt = 0;
+        lastVoiceLine = { text: line, at: Date.now() };
+        return settleCommand(handleInput(line, { channel: "voice" }), ttsIdle);
       }
       settleNoise();
       convo.barged = false;
@@ -364,6 +390,11 @@ function speechHandlers() {
     },
   };
 }
+
+/** Honesty fix 4: your last spoken line and when it ended, and when you started talking over Tony
+ * (a barge-in within `BARGE_JOIN_MS` of that line joins it, `joinBarge`). */
+let lastVoiceLine: { text: string; at: number } | null = null;
+let bargeAt = 0;
 
 /** Start listening for a barge-in while a voice reply plays. */
 function startBargeIn() {
@@ -1070,6 +1101,18 @@ async function answerConfirmation(reply: string, channel: Channel): Promise<void
   if (p.plan.offer) return answerOffer(reply, channel, p);
   store().pushTurn({ who: "user", text: reply, thread: p.plan.thread });
   const verdict = parseConfirmation(reply);
+  // Honesty fix 3: a spoken yes answers Tony's question, but a send / spend / trade / delete is
+  // approved only by a tap on its card. The card stays; "no" still cancels it by voice.
+  if (verdict === "yes" && channel === "voice" && tonyFixes().readsNoConfirm && needsTap(p.plan)) {
+    store().pushTurn({ who: "system", text: `Heard yes. ${p.plan.summary}: tap Approve on the card to do it.`, thread: p.plan.thread });
+    store().setState("confirming");
+    await say(TAP_LINE);
+    if (!p.reprompted && gen === micGen && store().pending?.plan.id === p.plan.id) {
+      store().setPending({ ...p, reprompted: true });
+      startListening({ forConfirmation: true, ...relistenOpts() });
+    }
+    return;
+  }
   if (verdict === "yes") return approve(channel === "voice" ? "voice" : "typed");
   if (verdict === "no") return reject("declined");
   if (p.reprompted) return reject("reply unclear");
@@ -1953,13 +1996,24 @@ async function osRun(plan: ActionPlan, channel: Channel, thread: ThreadId, addre
   // askCards: a Spotify write held by the Ask tier comes back as `pendingSpotify` (card below), not a failure note.
   // cuePlaying: Rust keeps "volume 30" during a Gabagool cue away from Spotify (same rule as cueOwnsVolume).
   // The route before the switchboard hold (`sent`): Rust holds a frozen agent itself, with Tony's note.
-  const req = { text: task, role: sent.role, explicit: thread !== "auto" && sent.role === thread, routeKind: sent.kind, routeReason: sent.reason, history: history(thread).slice(0, -1), context, streamId, traceId, askCards: true, cuePlaying: cuePlayingNow(), noDelegate: !!plan.noDelegate, activeBusinessId: activeBusinessForTurn(), answering: answeringIds(store().turns, thread) };
+  const req = { text: task, role: sent.role, explicit: thread !== "auto" && sent.role === thread, routeKind: sent.kind, routeReason: sent.reason, ...turnHistory(thread), context, streamId, traceId, askCards: true, cuePlaying: cuePlayingNow(), noDelegate: !!plan.noDelegate, activeBusinessId: activeBusinessForTurn(), answering: answeringIds(store().turns, thread) };
   // The steps Rust reports as they happen (`os-step`): what Tony sent an agent and what came back
   // still reach the chat when the turn then fails or is cut.
   const liveSteps: OsTurnResult["steps"] = [];
-  const offSteps = await onNativeEvent<{ streamId: string; index: number; step: OsTurnResult["steps"][number] }>("os-step", (e) => {
+  const offStepsOnly = await onNativeEvent<{ streamId: string; index: number; step: OsTurnResult["steps"][number] }>("os-step", (e) => {
     if (e.streamId === streamId && Number.isInteger(e.index) && e.index >= 0 && e.index < 64) liveSteps[e.index] = e.step;
   });
+  // Honesty fix 1: a tool running long says so ("Still checking your email…"), once, never a
+  // silent wait. Spoken only on a voice turn that hasn't started its answer yet.
+  const offProgress = await onNativeEvent<{ streamId: string; text: string }>("tony-progress", (e) => {
+    if (e.streamId !== streamId || typeof e.text !== "string" || !e.text.trim()) return;
+    if (channel !== "voice" || !isLive() || spokenUpTo > 0) return;
+    speakQ = speakQ.then(() => sayLive(e.text.slice(0, 120), { agent: "general", cache: true }));
+  });
+  const offSteps = () => {
+    offStepsOnly();
+    offProgress();
+  };
   const osName = useSettings.getState().osName || "Tony";
   // Inter-agent dialogue: delegation lives in that agent's own tab. Tony's thread stays a clean
   // Nic↔Tony transcript (U3): tool / step-in relays go to the agent's tab or the System Map

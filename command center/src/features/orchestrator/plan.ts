@@ -16,6 +16,8 @@ import { useOs } from "@/features/os/os-store";
 import { ownsServer } from "@/features/os/switchboard";
 import { isDesktopApp, useSettings } from "@/stores/settings";
 import type { ThreadId } from "@/features/voice/voice-store";
+import { isReadRequest } from "@/features/honesty/confirm-rules";
+import { tonyFixes } from "@/features/honesty/tony-fixes";
 
 /**
  * Master Dispatcher: speech → structured ActionPlan.
@@ -234,7 +236,9 @@ export function heuristicPlan(utterance: string, role?: AgentRole, opts: Heurist
   // A Tier-4 save ("add it to my brainstorming list") is parked in-process by the voice
   // controller — never a mutating plan for a gateway agent, even if it reached the planner.
   const osName = useSettings.getState().osName;
-  const mutating = !calendarQuestion && looksMutating(utterance) && !isOsControlPhrase(utterance, osName) && !isPlayback(utterance) && !liveRead(utterance) && !parseDefer(utterance, osName || "Tony");
+  // Honesty fix 3: a read is never an action, whatever action words sit inside what it reads.
+  const readOnly = tonyFixes().readsNoConfirm && isReadRequest(stripFiller(utterance));
+  const mutating = !calendarQuestion && !readOnly && looksMutating(utterance) && !isOsControlPhrase(utterance, osName) && !isPlayback(utterance) && !liveRead(utterance) && !parseDefer(utterance, osName || "Tony");
   // A calendar question is Tony's read (his calendar tool), unless a desk was named outright.
   const planRole: AgentRole = calendarQuestion && resolveRoute(utterance, useOs.getState().cfg?.routing ?? DEFAULT_ROUTING_CONFIG).kind !== "Named" ? "general" : r;
   const plan: ActionPlan = {

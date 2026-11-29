@@ -13,6 +13,10 @@ import { ComputeCard, DropletCard, MarketDataCard, OsIdentityCard, OsPermissions
 import { McpRegistryCard, SkillsLibraryCard } from "./settings/LibrarySettings";
 import { MemoryLifecycleCard, MemoryScrollsCard } from "./settings/MemorySettings";
 import { AiProvidersCard, CliHubCard, ComputeRouterCard, ModelLabCard, ModelLibraryCard } from "./settings/HubSettings";
+import { EngineCard } from "./settings/EngineCard";
+import { EngineSwitchCard } from "./settings/EngineSwitchCard";
+import { FastPathCard } from "./settings/FastPathCard";
+import { TonyHonestyCard } from "./settings/TonyHonestyCard";
 import { CueStudio } from "./settings/CueStudio";
 import { BusinessProfilesSettings } from "./settings/BusinessProfilesSettings";
 import { VoiceDetectionCard } from "./settings/VadSettings";
@@ -34,9 +38,10 @@ import { FloatingMapSetting } from "@/features/maps/FloatingMap";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
 import { SecurityCard } from "@/features/security/SecurityCard";
 
-export type Tab = "services" | "voice" | "modes" | "comms" | "integrations" | "business" | "appearance" | "security";
+export type Tab = "services" | "engine" | "voice" | "modes" | "comms" | "integrations" | "business" | "appearance" | "security";
 export const TABS: { id: Tab; label: string }[] = [
   { id: "services", label: "Services" },
+  { id: "engine", label: "Engine / Models" },
   { id: "voice", label: "Voice & Triggers" },
   { id: "modes", label: "Modes & Switchboard" },
   { id: "comms", label: "Comms" },
@@ -107,10 +112,21 @@ export function SettingsContent() {
           <ConfirmGateCard />
         </>
       )}
+      {tab === "engine" &&
+        (desktop ? (
+          <>
+            <EngineSwitchCard />
+            <FastPathCard />
+            <EngineCard />
+          </>
+        ) : (
+          <DesktopOnly what="The built-in engine (switches, models, VRAM)" />
+        ))}
       {tab === "voice" && (
         <>
           <VoiceDetectionCard />
           <ConversationReflexesCard />
+          {desktop && <TonyHonestyCard />}
           {desktop ? (
             <>
               <SttCard />

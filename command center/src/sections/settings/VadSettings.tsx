@@ -9,6 +9,7 @@ import { DEFAULT_PARTIAL_MS, partialMsChoices, partialMsFrom } from "@/features/
 import { isTauri } from "@/lib/platform";
 import { useSettings } from "@/stores/settings";
 import { transcribeWav } from "@/features/voice/engines";
+import { VoiceLatencyFields } from "./VoiceLatencyFields";
 
 /**
  * `vad.partialMs`: live captions while you speak, one Whisper pass on the clip so far every this
@@ -168,10 +169,24 @@ export function VoiceDetectionCard() {
           End-of-speech pause
           <div className="mt-1 flex items-center gap-3">
             <span className="w-20 fs-11 text-ink-3">snappy</span>
-            <input type="range" min={350} max={1600} step={50} value={vad.endSilenceMs} onChange={(e) => up({ endSilenceMs: Number(e.target.value) })} className="flex-1 accent-amber" aria-label="End-of-speech pause" />
+            <input type="range" min={400} max={2000} step={50} value={vad.endSilenceMs} onChange={(e) => up({ endSilenceMs: Number(e.target.value) })} className="flex-1 accent-amber" aria-label="End-of-speech pause" />
             <span className="w-24 text-right fs-11 text-ink-3">lets you think</span>
-            <span className="w-16 text-right font-mono text-ink">{vad.endSilenceMs}ms</span>
+            <span className="w-16 text-right font-mono text-ink">{(vad.endSilenceMs / 1000).toFixed(2)}s</span>
           </div>
+        </label>
+        <label className="flex items-center justify-between gap-3 text-sm text-ink-2">
+          <span>
+            Smart end of turn
+            <span className="block fs-11 text-ink-3">Waits up to 1.5 s when you sound unfinished ("and…", "um", "for the…"); answers at the pause above when you're done.</span>
+          </span>
+          <input type="checkbox" checked={vad.smartEnd !== false} onChange={(e) => up({ smartEnd: e.target.checked })} className="accent-amber" aria-label="Smart end of turn" />
+        </label>
+        <label className="flex items-center justify-between gap-3 text-sm text-ink-2">
+          <span>
+            Patient mode
+            <span className="block fs-11 text-ink-3">Gives you longer to think: +0.3 s on every pause, 2 s when you sound unfinished.</span>
+          </span>
+          <input type="checkbox" checked={!!vad.patient} onChange={(e) => up({ patient: e.target.checked })} className="accent-amber" aria-label="Patient mode" />
         </label>
         <label className="flex items-center gap-3 text-sm text-ink-2">
           Max utterance
@@ -205,6 +220,7 @@ export function VoiceDetectionCard() {
           </div>
         )}
       </div>
+      <VoiceLatencyFields />
     </Card>
   );
 }

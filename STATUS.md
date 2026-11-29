@@ -248,6 +248,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 - **S33 vision:** merged into main 11bcb11 and pushed; on, and a live look worked (Tony off the card ~21 s). Restart the gateway (you're doing it in another chat) so the app reaches it. Keep Tony's Qwen3.5 9B as the vision model, or download a smaller dedicated VL model (Qwen2-VL 7B's projector is already on D:) that might fit beside Tony with no swap?
 - **S33 receipts:** the Finance approval tiers aren't built yet, so a receipt from Point and ask always asks first ("Log $X at Y?"), saves it unverified, and offers Undo. Keep that until the tiers land?
 - **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
+- Section 29 (signatures + ID vault): the encryption and PIN plan is written, nothing built: `command center/docs/section-29-vault-plan.md`. Waiting on your OK and decisions D1-D6 (extra passphrase or not, idle lock, recovery key, phone view, screenshot blocking, phone self-wipe).
 - Login / widgets / phone branch, merged into main bce147b (not pushed): (1) Push main? (2) To make it live: restart the gateway (Mortadella stats, typed pairing code, 100 MB phone videos) and rebuild + restart the desktop app (keypad lock screen, forwarded agent reports, Tony routes opening the Maps widget, the Gabagoul name, "To my phone"); same steps as the 14:57 restart. (3) Shared scripts and Director media land in Documents tagged for Scene Reader / the Director; those pages don't list them yet (other sessions own them). (4) Location reminders only run while the app is open (background needs a native service).
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
@@ -452,7 +453,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 20:56 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 20:58 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
@@ -467,10 +468,10 @@ _Refreshed 2026-11-28 20:56 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `51e8881` 2026-11-28 docs(status): Section 28 coins merged into main 103c5a9
 - `103c5a9` 2026-11-28 Merge main (6900e03: Section 33 vision) into login-widget-navigation for Section 28
 - `f06571e` 2026-11-28 feat: Section 28 Gabagool coins (rewards Easter egg)
 - `1ff069b` 2026-11-28 docs(status): login / widgets / phone branch merged into main bce147b
 - `bce147b` 2026-11-28 Merge main (21c0c68 + Tony honesty, Section 26, UI fixes) into login-widget-navigation
 - `0af4154` 2026-11-28 docs(status): gateway + app restarted from main 21c0c68 (gateway had stopped at 14:53)
-- `a7b2bad` 2026-11-28 feat(phone): Section 27.5 location reminders (opt-in)
 <!-- /AUTO:BRANCHES -->

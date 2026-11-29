@@ -172,6 +172,10 @@ class LlmGatewayTests(GatewayCase):
         cc._loaded_cache.clear()
         self.stub.calls.clear()
         cc.save_config({"llm": {"baseUrl": self.stub.base}})
+        # These tests talk to the stub LM Studio: never to the live engine.json's engine (step 1, 11-29).
+        p = mock.patch.object(cc, "engine_chat_target", return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         cc.gpu_set(False)

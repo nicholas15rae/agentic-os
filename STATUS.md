@@ -25,6 +25,7 @@ estart-desktop-app.ps1` → pid **20080**, app_start logged.
 - **Live 11-29 13:00-13:05:** main fast-forwarded to 4b39c50 (not pushed). App stopped (pid 20080, process only); gateway stopped (pid 37904, process only, so Tony's engine pid 10836 with the projector kept running) and started by `scripts\start-command-center.ps1 -SkipModels` (my own restart script failed at its start step, so the gateway was down ~1 min). **That launcher also launched TWS (IBKR paper), which was down; it didn't answer within 90 s (likely at its login window).** App rebuilt from main (exe 13:00) and started with `scripts\restart-desktop-app.ps1` -> pid **36236**, app_start logged, no panic.log.
 - **Live checks:** gateway `/api/engine/vision/status` ready (vision + projector loaded); a receipt look through the gateway 6.9 s, right answer + staged Finance offer, nothing kept. VRAM now 9,750 MiB: Tony + projector 7,381, Whisper 1,199 (its model clearly loaded; the earlier 8,261 likely didn't count it), desktop 670, app 247; Bionic has nothing loaded. Text first token 0.155-0.158 s (0.147-0.150 before Vision), replies 0.63-0.76 s.
 - **Phone:** looks from the phone work now through the gateway (`/api/vision/look`). The installed APK (Section 29 step 5) has the first Point and ask widget; the Auto default, the staged Yes card and "Ask Tony" in the share sheet are on the phone now: APK built from main 03db96c (`tauri android build --apk --target aarch64 --debug`, 874 MB), `adb install -r` Success on the S22 (SM-S901W) 13:09, app up, crash buffer empty. Not tried by hand yet: a camera snap, a share to Tony.
+- **11-29 last job, step 1 (Bionic):** the logon load is stopped in `G:i-startup\start-ai-stack.ps1` (not in git; the other session's note is on `fix/bionic-skip-tony-on-engine`). Checked users of Bionic: gateway llm_chat (organize, /llm/json, OCR fallback) had no model set and could JIT-load one into Bionic, so it now goes to Tony's engine while engine + route_tony are on (`engine_chat_target`, cached 10 s); embeddings / memory search already use the CPU embedder on :1237; Bionic stayed empty 12:50-13:10 through an app restart and live looks. Monday: audit the desktop app's providers.json "lmstudio" + "verifier" (qwen3-8b) entries and AnythingLLM's LLM provider for paths that still call Bionic.
 - **Bionic duplicate at logon:** fixed on `fix/bionic-skip-tony-on-engine` (cace1a5, `G:\ai-startup\start-ai-stack.ps1` skips Tony on Bionic while engine + route_tony are on); not merged, not seen at a real logon yet.
 
 ## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; run by `claude/login-widget-navigation-8ae672`)
@@ -469,7 +470,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 13:09 by `python scripts/update_status.py`._
+_Refreshed 2026-11-29 13:28 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
@@ -485,10 +486,10 @@ _Refreshed 2026-11-29 13:09 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `737250d` 2026-11-29 docs(status): S33 phone APK installed on the S22
 - `03db96c` 2026-11-29 docs(status): S33 Tony Vision live (gateway + app restarted on main 4b39c50)
 - `4b39c50` 2026-11-29 Merge main (abbe49b) into Section 33 Tony Vision
 - `6051fb4` 2026-11-29 feat(vision): Tony Vision uses Tony's own model (--mmproj), no second model
 - `f12339a` 2026-11-29 Merge main (5ee0ab9) into Section 33 vision
 - `6900e03` 2026-11-28 docs(status): S33 vision merged into main 11bcb11 and pushed
-- `11bcb11` 2026-11-28 Merge main (1ff069b) into Section 33 vision
 <!-- /AUTO:BRANCHES -->

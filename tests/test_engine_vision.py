@@ -322,5 +322,31 @@ class FinanceOcr(unittest.TestCase):
             self.assertNotIn("image_url", json.dumps(call.args[0]))
 
 
+class GatewayCallsSkipBionic(unittest.TestCase):
+    """Step 1 (11-29): with Tony on the engine, the gateway's own model calls go there, not Bionic."""
+
+    def test_llm_chat_goes_to_the_engine_when_tony_is_on_it(self):
+        import command_center_api as cc
+        seen = []
+        with mock.patch.object(cc, "engine_chat_target", return_value=("http://127.0.0.1:1238/v1", "qwen/qwen3.5-9b")), \
+                mock.patch.object(cc, "_pick_model", side_effect=AssertionError("never asks Bionic")), \
+                mock.patch.object(cc, "wait_gpu"), mock.patch.object(cc, "gpu_maintenance", return_value=False), \
+                mock.patch.object(cc, "_http_json", side_effect=lambda url, body, timeout: seen.append((url, body["model"])) or {"choices": [{"message": {"content": "ok"}}]}):
+            self.assertEqual(cc.llm_chat([{"role": "user", "content": "hi"}]), "ok")
+        self.assertEqual(seen, [("http://127.0.0.1:1238/v1/chat/completions", "qwen/qwen3.5-9b")])
+
+    def test_off_or_down_keeps_the_configured_server(self):
+        import command_center_api as cc
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cc, "APP_CFG_DIR", Path(d)):
+            cc._ENGINE_TARGET.update(at=0.0, value=None)
+            self.assertIsNone(cc.engine_chat_target(now=1000.0), "engine.json off by default")
+            le.save_settings(le.EngineSettings(enabled=True, route_tony=True), Path(d))
+            with mock.patch.object(le.Engine, "health", return_value="down"):
+                self.assertIsNone(cc.engine_chat_target(now=2000.0))
+            with mock.patch.object(le.Engine, "health", return_value="ok"):
+                self.assertEqual(cc.engine_chat_target(now=3000.0), ("http://127.0.0.1:1238/v1", "qwen/qwen3.5-9b"))
+            cc._ENGINE_TARGET.update(at=0.0, value=None)
+
+
 if __name__ == "__main__":
     unittest.main()

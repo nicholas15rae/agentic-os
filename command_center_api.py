@@ -547,6 +547,30 @@ def require_loopback(request: Any) -> None:
         raise HTTPException(403, "Only the desktop app on this machine may call this endpoint.")
 
 
+_ENGINE_TARGET: dict[str, Any] = {"at": 0.0, "value": None}
+
+
+def engine_chat_target(now: Optional[float] = None) -> Optional[tuple[str, str]]:
+    """(base_url, model) of Tony's built-in engine when it serves him (engine.json enabled +
+    route_tony) and answers; else None. The gateway's own model calls (organize, /llm/json, the OCR
+    fallback) then go to the engine instead of Bionic, where a call with no model loaded would
+    JIT-load a second copy of a big model next to Tony's (11-29: 4.7 GB). Cached 10 s."""
+    now = time.monotonic() if now is None else now
+    if now - _ENGINE_TARGET["at"] < 10:
+        return _ENGINE_TARGET["value"]
+    value = None
+    try:
+        from engine import llama_engine as le
+
+        s = le.load_settings(Path(APP_CFG_DIR))  # the gateway's own config dir (tests repoint it)
+        if s.enabled and s.route_tony and le.Engine(s).health() == "ok":
+            value = (s.base_url, s.alias)
+    except Exception:
+        value = None
+    _ENGINE_TARGET.update(at=now, value=value)
+    return value
+
+
 def llm_chat(messages: list[dict], *, model: str = "", max_tokens: int = 1200, temperature: float = 0.2, gpu_wait: Optional[float] = GPU_STALE_SECS, think: bool = False) -> str:
     """One non-streaming chat completion. Reasoning is off unless `think=True`: a thinking model
     (Qwen3.5) otherwise spends 13-90 s and most of the token budget on hidden reasoning. Both flags
@@ -557,8 +581,13 @@ def llm_chat(messages: list[dict], *, model: str = "", max_tokens: int = 1200, t
     if gpu_maintenance():
         raise GpuMaintenance("the desktop is testing or swapping models on the GPU; try again in a few minutes")
     cfg = load_config()["llm"]
-    body = _chat_body(messages, _pick_model(model or cfg["model"]), max_tokens=max_tokens, temperature=temperature, think=think, stream=False)
-    out = _http_json(f"{cfg['baseUrl'].rstrip('/')}/chat/completions", body, timeout=cfg.get("timeoutSecs", 120))
+    eng = engine_chat_target()
+    if eng:  # Tony's engine serves the gateway's calls too: never JIT-load a model into Bionic
+        base, chosen = eng[0], eng[1]
+    else:
+        base, chosen = cfg["baseUrl"], _pick_model(model or cfg["model"])
+    body = _chat_body(messages, chosen, max_tokens=max_tokens, temperature=temperature, think=think, stream=False)
+    out = _http_json(f"{base.rstrip('/')}/chat/completions", body, timeout=cfg.get("timeoutSecs", 120))
     return out["choices"][0]["message"]["content"] or ""
 
 

@@ -17,7 +17,7 @@ delete a model. The phone keeps talking to Tony through the gateway as before.
   POST /api/engine/reclaim           GPU baton: bring the same model back, warm
   GET  /api/engine/docs/search?q=    the doc store (not the vault)
   GET  /api/engine/watchdog          the last watchdog events
-  /api/engine/vision/*               Tony's vision (Section 33): status, settings, models, look, unload
+  /api/engine/vision/*               Tony Vision (Section 33): status, look (engine.json `vision` = --mmproj)
 
 boot() (called by server.py when it runs as the gateway): starts the watchdog thread, and, only
 when engine.json has enabled=true, starts the engine with its configured model (Tony's). With the
@@ -376,13 +376,6 @@ def boot() -> dict:
             except Exception as e:
                 started = {"error": str(e)[:300]}
     threading.Thread(target=Watchdog().run, daemon=True, name="engine-watchdog").start()
-    # Section 33: with vision on, its idle unload (also brings Tony back after a look cut short).
-    try:
-        from engine import vision
-        if vision.load_settings().enabled:
-            vision.start_sweeper()
-    except Exception:
-        pass
     return {"enabled": s.enabled, "started": started}
 
 

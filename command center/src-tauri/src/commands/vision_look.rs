@@ -2,9 +2,10 @@
 //! `vision` server, granted to Tony only.
 //!
 //! It takes a screenshot of the desktop (or an image already in the app, by its file id) and asks
-//! the local vision model about it, through the gateway's `/api/engine/vision/look`
-//! (engine/vision.py: the VL model loads on demand on the built-in engine, unloads when idle, and
-//! steps Tony's model aside on a 3060 only for the look).
+//! Tony's OWN model about it (his engine with its projector, the Vision switch in Settings → Engine
+//! / Models; no second model), through the gateway's `/api/engine/vision/look` (engine/vision.py).
+//! `auto` describes only what is visible and stages one next step (Finance, an estimate, a
+//! translation, a script) for Nic's yes: nothing is logged, sent or saved by a look.
 //!
 //! Privacy: the request goes to a loopback gateway / sidecar only (never over the mesh, kill
 //! switch or not), the tool has no path argument (so it can't be pointed into the ID vault; the
@@ -19,9 +20,9 @@ use super::dispatch::DispatchState;
 pub(crate) const SERVER: &str = "vision";
 pub(crate) const TOOL: &str = "vision.look";
 /// What a look is for (engine/vision.py `PURPOSES`).
-pub(crate) const PURPOSES: [&str; 6] = ["ask", "translate", "receipt", "measure", "script", "chart"];
-/// A swap on the 3060 (Tony out, the VL model in, the answer, Tony back) can take a minute or two.
-const LOOK_SECS: u64 = 300;
+pub(crate) const PURPOSES: [&str; 7] = ["auto", "ask", "translate", "receipt", "measure", "script", "chart"];
+/// Two image requests on Tony's engine (describe, then the staged step): seconds, not minutes.
+const LOOK_SECS: u64 = 120;
 /// Tony's tool answer stays under this many characters.
 const MAX_CHARS: usize = 1500;
 
@@ -61,7 +62,7 @@ pub(crate) fn purpose_of(norm: &str) -> &'static str {
             (r(r"\b(script|sides|screenplay|scene pages?)\b"), "script"),
         ]
     });
-    p.iter().find(|(re, _)| re.is_match(norm)).map(|(_, k)| *k).unwrap_or("ask")
+    p.iter().find(|(re, _)| re.is_match(norm)).map(|(_, k)| *k).unwrap_or("auto")
 }
 
 /// "what's on my screen", "look at my screen", "translate what's on my screen", "read this chart
@@ -85,7 +86,7 @@ pub(crate) fn plan(original: &str, tools: &[super::mcp::ToolInfo]) -> Option<(St
 pub(crate) fn body(args: &Value) -> Result<Value, String> {
     let s = |k: &str| args.get(k).and_then(|v| v.as_str()).map(str::trim).unwrap_or("").to_string();
     let source = Some(s("source").to_ascii_lowercase()).filter(|x| !x.is_empty()).unwrap_or_else(|| "screen".into());
-    let purpose = Some(s("purpose").to_ascii_lowercase()).filter(|x| !x.is_empty()).unwrap_or_else(|| "ask".into());
+    let purpose = Some(s("purpose").to_ascii_lowercase()).filter(|x| !x.is_empty()).unwrap_or_else(|| "auto".into());
     if !PURPOSES.contains(&purpose.as_str()) {
         return Err(format!("vision.look: purpose must be one of {}", PURPOSES.join(", ")));
     }
@@ -112,31 +113,48 @@ pub(crate) fn body(args: &Value) -> Result<Value, String> {
     Ok(b)
 }
 
-/// The gateway's answer → Tony's tool text (pure): the answer, the purpose's key fields, and what
-/// he must not do with it.
+/// The gateway's answer → Tony's tool text (pure): what he saw, the staged next step with its
+/// draft, and the rules (describe only what is in the image; do nothing until Nic says yes).
 pub(crate) fn summary(v: &Value) -> String {
-    let purpose = v["purpose"].as_str().unwrap_or("ask");
+    let purpose = v["purpose"].as_str().unwrap_or("auto");
     let mut out = format!("VISION LOOK ({purpose}): {}", v["answer"].as_str().unwrap_or("").trim());
+    out.push_str("\nSay only what is in the image; never add details it doesn't show.");
     let d = &v["draft"];
-    match purpose {
+    let step = v["next"]["step"].as_str();
+    if let Some(offer) = v["next"]["offer"].as_str() {
+        out.push_str(&format!("\nSTAGED, NOT DONE: offer \"{offer}\" and do nothing until Nic says yes."));
+    }
+    match step.unwrap_or(purpose) {
         "translate" => {
-            if let Some(o) = d["original"].as_str().filter(|o| !o.trim().is_empty()) {
-                out.push_str(&format!("\nOriginal ({}): {}", d["language"].as_str().unwrap_or("?"), o.trim()));
+            if let Some(tr) = d["translation"].as_str().filter(|x| !x.trim().is_empty()) {
+                out.push_str(&format!("\nOn yes, say the translation ({} → English): {}", d["language"].as_str().unwrap_or("?"), tr.trim()));
             }
         }
-        "receipt" => out.push_str("\nThis is a DRAFT: nothing is logged. Tell Nic the vendor, date and total, and that he logs it from Finance → Scan."),
-        "measure" => out.push_str("\nRough numbers from a photo: say so, and that he measures on site before quoting. Nothing is sent to a client."),
-        "script" => {
-            if let Some(t) = d["text"].as_str() {
-                out.push_str("\nScript text:\n");
-                out.push_str(t);
+        "finance" | "receipt" => out.push_str(&format!(
+            "\nOn yes: the receipt draft (vendor {}, date {}, total {}) is logged from the Point and ask card or Finance → Scan; you can't log it yourself.",
+            d["fields"]["vendor"].as_str().unwrap_or("?"),
+            d["fields"]["date"].as_str().unwrap_or("?"),
+            d["fields"]["total"].as_f64().map(|x| format!("{x:.2}")).unwrap_or_else(|| "?".into())
+        )),
+        "estimate" | "measure" => {
+            let est: Vec<String> = d["estimates"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|e| !e["value"].is_null())
+                .map(|e| format!("{} {} {}", e["what"].as_str().unwrap_or("?"), e["value"], e["unit"].as_str().unwrap_or("")))
+                .collect();
+            let nums = if est.is_empty() { "none: no scale reference".to_string() } else { est.join("; ") };
+            out.push_str(&format!("\nOn yes, give the rough numbers ({nums}) and say: {}", d["caveat"].as_str().unwrap_or("measure on site before quoting")));
+        }
+        "scene-reader" | "script" => {
+            if let Some(tx) = d["text"].as_str() {
+                out.push_str("\nOn yes, the script text (Scene Reader takes it from the Point and ask card):\n");
+                out.push_str(tx);
             }
         }
         "chart" => out.push_str("\nREAD-ONLY: describe the chart; never recommend a trade or place an order."),
         _ => {}
-    }
-    if v["swappedTony"].as_bool() == Some(true) {
-        out.push_str("\n(The vision model swapped in for this look; Tony's model is back.)");
     }
     out.chars().take(MAX_CHARS).collect()
 }
@@ -166,7 +184,7 @@ mod tests {
 
     #[test]
     fn args_are_validated_and_never_take_a_path() {
-        assert_eq!(body(&json!({})).unwrap(), json!({"purpose": "ask", "question": "", "lang": "English", "source": "screen"}));
+        assert_eq!(body(&json!({})).unwrap(), json!({"purpose": "auto", "question": "", "lang": "English", "source": "screen"}));
         let b = body(&json!({"source": "file", "file_id": "ABCDEF0123456789abcdef0123456789", "purpose": "receipt"})).unwrap();
         assert_eq!(b["fileId"], "abcdef0123456789abcdef0123456789");
         assert!(b.get("source").is_none());
@@ -188,9 +206,9 @@ mod tests {
     fn screen_lines_plan_a_look_with_the_right_purpose() {
         let tools = super::super::mcp::builtin_tools(SERVER);
         for (t, p) in [
-            ("what's on my screen?", "ask"),
-            ("Tony, look at my screen", "ask"),
-            ("what am I looking at", "ask"),
+            ("what's on my screen?", "auto"),
+            ("Tony, look at my screen", "auto"),
+            ("what am I looking at", "auto"),
             ("translate what's on my screen", "translate"),
             ("read this chart on my screen", "chart"),
             ("check the receipt on my screen", "receipt"),
@@ -219,12 +237,21 @@ mod tests {
     #[test]
     fn summaries_carry_the_rules() {
         let chart = summary(&json!({"purpose": "chart", "answer": "SPY, 1D: trend up.", "draft": {"readOnly": true}}));
-        assert!(chart.contains("never recommend a trade") && chart.contains("SPY"));
-        let r = summary(&json!({"purpose": "receipt", "answer": "Esso, total 56.50.", "draft": {}}));
-        assert!(r.contains("nothing is logged"));
-        let s = summary(&json!({"purpose": "script", "answer": "Read 3 lines.", "draft": {"text": "MARA\nYou're late.".to_string() + &"x".repeat(3000)}}));
+        assert!(chart.contains("never recommend a trade") && chart.contains("SPY") && chart.contains("only what is in the image"));
+        let r = summary(&json!({"purpose": "auto", "answer": "A Home Hardware receipt. Want me to log it in Finance?",
+            "next": {"step": "finance", "offer": "Want me to log it in Finance?", "staged": true},
+            "draft": {"fields": {"vendor": "HOME HARDWARE", "date": "2026-11-27", "total": 57.02}}}));
+        assert!(r.contains("STAGED, NOT DONE") && r.contains("total 57.02") && r.contains("can't log it yourself"), "{r}");
+        let t = summary(&json!({"purpose": "auto", "answer": "A French exit sign. Want the translation into English?",
+            "next": {"step": "translate", "offer": "Want the translation into English?"}, "draft": {"language": "French", "translation": "EMERGENCY EXIT"}}));
+        assert!(t.contains("On yes, say the translation (French → English): EMERGENCY EXIT"), "{t}");
+        let w = summary(&json!({"purpose": "auto", "answer": "A brick wall.", "next": {"step": "estimate", "offer": "Want me to draft a rough estimate?"},
+            "draft": {"estimates": [{"what": "visible width", "value": 6, "unit": "ft"}, {"what": "height", "value": null, "unit": "ft"}], "caveat": "Measure on site before quoting."}}));
+        assert!(w.contains("visible width 6 ft") && !w.contains("height") && w.contains("Measure on site"), "{w}");
+        let s = summary(&json!({"purpose": "script", "answer": "Read 3 lines.", "next": {"step": "scene-reader", "offer": "Want it as a script for Scene Reader?"},
+            "draft": {"text": "MARA\nYou're late.".to_string() + &"x".repeat(3000)}}));
         assert!(s.contains("MARA") && s.chars().count() <= MAX_CHARS);
-        let t = summary(&json!({"purpose": "translate", "answer": "It's in French: Exit", "draft": {"language": "French", "original": "Sortie"}, "swappedTony": true}));
-        assert!(t.contains("Original (French): Sortie") && t.contains("swapped in"));
+        let plain = summary(&json!({"purpose": "auto", "answer": "A plain grey background.", "next": null, "draft": null}));
+        assert!(!plain.contains("STAGED"));
     }
 }

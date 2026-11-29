@@ -72,7 +72,7 @@ class ArgsTests(unittest.TestCase):
         self.assertNotIn("--slot-save-path", a)
         self.assertNotIn("--jinja", a)
         self.assertIn("off", a[a.index("-fa") + 1])
-        self.assertEqual(a[a.index("--mmproj") + 1], "p.gguf")
+        self.assertNotIn("--mmproj", a, "a projector path alone never turns vision on (engine.json `vision`)")
         self.assertEqual(a[a.index("-m") + 1], "x.gguf")
         self.assertEqual(a[a.index("-t") + 1], "6")
 

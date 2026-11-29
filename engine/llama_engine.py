@@ -58,7 +58,11 @@ class EngineSettings:
     port: int = 1238
     model_path: str = str(TONY_GGUF)
     alias: str = TONY_ALIAS
-    mmproj: str = ""                     # vision projector (optional, later: OCR)
+    # Tony Vision (Section 33): Tony's own model reads images through its projector (--mmproj), no
+    # second model. OFF by default; `mmproj` "" = the projector in the model's own folder (same
+    # source as the model: lmstudio-community ships mmproj-Qwen3.5-9B-BF16.gguf beside the GGUF).
+    vision: bool = False
+    mmproj: str = ""
     ctx: int = 32768                     # total context, shared by the slots
     parallel: int = 2
     gpu_layers: int = 999                # all of them
@@ -144,6 +148,19 @@ def save_settings(s: EngineSettings, cfg_dir: Optional[Path] = None) -> Path:
     return p
 
 
+def projector_for(s: EngineSettings, model_path: str = "") -> str:
+    """The vision projector for this model: `s.mmproj` when set, else the one mmproj*.gguf in the
+    model's own folder (one source per folder; two candidates = ambiguous, none used)."""
+    if s.mmproj:
+        return s.mmproj if Path(s.mmproj).is_file() else ""
+    folder = Path(model_path or s.model_path).parent
+    try:
+        found = sorted(p for p in folder.glob("*.gguf") if p.name.lower().startswith("mmproj"))
+    except OSError:
+        return ""
+    return str(found[0]) if len(found) == 1 else ""
+
+
 def build_args(s: EngineSettings, model_path: Optional[str] = None, slots_dir: Optional[Path] = None) -> list[str]:
     """llama-server's command line (without the exe). `slots_dir`: the starting engine's own slot
     folder (default: the module's DATA_DIR/slots), so an engine with its own data dir never points
@@ -160,8 +177,9 @@ def build_args(s: EngineSettings, model_path: Optional[str] = None, slots_dir: O
         a += ["--cache-reuse", str(s.cache_reuse)]
     if s.prompt_cache:
         a += ["--slot-save-path", str(slots_dir or (DATA_DIR / "slots"))]
-    if s.mmproj:
-        a += ["--mmproj", s.mmproj]
+    proj = projector_for(s, model_path or s.model_path) if s.vision else ""
+    if proj:
+        a += ["--mmproj", proj]
     if s.threads > 0:
         a += ["-t", str(s.threads)]
     return a + list(s.extra_args)
@@ -213,7 +231,10 @@ class Engine:
 
     def status(self) -> dict:
         info = self._pid_info() or {}
-        return {"enabled": self.s.enabled, "health": self.health(), "baseUrl": self.s.base_url,
+        args = info.get("args") or []
+        return {"vision": self.s.vision, "visionLoaded": "--mmproj" in args,
+                "projector": args[args.index("--mmproj") + 1] if "--mmproj" in args[:-1] else projector_for(self.s),
+                "enabled": self.s.enabled, "health": self.health(), "baseUrl": self.s.base_url,
                 "pid": info.get("pid"), "model": info.get("model"), "alias": info.get("alias"),
                 "startedAt": info.get("startedAt")}
 

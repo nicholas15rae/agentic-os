@@ -29,11 +29,12 @@ type Stage = { s: "idle" } | { s: "camera" } | { s: "countdown"; n: number } | {
 
 /**
  * Section 33, "point and ask": snap a photo, take a screenshot (desktop) or upload an image, and
- * ask Tony's local vision model about it. Images stay on this PC; nothing is kept unless "Keep
- * image" is on. Drafts (receipt, quote, script) are never saved or sent without a click.
+ * Tony's own model looks at it. Auto: he says what it is and offers the next step, staged: the
+ * draft opens only on "Yes", and a receipt is logged only on its own confirm card. Images stay on
+ * this PC; nothing is kept unless "Keep image" is on.
  */
 export default function PointAndAsk({ config, setConfig }: WidgetProps<Config>) {
-  const purpose = config.purpose ?? "ask";
+  const purpose = config.purpose ?? "auto";
   const info = purposeInfo(purpose);
   const [question, setQuestion] = useState("");
   const [keep, setKeep] = useState(info.keepByDefault);
@@ -164,20 +165,48 @@ function Result({ r, preview, onAgain }: { r: VisionLookResult; preview?: string
           {r.answer}
         </p>
       </div>
-      {r.purpose === "translate" && r.draft && <TranslateView d={r.draft as TranslateDraft} copy={copy} />}
-      {r.purpose === "receipt" && r.draft && <ReceiptView d={r.draft as ReceiptDraft} imageFileId={r.kept?.id} />}
-      {r.purpose === "measure" && r.draft && <MeasureView d={r.draft as MeasureDraft} copy={copy} />}
-      {r.purpose === "script" && r.draft && <ScriptView text={(r.draft as { text: string }).text} copy={copy} />}
-      {r.purpose === "chart" && r.draft && <ChartView d={r.draft as ChartDraft} />}
+      <Staged r={r} copy={copy} />
       <div className="flex flex-wrap items-center gap-2 fs-11 text-ink-3">
-        {r.seconds && <span>{r.seconds.load > 0 ? `loaded in ${r.seconds.load} s · ` : ""}answered in {r.seconds.answer} s</span>}
-        {r.swappedTony && <span>· Tony's model stepped aside and is back</span>}
+        {r.seconds != null && <span>{r.seconds} s</span>}
         <span>· {r.kept ? "image kept in the app" : "image not kept"}</span>
         {r.keptError && <span className="text-amber">· couldn't keep it: {r.keptError}</span>}
         <button className="ml-auto pill-glass" onClick={onAgain}>
           <RotateCcw size={13} /> New look
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The draft for what Tony offered. A staged step waits for "Yes" (a receipt goes straight to its
+ * own confirm card, which is the yes); a named purpose shows its draft at once.
+ */
+function Staged({ r, copy }: { r: VisionLookResult; copy: (t: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  if (!r.draft) return null;
+  const purpose = r.next?.purpose ?? r.purpose;
+  const view = (
+    <>
+      {purpose === "translate" && <TranslateView d={r.draft as TranslateDraft} copy={copy} />}
+      {purpose === "receipt" && <ReceiptView d={r.draft as ReceiptDraft} imageFileId={r.kept?.id} />}
+      {purpose === "measure" && <MeasureView d={r.draft as MeasureDraft} copy={copy} />}
+      {purpose === "script" && <ScriptView text={(r.draft as { text: string }).text} copy={copy} />}
+      {purpose === "chart" && <ChartView d={r.draft as ChartDraft} />}
+    </>
+  );
+  if (!r.next || r.next.step === "finance" || open) return view;
+  if (declined) return <p className="fs-12 text-ink-3">Left it there.</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2 r-8 border border-teal/40 p-2 fs-13">
+      <span className="text-ink">{r.next.offer}</span>
+      <button className="pill-primary" onClick={() => setOpen(true)}>
+        Yes
+      </button>
+      <button className="pill-glass" onClick={() => setDeclined(true)}>
+        No
+      </button>
     </div>
   );
 }

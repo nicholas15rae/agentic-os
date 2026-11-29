@@ -1,25 +1,23 @@
-"""HTTP routes for Tony's vision (Section 33). engine/vision.py has the rules.
+"""HTTP routes for Tony Vision (Section 33). engine/vision.py has the rules.
+
+Tony's own model reads the images (his engine with --mmproj, the Vision switch in Settings → Engine
+/ Models, engine.json `vision`). There is no second model, so nothing here loads or unloads.
 
 Desktop (loopback only, under the engine router so the app's `engine_call` and the sidecar serve
 them too):
-  GET  /api/engine/vision/status       loaded / model / projector / idle timer / swap
-  GET  /api/engine/vision/settings     vision.json (defaults filled in)
-  PUT  /api/engine/vision/settings     validated; Nic's on/off switch
-  GET  /api/engine/vision/models       VL models with their projector, best first
-  POST /api/engine/vision/look         {image | fileId | source:"screen", purpose, question, lang, kind, save}
-  POST /api/engine/vision/unload       unload now (and bring Tony back after a swap)
+  GET  /api/engine/vision/status       Vision switch, projector, ready or why not
+  POST /api/engine/vision/look         {image | fileId | source:"screen", purpose (auto), question, lang, kind, save}
 
 Phone (the gateway's token middleware guards every /api route on the mesh):
-  GET  /api/vision/status              enabled + loaded only (no paths)
+  GET  /api/vision/status              ready + why not (no paths)
   POST /api/vision/look                the same look, except `source: "screen"` (desktop only)
 
 An image is read into memory, looked at and dropped. It is written to disk only when the caller
-asks to keep it (`save: true`), and then only into the app's own file store, as one of "images
-already in the app". The vault is never read.
+asks to keep it (`save: true`), and then only into the app's own file store. The vault is never read.
+The answer offers a next step (`next`, staged): nothing is logged, sent or saved by a look.
 """
 from __future__ import annotations
 
-import dataclasses
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -76,18 +74,16 @@ def image_from(body: dict, *, local: bool) -> tuple[bytes, str, bool]:
 def run_look(body: dict, *, local: bool) -> dict:
     if not isinstance(body, dict):
         raise HTTPException(400, "expected a JSON object")
-    v = vz.shared()
-    vz.start_sweeper()
     try:
         data, source, in_app = image_from(body, local=local)
-        out = v.look(data, purpose=str(body.get("purpose") or "ask"), question=str(body.get("question") or ""),
-                     lang=str(body.get("lang") or "English"), kind=str(body.get("kind") or "receipt"), source=source)
+        out = vz.shared().look(data, purpose=str(body.get("purpose") or "auto"), question=str(body.get("question") or ""),
+                               lang=str(body.get("lang") or "English"), kind=str(body.get("kind") or "receipt"), source=source)
     except vz.VisionRefused as e:
         raise HTTPException(409, str(e))
     out["kept"] = None
     if body.get("save") and not in_app:
         try:
-            prepared, mime = vz.prepare_image(data, v.s.max_image_mb)
+            prepared, mime = vz.prepare_image(data, vz.MAX_IMAGE_MB)
             name = f"vision-{out['purpose']}-{datetime.now().strftime('%Y-%m-%d-%H%M%S')}.{mime.split('/')[1]}"
             out["kept"] = _cc()._store_upload(prepared, mime, name)
         except Exception as e:  # the answer stands; say why the copy wasn't kept
@@ -103,48 +99,10 @@ def status(request: Request):
     return vz.shared().status()
 
 
-@desktop.get("/settings")
-def get_settings(request: Request):
-    _guard(request)
-    return dataclasses.asdict(vz.load_settings())
-
-
-@desktop.put("/settings")
-def put_settings(request: Request, body: dict):
-    _guard(request)
-    known = {f.name for f in dataclasses.fields(vz.VisionSettings)}
-    unknown = set(body) - known
-    if unknown:
-        raise HTTPException(400, f"unknown settings: {sorted(unknown)}")
-    try:
-        s = vz.VisionSettings(**{**dataclasses.asdict(vz.load_settings()), **body})
-        vz.save_settings(s)
-    except (TypeError, ValueError) as e:
-        raise HTTPException(400, str(e))
-    if not s.enabled:  # switched off: nothing stays loaded
-        try:
-            vz.shared().unload()
-        except Exception:
-            pass
-    return dataclasses.asdict(s)
-
-
-@desktop.get("/models")
-def models(request: Request):
-    _guard(request)
-    return {"candidates": vz.candidates()}
-
-
 @desktop.post("/look")
 def look_desktop(request: Request, body: dict):
     _guard(request)
     return run_look(body, local=True)
-
-
-@desktop.post("/unload")
-def unload(request: Request):
-    _guard(request)
-    return {"unloaded": vz.shared().unload()}
 
 
 # ── phone ───────────────────────────────────────────────────────────────────
@@ -152,8 +110,7 @@ def unload(request: Request):
 @router.get("/status")
 def phone_status(request: Request) -> dict[str, Any]:
     st = vz.shared().status()
-    return {"enabled": st["enabled"], "loaded": st["loaded"], "problem": st["problem"],
-            "desktop": _cc().is_loopback_request(request)}
+    return {"ready": st["ready"], "problem": st["problem"], "desktop": _cc().is_loopback_request(request)}
 
 
 @router.post("/look")

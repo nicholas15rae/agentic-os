@@ -1,10 +1,10 @@
 import { engineApi } from "@/features/engine/engine-api";
 import { gateway } from "@/lib/gateway";
 import { isTauri } from "@/lib/platform";
-import type { VisionCandidate, VisionLookRequest, VisionLookResult, VisionSettings, VisionStatus } from "./vision";
+import type { VisionLookRequest, VisionLookResult, VisionStatus } from "./vision";
 
-/** A look can load a model (and on a 3060 swap Tony's out and back): allow a few minutes. */
-const LOOK_MS = 300_000;
+/** Two image requests on Tony's engine (describe, then the staged step). */
+const LOOK_MS = 120_000;
 
 /**
  * One look. Desktop: `/api/engine/vision/look` through Rust (`engine_call`: the gateway, then the
@@ -18,11 +18,12 @@ export function visionLook(req: VisionLookRequest): Promise<VisionLookResult> {
 }
 
 export const visionStatus = () => engineApi<VisionStatus>("/api/engine/vision/status");
-export const visionSettings = () => engineApi<VisionSettings>("/api/engine/vision/settings");
-export const saveVisionSettings = (patch: Partial<VisionSettings>) =>
-  engineApi<VisionSettings>("/api/engine/vision/settings", { method: "PUT", body: JSON.stringify(patch) });
-export const visionModels = () => engineApi<{ candidates: VisionCandidate[] }>("/api/engine/vision/models", { timeoutMs: 60_000 });
-export const visionUnload = () => engineApi<{ unloaded: boolean }>("/api/engine/vision/unload", { method: "POST", timeoutMs: 180_000 });
 
-/** The phone's view: is vision on at all? */
-export const phoneVisionStatus = () => gateway<{ enabled: boolean; loaded: boolean; problem: string | null }>("/api/vision/status");
+/** The Vision switch is engine.json `vision` (Tony's engine adds his projector on its next load). */
+export const setVision = (on: boolean) => engineApi<{ vision: boolean }>("/api/engine/settings", { method: "PUT", body: JSON.stringify({ vision: on }) });
+
+/** Reload Tony's model so the switch applies (~11 s without Tony). */
+export const reloadTony = (modelPath: string) =>
+  engineApi<unknown>("/api/engine/unload", { method: "POST" }).then(() =>
+    engineApi<unknown>("/api/engine/load", { method: "POST", body: JSON.stringify({ path: modelPath }), timeoutMs: 300_000 }),
+  );

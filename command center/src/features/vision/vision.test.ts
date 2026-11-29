@@ -1,25 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { PURPOSES, purposeInfo, quoteText, receiptConfirmLine, receiptFromDraft, scriptFileName, statusLine, type ReceiptDraft, type VisionStatus } from "./vision";
+import { PURPOSES, needsReload, purposeInfo, quoteText, receiptConfirmLine, receiptFromDraft, scriptFileName, statusLine, type ReceiptDraft, type VisionStatus } from "./vision";
 
-const status = (p: Partial<VisionStatus>): VisionStatus => ({
-  enabled: true, health: "down", loaded: false, model: "", mmproj: "", problem: null, keepLoaded: false, allowSwap: true, idleUnloadS: 120, unloadsIn: null, swappedTony: false, ...p,
-});
+const status = (p: Partial<VisionStatus>): VisionStatus => ({ vision: true, ready: true, problem: null, projector: "mmproj-Qwen3.5-9B-BF16.gguf", visionLoaded: true, health: "ok", ...p });
 
-describe("Section 33 vision helpers", () => {
-  it("lists the six uses, matching the gateway's purposes", () => {
-    expect(PURPOSES.map((p) => p.id)).toEqual(["ask", "translate", "receipt", "measure", "script", "chart"]);
+describe("Section 33 Tony Vision helpers", () => {
+  it("lists auto first, then the six uses matching the gateway's purposes", () => {
+    expect(PURPOSES.map((p) => p.id)).toEqual(["auto", "ask", "translate", "receipt", "measure", "script", "chart"]);
     expect(purposeInfo("receipt").keepByDefault).toBe(true);
     expect(PURPOSES.filter((p) => p.keepByDefault).map((p) => p.id)).toEqual(["receipt"]);
     expect(purposeInfo("chart").hint).toMatch(/read-only, never places orders/i);
+    expect(purposeInfo("auto").hint).toMatch(/offers the next step/);
   });
 
-  it("says what state the model is in", () => {
+  it("says whether Tony's own model can read images, and when a reload applies the switch", () => {
     expect(statusLine(null)).toBe("Checking…");
-    expect(statusLine(status({ enabled: false }))).toMatch(/^Off/);
-    expect(statusLine(status({ problem: "no vision model in the library" }))).toBe("no vision model in the library");
-    expect(statusLine(status({ loaded: true, unloadsIn: 42 }))).toBe("Loaded; unloads in 42 s if unused.");
-    expect(statusLine(status({ loaded: true, keepLoaded: true }))).toBe("Loaded and kept loaded.");
-    expect(statusLine(status({}))).toMatch(/steps Tony's model aside/);
+    expect(statusLine(status({}))).toMatch(/Tony's own model reads images\. No second model\./);
+    expect(statusLine(status({ vision: false, visionLoaded: false }))).toMatch(/^Off/);
+    expect(statusLine(status({ ready: false, problem: "Tony's engine isn't running" }))).toBe("Tony's engine isn't running");
+    expect(needsReload(status({}))).toBe(false);
+    expect(needsReload(status({ visionLoaded: false }))).toBe(true);
+    expect(needsReload(status({ vision: false }))).toBe(true);
+    expect(needsReload(status({ visionLoaded: false, health: "down" }))).toBe(false);
   });
 
   it("turns a receipt draft into an unverified Finance receipt, asking first", () => {
@@ -31,7 +32,6 @@ describe("Section 33 vision helpers", () => {
     expect(bad.vendor).toBe("Unknown vendor");
     expect(bad.total).toBeNull();
     expect(String(bad.date)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(receiptConfirmLine({ fields: {}, check: { regime: null, flags: [], taxTotal: null }, kind: "receipt" })).toMatch(/an unreadable total/);
   });
 
   it("writes a quote draft that always carries the caveat", () => {

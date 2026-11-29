@@ -7,7 +7,7 @@
  * desktop, never a cloud), so the gateway's limits apply.
  */
 
-export type ShareDest = "finance" | "scene-reader" | "director" | "ideas";
+export type ShareDest = "tony" | "finance" | "scene-reader" | "director" | "ideas";
 
 /** One item from the share sheet: a file copied into the app's cache, or plain text / a link. */
 export interface SharedItem {
@@ -20,6 +20,7 @@ export interface SharedItem {
 }
 
 export const DEST_LABEL: Record<ShareDest, string> = {
+  tony: "Ask Tony (he looks)",
   finance: "Finance scan",
   "scene-reader": "Scene Reader (script)",
   director: "Director media",
@@ -41,7 +42,8 @@ export const isLink = (s: string) => /^https?:\/\/\S+$/i.test(s.trim());
 export function destsFor(it: SharedItem): ShareDest[] {
   const mime = it.mime.toLowerCase();
   if (!it.path) return it.text?.trim() ? ["ideas"] : [];
-  if (mime.startsWith("image/")) return FINANCE_WORDS.test(it.name) || !SCRIPT_WORDS.test(it.name) ? ["finance", "director", "ideas"] : ["director", "finance", "ideas"];
+  // Section 33: any photo can go to Tony first (he says what it is and offers the next step).
+  if (mime.startsWith("image/")) return FINANCE_WORDS.test(it.name) ? ["finance", "tony", "director", "ideas"] : SCRIPT_WORDS.test(it.name) ? ["director", "tony", "finance", "ideas"] : ["tony", "finance", "director", "ideas"];
   if (mime === "application/pdf") return SCRIPT_WORDS.test(it.name) && !FINANCE_WORDS.test(it.name) ? ["scene-reader", "finance", "ideas"] : FINANCE_WORDS.test(it.name) ? ["finance", "scene-reader", "ideas"] : ["scene-reader", "finance", "ideas"];
   if (mime.startsWith("video/")) return ["director"];
   if (mime.startsWith("audio/")) return ["director"];

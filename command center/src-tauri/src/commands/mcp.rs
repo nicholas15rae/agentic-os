@@ -61,7 +61,7 @@ pub(crate) fn builtin_tools(id: &str) -> Vec<ToolInfo> {
         "vision" => vec![t(
             id,
             super::vision_look::TOOL,
-            "Look at the desktop screen (source screen) or an app image (source file + file_id) with the local vision model. purpose: ask|translate|receipt|measure|script|chart (chart = read-only description). Slow: loads a model.",
+            "Look at the desktop screen (source screen) or an app image (source file + file_id) with your own vision. purpose: auto (default: describe + offer the next step)|ask|translate|receipt|measure|script|chart (chart = read-only).",
             &["source?", "purpose?", "question?", "file_id?", "lang?"],
         )],
         "system" => vec![t(id, super::infra_status::TOOL, "Is the droplet (over NetBird), gateway, Bionic, speech-to-text, Kokoro, Docker or n8n up? Live up/down + latency. Read-only.", &[])],

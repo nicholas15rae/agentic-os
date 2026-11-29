@@ -136,11 +136,26 @@ def estimate(model_path: str, s: EngineSettings, mmproj: str = "", meta: Optiona
             "kv": f"{s.kv_type_k}/{s.kv_type_v}"}
 
 
-def _engine_mib(v: dict, engine_pid: Optional[int]) -> int:
+def wddm_mib(pid: int, run: Callable = subprocess.run) -> int:
+    """A process's dedicated VRAM from Windows' own GPU counters (MiB, 0 when unknown). nvidia-smi
+    reports N/A per process under WDDM, which made the fit check credit 0 MiB back for our own
+    engine and refuse a reload that fits (Section 33, 11-29: Tony + projector refused at 4.6 GB "free")."""
+    if os.name != "nt" or not pid:
+        return 0
+    cmd = (f"(Get-Counter '\GPU Process Memory(pid_{int(pid)}_*)\Dedicated Usage' -ErrorAction Stop).CounterSamples"
+           " | Measure-Object -Property CookedValue -Sum | ForEach-Object { [int64]$_.Sum }")
+    try:
+        out = run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=15).stdout.strip()
+        return int(out) // MIB if out.isdigit() else 0
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0
+
+
+def _engine_mib(v: dict, engine_pid: Optional[int], wddm: Callable[[int], int] = wddm_mib) -> int:
     for p in v.get("processes", []):
         if engine_pid and p.get("pid") == engine_pid and isinstance(p.get("usedMiB"), int):
             return p["usedMiB"]
-    return 0
+    return wddm(engine_pid) if engine_pid else 0
 
 
 def fit(model_path: str, s: EngineSettings, v: dict, engine_pid: Optional[int] = None,
@@ -179,7 +194,9 @@ class ModelManager:
 
     def check(self, model_path: str) -> dict:
         info = self.engine._pid_info() or {}
-        return fit(model_path, self.engine.s, self._vram(), engine_pid=info.get("pid"), mmproj=self.engine.s.mmproj)
+        from engine.llama_engine import projector_for
+        proj = projector_for(self.engine.s, model_path) if self.engine.s.vision else ""
+        return fit(model_path, self.engine.s, self._vram(), engine_pid=info.get("pid"), mmproj=proj)
 
     def load(self, model_path: str, *, force: bool = False, alias: str = "") -> dict:
         """Swap the engine to `model_path`. Refused when the engine is off (unless `force`, approved

@@ -1,10 +1,11 @@
 /**
- * Tony's vision, "point and ask" (Section 33): types and pure helpers shared by the Point and ask
- * widget, the Settings card and their tests. The model runs on the built-in engine
- * (engine/vision.py): loaded on demand, unloaded when idle, images kept in memory only.
+ * Tony Vision, "point and ask" (Section 33): types and pure helpers shared by the Point and ask
+ * widget, the Settings card, the share sheet and their tests. Tony's OWN model reads the image
+ * (his engine with its projector, engine.json `vision`; no second model). `auto` describes only
+ * what is visible and stages one next step for Nic's yes. Images are kept in memory only.
  */
 
-export type VisionPurpose = "ask" | "translate" | "receipt" | "measure" | "script" | "chart";
+export type VisionPurpose = "auto" | "ask" | "translate" | "receipt" | "measure" | "script" | "chart";
 export type VisionSource = "camera" | "upload" | "screen" | "file";
 
 export interface PurposeInfo {
@@ -19,6 +20,7 @@ export interface PurposeInfo {
 }
 
 export const PURPOSES: readonly PurposeInfo[] = [
+  { id: "auto", label: "Auto", hint: "Tony says what it is and offers the next step (Finance, an estimate, a translation).", ask: "", keepByDefault: false },
   { id: "ask", label: "Ask", hint: "Ask Tony anything about the picture.", ask: "What do you want to know?", keepByDefault: false },
   { id: "translate", label: "Translate", hint: "Language Hub: read a sign, menu or document and translate it.", ask: "", keepByDefault: false },
   { id: "receipt", label: "Receipt", hint: "Finance: read a receipt into a draft you check and log.", ask: "", keepByDefault: true },
@@ -68,66 +70,50 @@ export interface TranslateDraft {
   translation?: string;
 }
 
+/** The next step a look offers: drafted already, done only on Nic's yes. */
+export interface StagedStep {
+  step: "finance" | "estimate" | "translate" | "scene-reader" | "chart";
+  purpose: VisionPurpose;
+  offer: string;
+  staged: true;
+}
+
 export interface VisionLookResult {
   purpose: VisionPurpose;
+  /** auto only: what the image is (receipt, wall, sign, menu, document, chart, script, other). */
+  kind?: string;
+  description?: string;
   answer: string;
   draft: ReceiptDraft | MeasureDraft | ChartDraft | TranslateDraft | { text: string } | null;
+  next: StagedStep | null;
   raw: string;
   source: VisionSource;
-  swappedTony?: boolean;
-  tonyBack?: boolean;
-  seconds?: { load: number; answer: number };
+  seconds?: number;
   kept: { id: string; name: string } | null;
   keptError?: string;
 }
 
-export interface VisionSettings {
-  enabled: boolean;
-  model_path: string;
-  mmproj: string;
-  port: number;
-  ctx: number;
-  gpu_layers: number;
-  idle_unload_s: number;
-  keep_loaded: boolean;
-  allow_swap: boolean;
-  max_image_mb: number;
-  max_tokens: number;
-}
-
+/** `/api/engine/vision/status`: the engine's Vision switch and whether Tony's model has it now. */
 export interface VisionStatus {
-  enabled: boolean;
-  health: string;
-  loaded: boolean;
-  model: string;
-  mmproj: string;
+  vision: boolean;
+  ready: boolean;
   problem: string | null;
-  keepLoaded: boolean;
-  allowSwap: boolean;
-  idleUnloadS: number;
-  unloadsIn: number | null;
-  swappedTony: boolean;
-}
-
-export interface VisionCandidate {
-  path: string;
-  name: string;
-  sizeMiB: number;
-  mmproj: string;
-  visionNamed: boolean;
+  projector: string;
+  visionLoaded: boolean;
+  health: string;
+  model?: string;
 }
 
 /** The status line under the Vision switch. */
 export function statusLine(s: VisionStatus | null): string {
   if (!s) return "Checking…";
-  if (!s.enabled) return "Off. Nothing loads until you turn it on.";
-  if (s.problem) return s.problem;
-  if (s.loaded) {
-    if (s.keepLoaded) return "Loaded and kept loaded.";
-    return s.unloadsIn != null ? `Loaded; unloads in ${s.unloadsIn} s if unused.` : "Loaded.";
-  }
-  return `Ready. Loads on the first look${s.allowSwap ? ", steps Tony's model aside if the card is full" : ""}.`;
+  if (!s.vision) return s.visionLoaded ? "Off; Tony's model still has it until it reloads." : "Off. Tony's model loads without his projector.";
+  if (s.ready) return "On: Tony's own model reads images. No second model.";
+  return s.problem ?? "Not ready.";
 }
+
+/** The Vision switch differs from what Tony's running model was loaded with: a reload applies it. */
+export const needsReload = (s: VisionStatus | null): boolean => !!s && s.health === "ok" && s.vision !== s.visionLoaded;
 
 /** A receipt draft → the Finance receipt it would log (the same shape ScanPanel saves). Pure. */
 export function receiptFromDraft(d: ReceiptDraft, imageFileId?: string): Record<string, unknown> {

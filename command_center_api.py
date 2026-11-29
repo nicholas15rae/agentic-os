@@ -1874,13 +1874,13 @@ def ocr(req: OcrRequest):
     img = (CC_DIR / r["path"]).read_bytes()
     cfg = load_config()["llm"]
     engine = "vision-llm"
-    # Section 33: Tony's vision model on the built-in engine reads it when vision is on (local only;
-    # loaded on demand, unloaded after). Anything it refuses falls through to the paths below.
+    # Section 33: Tony's own model reads it when Vision is on (his engine with --mmproj; local only).
+    # Anything it refuses falls through to the paths below.
     vision_note = None
     try:
         from engine import vision as vz
 
-        if vz.load_settings().enabled:
+        if vz.ready():
             seen = vz.shared().look(img, purpose="receipt", kind=OCR_KINDS[req.kind], source="file")
             fields = vz.json_from(seen["raw"]) or {}
             if fields:

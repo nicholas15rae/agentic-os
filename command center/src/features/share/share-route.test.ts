@@ -4,10 +4,12 @@ import { blocked, defaultDest, destsFor, ideaTitle, scanKindFor, UPLOAD_MAX, VID
 const file = (name: string, mime: string, size = 1000): SharedItem => ({ path: `/cache/shared/${name}`, name, mime, size });
 
 describe("share to Tony: where things go", () => {
-  it("photos and receipts go to the Finance scan first", () => {
-    expect(defaultDest(file("IMG_2041.jpg", "image/jpeg"))).toBe("finance");
+  it("a photo goes to Tony first (he looks), a receipt to the Finance scan (Section 33)", () => {
+    expect(defaultDest(file("IMG_2041.jpg", "image/jpeg"))).toBe("tony");
+    expect(destsFor(file("IMG_2041.jpg", "image/jpeg"))).toEqual(["tony", "finance", "director", "ideas"]);
     expect(defaultDest(file("receipt-costco.png", "image/png"))).toBe("finance");
-    expect(destsFor(file("IMG_2041.jpg", "image/jpeg"))).toContain("director");
+    expect(destsFor(file("receipt-costco.png", "image/png"))).toContain("tony");
+    expect(destsFor(file("Sides - Scene 12.pdf", "application/pdf"))).not.toContain("tony");
   });
 
   it("scripts go to Scene Reader, bills stay Finance", () => {

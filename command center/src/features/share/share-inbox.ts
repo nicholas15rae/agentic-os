@@ -68,6 +68,14 @@ export async function sendItem(it: InboxItem): Promise<string> {
   }
   const blob = await readBlob(it);
   try {
+    if (dest === "tony") {
+      // A look through Tony's own model; the photo isn't stored (Section 33).
+      const { visionLook } = await import("@/features/vision/vision-api");
+      const { blobToDataUrl } = await import("@/features/vision/vision");
+      const r = await visionLook({ image: await blobToDataUrl(blob), source: "upload", purpose: "auto" });
+
+      return `Tony: ${r.answer}`;
+    }
     if (dest === "finance") {
       useShareInbox.setState((s) => ({ scans: [...s.scans, { blob, name: it.name, kind: scanKindFor(it.name) }] }));
       return "Finance scan";

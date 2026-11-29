@@ -1,18 +1,20 @@
 # STATUS
 
-Updated 2026-11-28 20:50. One page for every Claude Code session and branch.
+Updated 2026-11-29 13:30. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
-## HANDOFF: Section 33 Tony vision, "point and ask" (branch `claude/tony-vision-point-ask-714932`), merged into main 11bcb11 and pushed to origin, 11-28 20:55
+## HANDOFF: Section 33 Tony Vision, Tony's own model (branch `claude/tony-vision-point-ask-714932`), updated 11-29 13:30
 
-- Built on top of the S26 merge (0a3cb36). **Vision is ON since 11-28 20:20 (you said try a look):** `vision.json` enabled, model = Tony's Qwen3.5 9B + its projector (Pixtral 12B is estimated at ~9.7 GB, too tight next to what else is on the card). The running gateway is older code, so nothing in the app uses it until this branch is merged and the gateway restarted. Nothing merged or pushed, no rebuild.
-- **Live look (11-28 20:21):** Translate on a French exit sign: exact original + "EMERGENCY EXIT / Do not block this door. / Alarm in case of opening." 20.8 s end to end (12.3 s Tony aside + vision load, 8.4 s answer + unload + Tony back warm); Tony answered 0.18 s after. The first try (20:20) answered too, but Tony's restart failed on a slot-folder path (my test pointed his engine at the gateway's data folder; fixed: an engine uses its own slot folder) and the gateway watchdog brought him back in 6 s (~44 s down). A failed Tony restart now keeps the answer and drops vision's baton note.
-- **Model:** a second llama-server on 127.0.0.1:1239 (own pid file `data/engine/vision/`), a VL GGUF + its mmproj, loaded on the first look. Fits beside Tony: stays until 120 s idle. Doesn't fit (the 3060): steps Tony's engine aside with the GPU baton, answers, unloads, brings Tony back warm. Never while ComfyUI holds the baton; refused (with the reason) when Tony is on LM Studio instead of the engine. "Keep loaded" for a second GPU / 3090.
-- **On disk now:** Pixtral 12B Q4_K_M + projector (7.9 GB, the default pick) and Tony's Qwen3.5 9B + its projector. Qwen2-VL 7B is projector-only (the model file never downloaded). Both full options need the swap on 12 GB.
-- **Inputs:** Point and ask widget (camera snap, upload, desktop screenshot after a 3 s countdown, Keep image), Tony's `vision.look` tool (screenshot or app file id; "what's on my screen" needs no router call), images already in the app (file id), Finance → Scan (the existing OCR uses the vision model first when it's on).
-- **Uses:** Ask, Translate (Language Hub), Receipt (draft → "Log receipt…" confirm card → logged unverified, Undo), Measure (rough, needs a scale reference, quote draft to copy, never sent), Script (text to copy / .txt for Scene Reader), Chart (description only, advice wording scrubbed, no trading code reachable).
-- **Privacy:** images only to a loopback URL (checked; `127.0.0.1.evil.com` refused), in memory only, kept only on "Keep image" (the app's file store); vault paths refused; the Tony tool has no path argument; Finance OCR never sends an image to a non-local LLM URL.
-- Next: gateway restart (Nic, in another chat) so the app's widget, Tony's tool and Finance → Scan reach it; the app needs a rebuild for the widget, Vision card and Tony's tool; a screenshot look from the app (the live test was a file, run detached).
+- **Your call 11-29: no second model.** Tony's own Qwen3.5 9B reads images through his projector on his engine (`--mmproj`). The second-model design (port 1239, baton swap, idle unload, `vision.json`) is gone; `vision.json` is switched off and unused.
+- **Projector:** Tony's source (lmstudio-community/Qwen3.5-9B-GGUF) ships no F16 projector, only `mmproj-Qwen3.5-9B-BF16.gguf`; that file is already beside his model and both files match the repo's sha256. Nothing downloaded, no other source. llama.cpp b12317 has `--mmproj` and loads it ("loaded multimodal model").
+- **Switch:** engine.json `vision` (Settings → Engine / Models → Vision, off by default) adds `--mmproj` with the projector beside Tony's model (or `mmproj` when set); a "Reload Tony's model to apply" button (~11 s). **Live now (11-29 12:55):** Tony's engine runs with the projector (engine.json `vision` true + `mmproj` set, so the running gateway's older code adds it too).
+- **VRAM (Whisper loaded):** 11,818 MiB at first because Bionic had loaded a second copy of Tony at the 11:33 logon (4.7 GB); you said unload it (12:50). Vision off 7,148 MiB → on 8,261 MiB (+1.1 GB), peak during looks 8,318 MiB. **Bionic reloads Tony at logon; that duplicate will be back after a reboot.**
+- **Text speed, 10 turns x 3 runs:** off first token 0.147-0.150 s, reply 0.59-0.66 s; on 0.133-0.146 s, 0.62-0.65 s. No slower.
+- **Looks (auto: describe only what is visible, then stage one next step):** receipt 9.3 s, every field exact (Home Hardware, 2026-11-27, 50.46 + HST 6.56 = 57.02, items, HST 13 % check), offers "log it in Finance?"; French sign 3.9 s, exact original, offers the translation (staged, not spoken); blank grey 1.2 s, "plain gray background", no step; brick wall 7 s: first run invented a 10 ft height (honesty miss) -> prompt now measures only the visible part from a visible reference and says the wall runs past the frame: 6 x 4 ft visible, 24 sq ft (actual about 6.7 x 4.8), offers a rough estimate.
+- **Routes:** phone camera (Point and ask widget, Auto by default) and the phone share sheet ("Ask Tony (he looks)", the photo isn't stored) -> `/api/vision/look` -> Tony's engine; desktop screenshots via Tony's `vision.look` tool; Finance → Scan uses it first. The pendant can post to the same `/api/vision/look` later.
+- **Staged, never done by a look:** the widget opens the draft only on Yes (a receipt goes to its own "Log $X at Y?" card); Tony's tool text says "STAGED, NOT DONE: offer ... do nothing until Nic says yes", then gives the translation / the rough numbers on yes; he can't log a receipt himself.
+- **Fit check fix:** the engine's fit check credited 0 MiB back for Tony's own running engine (nvidia-smi says N/A under WDDM) and refused the reload; it now reads Windows' GPU counter (Tony + projector: 7,379 MiB).
+- **Not live yet:** the gateway and the app run older code: merge, gateway restart, app rebuild. Nothing pushed.
 
 ## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; run by `claude/login-widget-navigation-8ae672`)
 
@@ -240,12 +242,12 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Stop the UI burning GPU | Done | Kill switch merged (8647df7), pushed, app restarted 16:25 on 8647df7 (hidden: GPU 0.00%), bridge restarted 17:17 on the new code. Nothing in flight |
 | Make run_all.py run every trading test | Trading test gate | Finding why the gate takes 9 min (550 s). Uncommitted |
 | Port 46778f9 / kill switch (practical-elbakyan) | Done; session closed | Round 4 fixed in 5a55ebc; merged into main by the GPU session. Round-5 follow-ups listed under Waiting on you |
-| Section 33 Tony vision (claude/tony-vision-point-ask-714932) | Merged into main 11bcb11 and pushed; Vision on, live look passed | Waiting on you: gateway restart (another chat) |
+| Section 33 Tony Vision (claude/tony-vision-point-ask-714932) | Reworked 11-29: Tony's own model + projector, no second model; live on his engine, VRAM/speed measured, 4 test images | Waiting on you: merge, gateway restart, app rebuild |
 | Tony honesty fixes (claude/tony-honesty-6769c2) | 6 test-drive fixes + live-eval fixes, all on | Merged into main 528fcd0 and pushed, app rebuilt + restarted, gateway on main with the engine. Done |
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
-- **S33 vision:** merged into main 11bcb11 and pushed; on, and a live look worked (Tony off the card ~21 s). Restart the gateway (you're doing it in another chat) so the app reaches it. Keep Tony's Qwen3.5 9B as the vision model, or download a smaller dedicated VL model (Qwen2-VL 7B's projector is already on D:) that might fit beside Tony with no swap?
+- **S33 Tony Vision:** merge the 11-29 rework into main, restart the gateway and rebuild the app so voice / phone / widget reach it? And Bionic loads a second copy of Tony at logon (4.7 GB): stop that at logon?
 - **S33 receipts:** the Finance approval tiers aren't built yet, so a receipt from Point and ask always asks first ("Log $X at Y?"), saves it unverified, and offers Undo. Keep that until the tiers land?
 - **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
 - Section 29 (signatures + ID vault): plan `command center/docs/section-29-vault-plan.md`, approved as recommended 11-28 (D1-D6). Steps 1-4 merged into main (11-28, your go; not pushed); live after a desktop rebuild. No real documents stored. Done: step 1 encrypted core (24639e8); step 2 the Signatures and IDs screen in Settings → Business (set up with PIN / Hello and a one-time recovery code, open with the same keypad, add IDs front + back with expiry and reminder, signatures drawn / typed / uploaded, view from memory with the window hidden from screenshots, delete with a second press, Lock, Open Google Wallet). Checked in the browser against an in-memory stand-in with SAMPLE data; the real Rust side only runs after a desktop rebuild. Step 3: watermarked export ("For [purpose] only, [date]" across the image + a band; PDF with every side or PNG of the front), only after a confirmation card, saved to Downloads and logged with its purpose; ID expiry reminders on the desktop (new "ID expiry reminders" notification category; category + expiry only); Tony's read-only `vault.ids` tool (category + expiry only, Tony only). Step 4 backups: the nightly backup already copies vault\ids (still encrypted) into the 14 dated app-data backups on D:; restoring on another PC needs the printed recovery code (Settings → Business shows a Restore box when the key isn't on the PC); Google Drive uploads refuse any vault file. Step 5 phone (on the branch, not merged; needs a desktop rebuild, a gateway restart and an APK to try): off unless you switch it on in the vault's new Phone box. View-only: the phone asks for its fingerprint or PIN, signs the request with the pairing key, and the PC answers sealed end to end (the gateway only relays ciphertext for a minute). The PC must be on with the app running, but needn't be unlocked. Keep on this phone is opt-in per ID, and only if the PC allows it: encrypted in the app's private storage with an Android Keystore key that needs the fingerprint or phone PIN, excluded from Android backup, never in the gallery. Wipe the phone's copy: a signed order the phone obeys on its next contact and confirms. It also deletes itself after 30 days without reaching the PC, and when the PC turns keeping off. Screenshots are blocked while an ID is shown. APK with step 5 installed on the S22 11-29 12:02; not tried yet (needs the desktop rebuild + gateway restart).
@@ -369,6 +371,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 | Suite | Latest | Where / when |
 |---|---|---|
 | Section 29 step 5 phone (claude/login-widget-navigation-8ae672) | tsc clean; vitest 3,680/3,680; security pytest 17/17; cargo lib 1,780 pass, 2 known CRLF (allm, buildhub); Android target `cargo check` clean; APK build OK (Kotlin compiled) and `adb install -r` Success on the S22 | 11-29 12:02 |
+| claude/tony-vision-point-ask-714932 (S33 rework: Tony's own model) | tsc clean; vitest 3,680/3,680; pytest 2,019 pass, 1 skip; cargo lib 1,780 pass, 2 known CRLF (allm, buildhub). Live: VRAM 7,148 -> 8,261 MiB (peak 8,318), text first token 0.13-0.15 s both ways, 4 test images (see the S33 handoff) | 11-29 13:30 |
 | main + S33 vision (merge 11-28 20:50) | tsc clean; vitest 3,647/3,647; pytest 2,020 pass, 1 skip; cargo lib 1,769 pass, 2 known CRLF (allm, buildhub) | 11-28 20:50 |
 | claude/tony-vision-point-ask-714932 (S33 vision) | pytest 2,008 pass, 1 skip (vision 30 new); vitest 3,503/3,503 (5 new); tsc clean; cargo lib 1,720 pass, 6 fail = 2 known CRLF (allm, buildhub) + 4 real-browser timeouts under load (11/11 pass alone); new Rust tests: vision_look 5, mcp + os_core 2. Widget checked in the browser pane (renders, Receipt turns Keep image on). Live look 20:21 passed (see the S33 handoff); engine tests after the slot / reclaim fix 58/58. Not checked: the desktop app (no rebuild), the phone | 11-28 20:35 |
 | Phone APK from claude/login-widget-navigation-8ae672 9f97041 on the S22 (SM-S901W) | `tauri android build --apk --target aarch64 --debug` OK (Kotlin ShareTargetPlugin compiled; 431 MB); `adb install -r` Success; Android lists the app for SEND image/jpeg and application/pdf; VIBRATE granted; app up, polls share-target `pending`, created 7 notification channels, registered action types + action listener; crash buffer empty. Not tried by hand: a real share, the hold gesture, a notification tap | 11-27 20:18 |
@@ -454,13 +457,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 12:02 by `python scripts/update_status.py`._
+_Refreshed 2026-11-29 12:41 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/login-widget-navigation-8ae672` | 1 | `16e5639` 2026-11-29 feat(vault): Section 29 step 5, IDs on the phone | 3 files |
+| `claude/tony-vision-point-ask-714932` | 1 | `f12339a` 2026-11-29 Merge main (5ee0ab9) into Section 33 vision | 20 files |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
@@ -470,10 +473,10 @@ _Refreshed 2026-11-29 12:02 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `abbe49b` 2026-11-29 docs(status): step 5 merged into main, gateway + app restarted
+- `5ee0ab9` 2026-11-29 docs(status): step 5 APK installed on the S22
+- `16e5639` 2026-11-29 feat(vault): Section 29 step 5, IDs on the phone
 - `f08b6fc` 2026-11-28 docs(status): Section 29 steps 1-4 merged into main
 - `947ac4f` 2026-11-28 feat(vault): Section 29 step 4, backups and the Drive guard
 - `803655a` 2026-11-28 feat(vault): Section 29 step 3, watermarked export, expiry reminders, Tony's expiry view
-- `6af6712` 2026-11-28 feat(vault): Section 29 step 2, the Signatures and IDs screen
-- `24639e8` 2026-11-28 feat(vault): Section 29 step 1, the encrypted ID vault core
-- `75a0370` 2026-11-28 docs: Section 29 signatures + ID vault, encryption and PIN plan (proposal, nothing built)
 <!-- /AUTO:BRANCHES -->

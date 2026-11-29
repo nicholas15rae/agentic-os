@@ -2,6 +2,8 @@ import { useWeather } from "@/features/weather/weather-store";
 import { useHealthStore } from "@/features/services/use-health";
 import { gabagoolOn, useCueRun } from "@/features/cues/player";
 import { cmd, isTauri, type CachedStats } from "@/lib/platform";
+import { gateway } from "@/lib/gateway";
+import { isAndroidApp } from "@/stores/settings";
 import { useOs } from "./os-store";
 
 /**
@@ -29,6 +31,12 @@ export function systemLine(st: StatsLike): string {
   return `System (${st.hostname ?? "desktop"}): CPU ${st.cpuPct.toFixed(0)}%, RAM ${(st.memUsedMb / 1024).toFixed(1)}/${(st.memTotalMb / 1024).toFixed(0)} GB${gpu}${net}`;
 }
 
+/** The gateway's `/api/system/stats` (Mortadella) → the System line's input; null without CPU/RAM. Pure. */
+export function remoteStatsLike(r: { hostname?: string | null; cpuPct: number | null; memUsedMb: number | null; memTotalMb: number | null; gpu: StatsLike["gpu"] | null } | null): StatsLike | null {
+  if (!r || r.cpuPct == null || r.memUsedMb == null || r.memTotalMb == null) return null;
+  return { hostname: r.hostname ?? "Mortadella", cpuPct: r.cpuPct, memUsedMb: r.memUsedMb, memTotalMb: r.memTotalMb, gpu: r.gpu ?? null };
+}
+
 export async function liveContext(): Promise<string> {
   const lines: string[] = [];
   const now = new Date();
@@ -48,7 +56,15 @@ export async function liveContext(): Promise<string> {
     if (off.length) lines.push(`Nodes down/off: ${off.join(", ")}`);
   }
 
-  if (isTauri()) {
+  if (isAndroidApp()) {
+    // The phone's Rust side would read the PHONE's CPU / RAM: ask Mortadella through the gateway.
+    try {
+      const s = remoteStatsLike(await gateway("/api/system/stats", { timeoutMs: 4000 }));
+      if (s) lines.push(systemLine(s));
+    } catch {
+      /* stats are best-effort */
+    }
+  } else if (isTauri()) {
     try {
       // The Rust stats cache first (fastpath.json statsCache: a background job every 5 s, so the
       // turn never waits on a live reading); else our own reading, kept 15 s (nvidia-smi is slow).

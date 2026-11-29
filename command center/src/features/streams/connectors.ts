@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Container, Mail, Share2, Workflow } from "lucide-react";
-import { cmd, isTauri, type Platform } from "@/lib/platform";
+import { cmd, type Platform } from "@/lib/platform";
+import { isDesktopApp } from "@/stores/settings";
 
 /**
  * Data-stream connectors. Each one is a tiny adapter returning a uniform
@@ -93,4 +94,5 @@ export const CONNECTORS: Connector[] = [
   },
 ];
 
-export const availableConnectors = () => CONNECTORS.filter((c) => c.platforms.includes(isTauri() ? "desktop" : "pwa"));
+// The Android app is Tauri too, but its Rust side is the phone: it gets the PWA's connectors.
+export const availableConnectors = () => CONNECTORS.filter((c) => c.platforms.includes(isDesktopApp() ? "desktop" : "pwa"));

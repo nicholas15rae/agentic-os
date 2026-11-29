@@ -396,7 +396,11 @@ pub fn is_vault_path(p: &Path) -> bool {
     canon(p).starts_with(canon(dir))
 }
 
-fn store() -> Result<Store, String> {
+pub(crate) fn dir() -> Option<PathBuf> {
+    DIR.get().cloned()
+}
+
+pub(crate) fn store() -> Result<Store, String> {
     Ok(Store { dir: DIR.get().cloned().ok_or("the ID vault isn't ready")? })
 }
 
@@ -404,7 +408,7 @@ fn keychain() -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEY_SERVICE, KEY_ACCOUNT).map_err(|e| e.to_string())
 }
 
-fn keychain_dk() -> Result<Key, String> {
+pub(crate) fn keychain_dk() -> Result<Key, String> {
     let b64 = Zeroizing::new(keychain()?.get_password().map_err(|_| "this PC has no key for the ID vault (restore it with the recovery code)".to_string())?);
     let raw = Zeroizing::new(base64::engine::general_purpose::STANDARD.decode(b64.as_bytes()).map_err(|e| e.to_string())?);
     if raw.len() != 32 {
@@ -424,6 +428,22 @@ fn audit(event: &str, outcome: crate::security::audit::Outcome, detail: Value) {
     use crate::security::audit::Severity;
     let sev = if matches!(outcome, crate::security::audit::Outcome::Failure) { Severity::Warn } else { Severity::Info };
     crate::security::audit::log(event, sev, outcome, Some("vault"), "desktop-ui", detail);
+}
+
+/// For the phone module (source "phone").
+pub(crate) fn audit_pub(event: &str, detail: Value) {
+    use crate::security::audit::{Outcome, Severity};
+    crate::security::audit::log(event, Severity::Info, Outcome::Success, Some("vault"), "phone", detail);
+}
+
+pub(crate) fn audit_fail(event: &str, detail: Value) {
+    use crate::security::audit::{Outcome, Severity};
+    crate::security::audit::log(event, Severity::Warn, Outcome::Failure, Some("vault"), "phone", detail);
+}
+
+/// The vault is open right now (PIN / Hello used within the idle window).
+pub(crate) fn require_open() -> Result<(), String> {
+    with_open(|_, _| Ok(()))
 }
 
 /// Lock: drop the key and the decrypted index (zeroized on drop).

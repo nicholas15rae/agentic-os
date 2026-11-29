@@ -6,6 +6,7 @@ pub mod share_target;
 pub mod haptics;
 pub mod pip;
 pub mod id_vault;
+pub mod vault_phone;
 pub mod agents;
 pub mod alarm;
 pub mod arbiter;

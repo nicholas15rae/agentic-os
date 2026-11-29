@@ -10,13 +10,15 @@ import { PinPad } from "@/features/security/PinPad";
 import { localIso } from "@/features/finance/areas";
 import { ID_CATEGORIES, daysLeft, fileToBase64, isLockedError, vaultApi, type EntryInput, type VaultEntry, type VaultStatus } from "@/features/id-vault/api";
 import { imagePdf, watermark, watermarkLines } from "@/features/id-vault/export";
+import { PhoneAccessBox, PhoneVaultCard } from "./IdVaultPhone";
 
 const err = (e: unknown) => describeSecurityError(e) || String(e instanceof Error ? e.message : e);
 
 /**
  * Settings → Business → Signatures and IDs (Section 29). Encrypted at rest, opened with the keypad
  * PIN or Windows Hello, locks itself after 2 minutes idle and with the app; images are shown from
- * memory only and the window is kept out of screenshots while one is on screen. Desktop only.
+ * memory only and the window is kept out of screenshots while one is on screen. The phone gets
+ * PhoneVaultCard (IdVaultPhone.tsx).
  */
 export function IdVaultCard() {
   const [st, setSt] = useState<VaultStatus | null>(null);
@@ -49,10 +51,11 @@ export function IdVaultCard() {
     return () => window.clearInterval(t);
   }, [refresh]);
 
-  if (!isTauri() || isAndroidApp())
+  if (isAndroidApp()) return <PhoneVaultCard />;
+  if (!isTauri())
     return (
       <Card title="Signatures and IDs">
-        <p className="text-sm text-ink-2">The ID vault is desktop only. (The phone options come in a later step.)</p>
+        <p className="text-sm text-ink-2">The ID vault lives in the desktop app (and the paired phone app).</p>
       </Card>
     );
   if (!st) return null;
@@ -103,6 +106,7 @@ export function IdVaultCard() {
           <a className="pill-glass inline-flex !h-8 fs-11" href="https://wallet.google.com" target="_blank" rel="noreferrer noopener">
             <Wallet size={12} /> Open Google Wallet
           </a>
+          <PhoneAccessBox />
         </div>
       )}
       {msg && <p className="mt-2 fs-11 text-alert">{msg}</p>}

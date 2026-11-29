@@ -262,6 +262,28 @@ class SecurityLayerTests(unittest.TestCase):
         self.assertEqual(codes[-1], 429)
         self.assertEqual(claim("ABCD2345")[0], 404, "wiped after too many wrong codes")
 
+    def test_vault_phone_relay_holds_sealed_answers_once(self):
+        rid = "ab" * 12
+        self.assertEqual(self.call("/api/security/vault/request", body=json.dumps({"id": "zz", "kind": "list"}).encode())[0], 400)
+        self.assertEqual(self.call("/api/security/vault/request", body=json.dumps({"id": rid, "kind": "image", "entry": "e1", "side": "front", "ts": time.time(), "device": "phone", "sig": "cd" * 32}).encode())[0], 200)
+        s, got, _ = self.call("/api/security/vault/requests", method="GET")
+        self.assertEqual((s, [r["id"] for r in got["requests"]]), (200, [rid]))
+        self.assertEqual(self.call("/api/security/vault/requests", method="GET")[1]["requests"], [], "taken once")
+        self.assertEqual(self.call(f"/api/security/vault/response/{rid}", method="GET")[1]["state"], "pending")
+        self.assertEqual(self.call("/api/security/vault/response", body=json.dumps({"id": rid, "blob": "R0JWMQ=="}).encode())[0], 200)
+        s, r, _ = self.call(f"/api/security/vault/response/{rid}", method="GET")
+        self.assertEqual((r["state"], r["blob"]), ("done", "R0JWMQ=="))
+        self.assertEqual(self.call(f"/api/security/vault/response/{rid}", method="GET")[1]["state"], "pending", "one-shot")
+
+    def test_vault_wipe_order_survives_and_is_acked(self):
+        wid = "ef" * 12
+        self.assertEqual(self.call("/api/security/vault/wipe", body=json.dumps({"wipeId": wid, "ts": 5, "sig": "aa" * 32}).encode())[0], 200)
+        self.assertEqual(self.call("/api/security/vault/wipe", method="GET")[1]["order"]["wipeId"], wid)
+        self.assertEqual(self.call("/api/security/vault/wipe/ack", body=json.dumps({"wipeId": "00" * 12, "sig": "bb" * 32}).encode())[0], 400)
+        self.assertEqual(self.call("/api/security/vault/wipe/ack", body=json.dumps({"wipeId": wid, "sig": "bb" * 32}).encode())[0], 200)
+        self.assertIsNotNone(self.call("/api/security/vault/wipe", method="GET")[1]["order"]["ackedAt"])
+        sa._wipe_file().unlink()
+
     def test_unknown_device_is_audited_once_per_host(self):
         sa._UNKNOWN_SEEN.clear()
         p = sa.sec_dir() / "security_audit.jsonl"

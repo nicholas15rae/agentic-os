@@ -11,6 +11,12 @@ Updated 2026-11-29 13:10. One page for every Claude Code session and branch.
 estart-desktop-app.ps1` → pid **20080**, app_start logged.
 - Not checked: a spoken Tony turn, or the phone's ID screen end to end (phone viewing is off until you tick it in the vault's Phone box).
 
+## S33 phone fix (11-29 15:05, branch `claude/tony-vision-point-ask-714932` df2f364, NOT in main yet)
+
+- **Bug:** Point and ask on the phone said "http://127.0.0.1:8081: unreachable": the Android app is Tauri too, so `visionLook` took the desktop's Rust route (gateway loopback-only engine routes, then the 8081 sidecar = the phone). **Fix:** only the desktop app uses that; the phone / PWA / ThinkPad POST `/api/vision/look` to the paired gateway over NetBird with the pairing token; the engine and 8081 stay on localhost. Failures read "Can't reach Mortadella. Check NetBird." (no raw URL).
+- **Sweep:** Tony's turn context on the phone read the PHONE's CPU/RAM/GPU via Rust: now Mortadella's `/api/system/stats`. Data Streams no longer offers the desktop's Docker / NetBird connectors on the phone. The stats widget was already right. Not reviewed in depth (Monday): other isTauri()-gated Rust calls on screens the phone may show (ArbiterHud system_health, MobileHud market_candles, transcript, dev queue).
+- tsc clean; vitest 371 in the touched areas (+ 3 new). **Not merged:** `G:gentic os\` is mid-merge of 2c4a379 (lock-screen quick launch, another session; conflicts in agents.rs, mod.rs, MainActivity.kt), so the ff was refused. **The APK installed 15:00 was built from that working tree (main f8984b8 + their half-resolved merge), WITHOUT this fix.** Next: after their merge lands, merge main here, ff, one APK.
+
 ## HANDOFF: Section 33 Tony Vision, Tony's own model (branch `claude/tony-vision-point-ask-714932`), merged into main 4b39c50 and LIVE 11-29 13:05 (not pushed)
 
 - **Your call 11-29: no second model.** Tony's own Qwen3.5 9B reads images through his projector on his engine (`--mmproj`). The second-model design (port 1239, baton swap, idle unload, `vision.json`) is gone; `vision.json` is switched off and unused.
@@ -477,26 +483,25 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 13:49 by `python scripts/update_status.py`._
+_Refreshed 2026-11-29 16:32 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/tony-vision-point-ask-714932` | 2 | `df2f364` 2026-11-29 fix(phone): Point and ask goes to the paired gateway, never 127.0.0.1 | 1 files |
 | `fix/bionic-skip-tony-on-engine` | 1 | `cace1a5` 2026-11-29 docs(status): logon script no longer loads Tony on Bionic while he'... | clean |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
-| `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
-| `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |
 | `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
 | `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
 | `hermes-output-cleanup` | 1 | `15f2ceb` 2026-11-18 fix: parse Hermes v0.23 chat replies and strip ANSI colour codes | no worktree |
 
 **Latest on main**
 
+- `f8984b8` 2026-11-29 Merge claude/tony-latency-cached-stats-874357 (phone turns read the stats cache; Development mode) into main, keeping main's STATUS.md
+- `fcb52a0` 2026-11-29 Merge claude/upbeat-wing-e87be0 (parallel test gate) into main, keeping main's STATUS.md
+- `14f95c2` 2026-11-29 docs(status): 11-29 last job done: one restart, VRAM / voice / Vision timings, Monday list
 - `adec710` 2026-11-29 docs(status): step 3, VAD + embeddings + memory search already on CPU
 - `bb38440` 2026-11-29 feat(vision): shrink photos to 1024 px for Tony; keep the original
 - `348f7b1` 2026-11-29 fix(gateway): model calls go to Tony's engine, never JIT-load a model into Bionic
-- `737250d` 2026-11-29 docs(status): S33 phone APK installed on the S22
-- `03db96c` 2026-11-29 docs(status): S33 Tony Vision live (gateway + app restarted on main 4b39c50)
-- `4b39c50` 2026-11-29 Merge main (abbe49b) into Section 33 Tony Vision
 <!-- /AUTO:BRANCHES -->

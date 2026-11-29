@@ -298,6 +298,7 @@ pub fn run() {
                 #[cfg(desktop)]
                 commands::comfy::init(app.handle(), &dir);
                 finance_vault::init(&dir);
+            commands::id_vault::init(&dir);
                 // Operations Manager: the business registry (<config dir>/businesses.json, memory/ops/<id>).
                 business_registry::init(&dir);
                 // Zero-trust layer: append-only audit (<config>/security/ops-audit.db), the
@@ -565,6 +566,16 @@ pub fn run() {
             commands::haptics::haptic,
             commands::pip::pip_set,
             commands::pip::pip_state,
+            commands::id_vault::vault_ids_status,
+            commands::id_vault::vault_ids_setup,
+            commands::id_vault::vault_ids_unlock,
+            commands::id_vault::vault_ids_recover,
+            commands::id_vault::vault_ids_lock,
+            commands::id_vault::vault_ids_list,
+            commands::id_vault::vault_ids_image,
+            commands::id_vault::vault_ids_save,
+            commands::id_vault::vault_ids_delete,
+            commands::id_vault::vault_ids_expiries,
             secrets::secret_status,
             secrets::secret_delete,
             dispatch::providers_list,

@@ -248,7 +248,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 - **S33 vision:** merged into main 11bcb11 and pushed; on, and a live look worked (Tony off the card ~21 s). Restart the gateway (you're doing it in another chat) so the app reaches it. Keep Tony's Qwen3.5 9B as the vision model, or download a smaller dedicated VL model (Qwen2-VL 7B's projector is already on D:) that might fit beside Tony with no swap?
 - **S33 receipts:** the Finance approval tiers aren't built yet, so a receipt from Point and ask always asks first ("Log $X at Y?"), saves it unverified, and offers Undo. Keep that until the tiers land?
 - **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
-- Section 29 (signatures + ID vault): the encryption and PIN plan is written, nothing built: `command center/docs/section-29-vault-plan.md`. Waiting on your OK and decisions D1-D6 (extra passphrase or not, idle lock, recovery key, phone view, screenshot blocking, phone self-wipe).
+- Section 29 (signatures + ID vault): plan `command center/docs/section-29-vault-plan.md`, approved as recommended 11-28 (D1-D6). Building in steps on the branch; step 1 (encrypted core in Rust) done, no screen yet, no real documents stored. Next: the screen in Settings → Business, then export / reminders, backups, phone.
 - Login / widgets / phone branch, merged into main bce147b (not pushed): (1) Push main? (2) To make it live: restart the gateway (Mortadella stats, typed pairing code, 100 MB phone videos) and rebuild + restart the desktop app (keypad lock screen, forwarded agent reports, Tony routes opening the Maps widget, the Gabagoul name, "To my phone"); same steps as the 14:57 restart. (3) Shared scripts and Director media land in Documents tagged for Scene Reader / the Director; those pages don't list them yet (other sessions own them). (4) Location reminders only run while the app is open (background needs a native service).
 - Director length hint may suggest moving a clip's START earlier (run 14 had no out point free, so it suggested opening clip 1 on the line before). Keep, or out points only?
 - Director picks moments from the transcript alone, so a cut can miss Nic's face (run 15 was one acted scene under narration). Want a face/person check in media-forge (local, CPU) feeding the context?
@@ -453,12 +453,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-28 20:58 by `python scripts/update_status.py`._
+_Refreshed 2026-11-28 21:05 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/login-widget-navigation-8ae672` | 1 | `75a0370` 2026-11-28 docs: Section 29 signatures + ID vault, encryption and PIN plan (pr... | 9 files |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |
 | `claude/upbeat-wing-e87be0` | 11 | `5ca67c0` 2026-11-27 Merge main (196b2f8: Sections 8-10 PR #10) into claude/upbeat-wing-... | no worktree |

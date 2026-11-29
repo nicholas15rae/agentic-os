@@ -120,6 +120,14 @@ try:
 except Exception as _e:  # pragma: no cover
     print(f"engine routes not mounted: {_e}")
 
+# Section 33: Tony's vision for the phone (POST /api/vision/look; token-gated like every /api route).
+try:
+    import engine.vision_api  # noqa: E402
+
+    app.include_router(engine.vision_api.router)
+except Exception as _e:  # pragma: no cover
+    print(f"vision routes not mounted: {_e}")
+
 # No-cache for dashboard assets — SPA JS is loaded on demand and updated
 # frequently during development (v4.0). Prevents stale-cached pages.
 from starlette.middleware.base import BaseHTTPMiddleware

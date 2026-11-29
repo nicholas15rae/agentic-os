@@ -40,6 +40,7 @@ pub mod gmail;
 pub mod handoff_cues;
 pub mod hygiene;
 pub mod infra_status;
+pub mod vision_look;
 pub mod integrity;
 pub mod language_hub;
 pub mod instagram;

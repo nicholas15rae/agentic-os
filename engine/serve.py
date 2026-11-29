@@ -30,7 +30,7 @@ def app():
     from fastapi import FastAPI
     from engine import api
     a = FastAPI(title="engine sidecar", docs_url=None, redoc_url=None, openapi_url=None)
-    a.include_router(api.router)
+    a.include_router(api.router)  # includes /api/engine/vision/*
 
     @a.get("/api/engine/sidecar")
     def sidecar():

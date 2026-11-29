@@ -57,6 +57,13 @@ pub(crate) fn builtin_tools(id: &str) -> Vec<ToolInfo> {
         "weather" => vec![t(id, "weather.current", "Live conditions + 3-day forecast. Omit place for the user's home (Toronto).", &["place?"])],
         "time" => vec![t(id, "time.now", "Current local date, time and weekday.", &[])],
         // ONE read-only tool: short probes only, never starts / stops / wakes anything.
+        // ONE read-only tool (Section 33): a screenshot or an app image, asked of the local VL model.
+        "vision" => vec![t(
+            id,
+            super::vision_look::TOOL,
+            "Look at the desktop screen (source screen) or an app image (source file + file_id) with the local vision model. purpose: ask|translate|receipt|measure|script|chart (chart = read-only description). Slow: loads a model.",
+            &["source?", "purpose?", "question?", "file_id?", "lang?"],
+        )],
         "system" => vec![t(id, super::infra_status::TOOL, "Is the droplet (over NetBird), gateway, Bionic, speech-to-text, Kokoro, Docker or n8n up? Live up/down + latency. Read-only.", &[])],
         "fetch" => vec![t(id, "fetch.url", "Fetch a public web page as plain text.", &["url"])],
         "filesystem" => vec![
@@ -1600,6 +1607,8 @@ async fn call_tool_from(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             "time.now" if server_on("time") => Ok(chrono::Local::now().format("%A, %B %-d %Y · %-I:%M %p (%Z local time)").to_string()),
             // Read-only probes (`infra_status`): never starts, stops or changes a service.
             super::infra_status::TOOL if server_on(super::infra_status::SERVER) => Ok(super::infra_status::report(state, os).await),
+            // Section 33: a look through the local vision model (loopback gateway only, no paths).
+            super::vision_look::TOOL if server_on(super::vision_look::SERVER) => super::vision_look::look(state, args).await,
             "fetch.url" if server_on("fetch") => {
                 if cfg.privacy.kill_switch {
                     return Err("kill switch is on — no outbound web requests".into());
@@ -3070,6 +3079,28 @@ mod tests {
     /// but Tony and the finance role (whatever the grants), with validated compact args.
     /// Tony's infrastructure status: ONE read-only tool on a builtin server that only he is
     /// granted; offered to his router, never to a sub-agent with the default grants.
+    /// Section 33: ONE read-only vision tool, Tony's only, offered to his router, frozen with the
+    /// switchboard like any server.
+    #[test]
+    fn vision_look_is_one_read_tool_for_tony() {
+        let tools = builtin_tools(super::super::vision_look::SERVER);
+        assert_eq!(tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [super::super::vision_look::TOOL]);
+        assert!(!tools[0].args.iter().any(|a| a.contains("path")), "never a path: the vault can't be named");
+        assert!(tools[0].description.len() < 260, "compact: it rides on Tony's TOOLS line");
+        assert!(!is_mutating_tool("vision.look") && offered_to_router("vision.look", true));
+        assert_eq!(server_of_tool("vision.look"), "vision");
+        let cfg = OsConfig::default();
+        assert!(role_refusal(&cfg, "vision.look", "general").is_none());
+        for a in ["coder", "bizops", "librarian", "prompter", "director", "finance"] {
+            assert!(role_refusal(&cfg, "vision.look", a).is_some_and(|e| e.starts_with(ROLE_PREFIX)), "{a}");
+        }
+        let e = super::super::modes::effective(&super::super::modes::ModesFile { active_mode_id: "learning".into(), ..Default::default() }, &Default::default());
+        assert!(servers_for(&cfg, &e, "general").iter().any(|s| s.id == "vision"));
+        let mut frozen = cfg.clone();
+        frozen.switchboard.frozen_tools = vec!["vision".into()];
+        assert!(!servers_for(&frozen, &e, "general").iter().any(|s| s.id == "vision"));
+    }
+
     #[test]
     fn system_status_is_one_read_tool_for_tony() {
         let tools = builtin_tools(super::super::infra_status::SERVER);
@@ -3488,11 +3519,11 @@ mod tests {
         let ids_in = |cfg: &OsConfig, e: &super::super::modes::Effective, agent: &str| servers_for(cfg, e, agent).into_iter().map(|s| s.id).collect::<Vec<_>>();
         let ids = |e: &super::super::modes::Effective, agent: &str| ids_in(&cfg, e, agent);
         // No overlay: Tony gets exactly his own servers (never the Director's media servers).
-        assert_eq!(ids(&eff("brainstorm"), "general"), ["weather", "time", "knowledge-graph", "brave-search", "gmail", "spotify", "maps", "calendar", "finance", "vault", "system", "whatsapp"]);
+        assert_eq!(ids(&eff("brainstorm"), "general"), ["weather", "time", "knowledge-graph", "brave-search", "gmail", "spotify", "maps", "calendar", "finance", "vault", "vision", "system", "whatsapp"]);
         assert_eq!(ids(&eff("brainstorm"), "tony"), ids(&eff("brainstorm"), "general"));
         assert_eq!(ids(&eff("brainstorm"), "director"), ["filesystem", "shotcut", "media-forge"]);
         // Builder (section pass): Tony keeps his whole base and gains filesystem + git; the Coder keeps its three.
-        assert_eq!(ids(&eff("builder"), "general"), ["weather", "time", "filesystem", "git", "knowledge-graph", "brave-search", "gmail", "spotify", "maps", "calendar", "finance", "vault", "system", "whatsapp"]);
+        assert_eq!(ids(&eff("builder"), "general"), ["weather", "time", "filesystem", "git", "knowledge-graph", "brave-search", "gmail", "spotify", "maps", "calendar", "finance", "vault", "vision", "system", "whatsapp"]);
         assert_eq!(ids(&eff("builder"), "coder"), ["fetch", "filesystem", "git"]);
         // The Director is off duty in Builder: a frozen agent gets no tools at all (section pass).
         assert!(ids(&eff("builder"), "director").is_empty(), "off duty in Builder");
@@ -3502,7 +3533,7 @@ mod tests {
         let mut cfg = cfg.clone();
         cfg.switchboard.frozen_tools = vec!["spotify".into()];
         cfg.mcps.iter_mut().find(|m| m.id == "weather").unwrap().enabled = false;
-        assert_eq!(ids_in(&cfg, &eff("brainstorm"), "general"), ["time", "knowledge-graph", "brave-search", "gmail", "maps", "calendar", "finance", "vault", "system", "whatsapp"]);
+        assert_eq!(ids_in(&cfg, &eff("brainstorm"), "general"), ["time", "knowledge-graph", "brave-search", "gmail", "maps", "calendar", "finance", "vault", "vision", "system", "whatsapp"]);
         // Synthetic tools: the mode switch is always Tony's; skills.read follows skill grants.
         let set = assemble_tools(&cfg, "general", vec![]);
         assert_eq!(set.all.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [TONY_SET_MODE]);
@@ -4232,7 +4263,7 @@ mod tony_mode_tool_tests {
         for m in cfg.mcps.iter_mut() {
             m.enabled = true;
         }
-        let base = ["brave-search", "calendar", "finance", "gmail", "knowledge-graph", "maps", "spotify", "system", "time", "vault", "weather", "whatsapp"];
+        let base = ["brave-search", "calendar", "finance", "gmail", "knowledge-graph", "maps", "spotify", "system", "time", "vault", "vision", "weather", "whatsapp"];
         for mode in ["surface", "brainstorm", "coach", "learning", "builder", "operations", "executive"] {
             let ids = tony_ids(&cfg, mode);
             for b in base {

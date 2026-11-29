@@ -393,6 +393,8 @@ pub fn default_mcp_grants(id: &str) -> Vec<String> {
         "vault" => &["general"],
         // Infrastructure status (read-only `system.status`): Tony's, since the Ops agent is gone.
         "system" => &["general"],
+        // Tony's vision (read-only `vision.look`, Section 33): his alone.
+        "vision" => &["general"],
         "knowledge-graph" => &["general", "librarian", "prompter"],
         "filesystem" => &["coder", "designer", "director", "librarian", "prompter"],
         "git" => &["coder"],
@@ -534,6 +536,7 @@ pub fn default_mcps() -> Vec<McpServer> {
         builtin("calendar", "Google Calendar", true, "Your upcoming events through the Google Apps Script deployment AnythingLLM's Calendar agent uses (imported on first use). Adding an event only after the confirmation card; never invites."),
         builtin("finance", "Finance (read-only)", true, "Tony answers money questions from the Finance records on the local gateway: what you owe an agent, income and expenses by area, pending money, unpaid invoices, HST dates. Read-only summaries, never raw rows; changes stay on the Finance screens."),
         builtin("vault", "Vault search (read-only)", true, "Tony searches your saved brainstorms, scripts & auditions, jobs, documents and ideas on the local gateway (\"find the note about…\"). A few short quoted matches, never finance records; nothing is changed."),
+        builtin("vision", "Vision (local, read-only)", true, "Tony looks at your screen or an image in the app with a local vision model on the built-in engine (Settings → Engine / Models → Vision, off until you turn it on). Images stay on this PC and are never sent to cloud models; the ID vault is never opened."),
         builtin("system", "System status (read-only)", true, "Tony checks whether the droplet (over NetBird), the gateway, Bionic, speech-to-text, Kokoro, Docker and n8n are up, with latency. Short read-only probes; never starts, stops or changes anything."),
         McpServer {
             id: "whatsapp".into(),
@@ -2835,6 +2838,16 @@ mod tests {
         assert_eq!(grants(&cfg), ["general", "librarian"], "once: a later grant edit stands (the refusal still blocks the Librarian)");
     }
 
+    /// Tony's vision server (`vision.look`, Section 33): a builtin, on, Tony's alone (the model
+    /// itself stays off until Nic turns Vision on in Settings → Engine / Models).
+    #[test]
+    fn vision_server_is_tonys() {
+        let s = OsConfig::default().mcps.into_iter().find(|m| m.id == "vision").expect("vision builtin");
+        assert!(s.enabled && s.builtin && s.transport == "builtin" && !s.read_only);
+        assert_eq!(s.agents.as_deref(), Some(&["general".to_string()][..]));
+        assert_eq!(default_mcp_grants("vision"), ["general"]);
+    }
+
     /// The read-only infrastructure status server (`system.status`): a builtin, on, Tony's alone.
     #[test]
     fn system_status_server_is_tonys() {
@@ -3236,7 +3249,7 @@ mod tests {
         let mcps: Vec<serde_json::Value> = default_mcps()
             .into_iter()
             // Added after the switchboard: an os.json this old never had it (load back-fills it).
-            .filter(|m| m.id != "system")
+            .filter(|m| m.id != "system" && m.id != "vision")
             .map(|m| {
                 let mut v = serde_json::to_value(&m).unwrap();
                 v["agents"] = json!(old_grants(&m.id));

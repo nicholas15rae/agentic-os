@@ -26,6 +26,7 @@ estart-desktop-app.ps1` → pid **20080**, app_start logged.
 - **Live checks:** gateway `/api/engine/vision/status` ready (vision + projector loaded); a receipt look through the gateway 6.9 s, right answer + staged Finance offer, nothing kept. VRAM now 9,750 MiB: Tony + projector 7,381, Whisper 1,199 (its model clearly loaded; the earlier 8,261 likely didn't count it), desktop 670, app 247; Bionic has nothing loaded. Text first token 0.155-0.158 s (0.147-0.150 before Vision), replies 0.63-0.76 s.
 - **Phone:** looks from the phone work now through the gateway (`/api/vision/look`). The installed APK (Section 29 step 5) has the first Point and ask widget; the Auto default, the staged Yes card and "Ask Tony" in the share sheet are on the phone now: APK built from main 03db96c (`tauri android build --apk --target aarch64 --debug`, 874 MB), `adb install -r` Success on the S22 (SM-S901W) 13:09, app up, crash buffer empty. Not tried by hand yet: a camera snap, a share to Tony.
 - **11-29 last job, step 1 (Bionic):** the logon load is stopped in `G:i-startup\start-ai-stack.ps1` (not in git; the other session's note is on `fix/bionic-skip-tony-on-engine`). Checked users of Bionic: gateway llm_chat (organize, /llm/json, OCR fallback) had no model set and could JIT-load one into Bionic, so it now goes to Tony's engine while engine + route_tony are on (`engine_chat_target`, cached 10 s); embeddings / memory search already use the CPU embedder on :1237; Bionic stayed empty 12:50-13:10 through an app restart and live looks. Monday: audit the desktop app's providers.json "lmstudio" + "verifier" (qwen3-8b) entries and AnythingLLM's LLM provider for paths that still call Bionic.
+- **Step 2 (resize):** engine.json `vision_max_px` (Settings → Engine / Models → Vision, default 1024, 384-2048): Tony looks at a copy shrunk to that; "Keep image" and Finance keep the full-size original. Phone-size receipt (3000x4219): 1600 px 11.0 / 6.3 s vs 1024 px 7.5 / 6.1 s (cold / warm), same fields (57.02, HST 6.56).
 - **Bionic duplicate at logon:** fixed on `fix/bionic-skip-tony-on-engine` (cace1a5, `G:\ai-startup\start-ai-stack.ps1` skips Tony on Bionic while engine + route_tony are on); not merged, not seen at a real logon yet.
 
 ## RESTART 11-28 14:57-15:07: gateway + app from main 21c0c68 (Nic's request; run by `claude/login-widget-navigation-8ae672`)
@@ -470,12 +471,13 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 13:28 by `python scripts/update_status.py`._
+_Refreshed 2026-11-29 13:29 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/tony-vision-point-ask-714932` | 1 | `348f7b1` 2026-11-29 fix(gateway): model calls go to Tony's engine, never JIT-load a mod... | 7 files |
 | `fix/bionic-skip-tony-on-engine` | 1 | `cace1a5` 2026-11-29 docs(status): logon script no longer loads Tony on Bionic while he'... | clean |
 | `claude/lock-screen-quick-launch` | 2 | `2c4a379` 2026-11-28 docs(status): lock-screen quick launch built, installed on the S22,... | no worktree |
 | `claude/tony-latency-cached-stats-874357` | 2 | `d6b5fbb` 2026-11-28 docs(status): branch table | no worktree |

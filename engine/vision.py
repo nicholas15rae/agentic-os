@@ -358,8 +358,8 @@ class Vision:
              kind: str = "receipt", source: str = "upload") -> dict:
         if purpose != "auto" and purpose not in PURPOSES:
             raise VisionRefused(f"purpose must be auto or one of {', '.join(PURPOSES)}")
-        data, mime = prepare_image(image, MAX_IMAGE_MB)
         eng = self.engine()
+        data, mime = prepare_image(image, MAX_IMAGE_MB, max_edge=int(getattr(eng.s, "vision_max_px", MAX_EDGE_PX) or MAX_EDGE_PX))
         ready, why = self._ready(eng, eng.status())
         if not ready:
             raise VisionRefused(why)

@@ -83,9 +83,10 @@ def run_look(body: dict, *, local: bool) -> dict:
     out["kept"] = None
     if body.get("save") and not in_app:
         try:
-            prepared, mime = vz.prepare_image(data, vz.MAX_IMAGE_MB)
+            # The ORIGINAL is kept (Finance needs the full-size receipt); only Tony's copy is shrunk.
+            mime = vz.sniff_mime(data) or "image/jpeg"
             name = f"vision-{out['purpose']}-{datetime.now().strftime('%Y-%m-%d-%H%M%S')}.{mime.split('/')[1]}"
-            out["kept"] = _cc()._store_upload(prepared, mime, name)
+            out["kept"] = _cc()._store_upload(data, mime, name)
         except Exception as e:  # the answer stands; say why the copy wasn't kept
             out["keptError"] = str(e)[:200]
     return out

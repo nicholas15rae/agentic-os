@@ -63,6 +63,10 @@ class EngineSettings:
     # source as the model: lmstudio-community ships mmproj-Qwen3.5-9B-BF16.gguf beside the GGUF).
     vision: bool = False
     mmproj: str = ""
+    # Photos are shrunk to this many pixels on the long side before Tony looks (a 12 MP phone photo
+    # is ~4000 px: more image tokens, slower, no better for a receipt or a sign). The original is
+    # what Finance and the app's store keep.
+    vision_max_px: int = 1024
     ctx: int = 32768                     # total context, shared by the slots
     parallel: int = 2
     gpu_layers: int = 999                # all of them
@@ -95,6 +99,8 @@ class EngineSettings:
             bad.append(f"port {self.port} is taken or reserved")
         if self.ctx < 512 or self.ctx > 262144:
             bad.append("ctx out of range")
+        if not 384 <= int(self.vision_max_px) <= 2048:
+            bad.append("vision_max_px must be 384-2048")
         if self.parallel < 1 or self.parallel > 8:
             bad.append("parallel must be 1-8")
         for k in (self.kv_type_k, self.kv_type_v):

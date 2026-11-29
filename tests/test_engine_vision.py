@@ -110,6 +110,23 @@ class FitSeesOurOwnEngine(unittest.TestCase):
         self.assertEqual(mdl._engine_mib(v, None, wddm=lambda pid: 9), 0)
 
 
+class Resize(unittest.TestCase):
+    def test_tony_gets_a_copy_shrunk_to_the_setting(self):
+        from PIL import Image
+        post = Replies(json.dumps({"kind": "other", "description": "x"}))
+        eng = FakeEngine()
+        eng.s.vision_max_px = 1024
+        vz.Vision(eng, post=post).look(png(4000, 3000))
+        url = post.calls[0][1]["messages"][1]["content"][1]["image_url"]["url"]
+        sent = base64.b64decode(url.split(",", 1)[1])
+        self.assertEqual(max(Image.open(io.BytesIO(sent)).size), 1024)
+
+    def test_setting_default_and_range(self):
+        self.assertEqual(le.EngineSettings().vision_max_px, 1024)
+        self.assertTrue(le.EngineSettings(vision_max_px=100).validate())
+        self.assertFalse(le.EngineSettings(vision_max_px=1536).validate())
+
+
 class Ready(unittest.TestCase):
     def test_refusals_say_what_to_do(self):
         cases = [(FakeEngine(vision=False), "Vision is off"), (FakeEngine(projector=""), "no vision projector"),
@@ -283,8 +300,12 @@ class Routes(unittest.TestCase):
         with mock.patch("command_center_api._store_upload", return_value={"id": "f" * 32}) as store:
             self.assertIsNone(self.local.post("/api/engine/vision/look", json={"image": img}).json()["kept"])
             store.assert_not_called()
-            r = self.local.post("/api/engine/vision/look", json={"image": img, "save": True})
+            big = base64.b64encode(png(3000, 2000)).decode()
+            r = self.local.post("/api/engine/vision/look", json={"image": big, "save": True})
             self.assertEqual(r.json()["kept"]["id"], "f" * 32)
+            from PIL import Image
+            kept = store.call_args[0][0]
+            self.assertEqual(Image.open(io.BytesIO(kept)).size, (3000, 2000), "the original is kept, not Tony's copy")
 
     def test_engine_settings_accept_the_vision_switch(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(le, "APP_CFG_DIR", Path(d)):

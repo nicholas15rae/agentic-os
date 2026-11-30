@@ -15,6 +15,7 @@ estart-desktop-app.ps1` → pid **20080**, app_start logged.
 
 - **Bug:** Point and ask on the phone said "http://127.0.0.1:8081: unreachable": the Android app is Tauri too, so `visionLook` took the desktop's Rust route (gateway loopback-only engine routes, then the 8081 sidecar = the phone). **Fix:** only the desktop app uses that; the phone / PWA / ThinkPad POST `/api/vision/look` to the paired gateway over NetBird with the pairing token; the engine and 8081 stay on localhost. Failures read "Can't reach Mortadella. Check NetBird." (no raw URL).
 - **Sweep:** Tony's turn context on the phone read the PHONE's CPU/RAM/GPU via Rust: now Mortadella's `/api/system/stats`. Data Streams no longer offers the desktop's Docker / NetBird connectors on the phone. The stats widget was already right. Not reviewed in depth (Monday): other isTauri()-gated Rust calls on screens the phone may show (ArbiterHud system_health, MobileHud market_candles, transcript, dev queue).
+- **19:50 fix (9f557c1):** the phone showed the desktop-only Screen button (the widget gated it on isTauri, true on Android too); the gateway refuses a phone screenshot (403) and the error read every 401/403 as "pair it again". Screen is desktop-app only now; 401 = pair again, 403 = "That only works on the PC". APK 19:48 from main 9f557c1 installed, base.apk sha256 = build, lastUpdateTime 19:49:43, no crash. Lock-screen gesture firing only sometimes: separate task (quick launch).
 - **Merged 19:20:** the half-done quick-launch merge in `G:gentic os\` (2c4a379, no session running it) was redone in this worktree (0de86a3: agents.rs keeps the honesty fixes + quick launch's no-tools lock screen, MainActivity keeps both hooks; a backup of the half-done merge is in my scratchpad) and the stale one aborted; main fast-forwarded to d1a6e60 (quick launch + the phone fix). Tests: tsc clean; vitest 3,693/3,693; pytest 2,039 pass, 1 skip (one stale assertion in the lock-screen test updated for the honesty guard); cargo lib 1,789 pass, 2 known CRLF.
 - **APK 19:27 from main d1a6e60:** `adb install -r` Success; the installed base.apk's sha256 = the built one (BA75DA18...); lastUpdateTime 19:28:05; restarted, crash buffer empty. **Not tried by hand yet:** Camera → receipt on Wi-Fi and on mobile data.
 
@@ -488,7 +489,7 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 19:28 by `python scripts/update_status.py`._
+_Refreshed 2026-11-29 19:50 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
@@ -501,10 +502,10 @@ _Refreshed 2026-11-29 19:28 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `9f557c1` 2026-11-29 fix(phone): no Screen button on the phone; a 403 isn't a pairing problem
+- `c968f38` 2026-11-29 docs(status): quick launch + phone Vision fix merged into main d1a6e60, APK verified on the S22
 - `d1a6e60` 2026-11-29 chore: drop cargo test leftovers (src-tauri/security) picked up by the merge commit
 - `0de86a3` 2026-11-29 Merge claude/lock-screen-quick-launch into Section 33 Tony Vision (+ main f8984b8)
 - `c72abe5` 2026-11-29 docs(status): S33 phone fix committed, not merged (main mid-merge by another session)
 - `df2f364` 2026-11-29 fix(phone): Point and ask goes to the paired gateway, never 127.0.0.1
-- `0326784` 2026-11-29 Merge main (f8984b8) into Section 33 Tony Vision
-- `14f95c2` 2026-11-29 docs(status): 11-29 last job done: one restart, VRAM / voice / Vision timings, Monday list
 <!-- /AUTO:BRANCHES -->

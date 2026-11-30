@@ -65,6 +65,26 @@ pub(crate) fn env_or_file_src(state: &DispatchState, key: &str) -> Option<(Strin
 }
 
 /// Environment variable `key`, else `key=` in `<gateway.workdir>/.env`.
+/// Unit tests never reach the real Gmail / Calendar deployments: in a test build their
+/// credentials read as missing, so a test that gets past every gate fails at "no backend"
+/// instead of writing to Nic's account (a gate test saved real Gmail drafts, 11-29). An
+/// `#[ignore]` live test that means to use the real account opts in with `allow_live_cloud()`.
+#[cfg(test)]
+static LIVE_CLOUD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(test)]
+pub(crate) fn allow_live_cloud() {
+    LIVE_CLOUD.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Real cloud credentials are usable: always in the app, in tests only after `allow_live_cloud()`.
+pub(crate) fn live_cloud() -> bool {
+    #[cfg(test)]
+    return LIVE_CLOUD.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(not(test))]
+    true
+}
+
 pub(crate) fn env_or_file(state: &DispatchState, key: &str) -> Option<String> {
     env_or_file_src(state, key).map(|v| v.0)
 }

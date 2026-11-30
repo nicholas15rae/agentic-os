@@ -1081,7 +1081,7 @@ fn round2_intake_call_holds_the_baton_and_a_timeout_keeps_it_settling() {
         assert!(r.is_none() && slot.is_idle());
     });
     // build_intake_questions goes through it, and checks the provider before taking the baton.
-    let src = include_str!("../buildhub.rs");
+    let src = include_str!("../buildhub.rs").replace("\r\n", "\n"); // a Windows checkout has CRLF line ends
     let body = &src[src.find("pub async fn build_intake_questions").unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let (prov, ask) = (body.find("tony_local()").unwrap(), body.find("ask_in_slot(").unwrap());

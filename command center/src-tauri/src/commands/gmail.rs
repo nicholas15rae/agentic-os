@@ -37,6 +37,9 @@ pub(crate) enum Source {
 /// then the keychain pair (Settings, or the AnythingLLM import). `source()` falls back to
 /// an n8n workflow after that. Read on every call, so a change takes effect without a restart.
 fn creds(state: &DispatchState) -> Option<(String, String)> {
+    if !super::envfile::live_cloud() {
+        return None; // a unit test: never Nic's real Gmail
+    }
     env_pair(state).or_else(|| Some((os_core::os_secret(SECRET_ID)?, os_core::os_secret(SECRET_KEY)?)))
 }
 
@@ -1247,6 +1250,18 @@ fn parse_allm_config(raw: &str) -> Result<(String, String), String> {
 mod tests {
     use super::*;
 
+    /// A test build never sees the real Gmail / Calendar deployment, whatever the repo .env or
+    /// the keychain holds, so no test can draft, send or book on Nic's account (11-29: the
+    /// approved-action gate test saved real Gmail drafts when run in the live checkout).
+    #[test]
+    fn tests_never_get_real_cloud_credentials() {
+        let st = DispatchState::default();
+        assert!(creds(&st).is_none());
+        assert!(matches!(source(&st), Source::None));
+        assert!(!super::super::calendar::has_creds(&st));
+        tauri::async_runtime::block_on(async { assert!(super::super::calendar::ensure_creds(&st).await.is_none()) });
+    }
+
     #[test]
     fn script_reply_mapping() {
         assert_eq!(parse_script_reply(200, r#"{"status":"success","data":{"threads":[]}}"#).unwrap(), json!({ "threads": [] }));
@@ -1711,6 +1726,7 @@ mod live_long_threads {
     #[test]
     #[ignore]
     fn live_long_threads() {
+        super::super::envfile::allow_live_cloud();
         let dir = std::path::PathBuf::from(std::env::var("TONY_EVAL_DIR").unwrap());
         let live = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("os.agentic.commandcenter");
         assert_ne!(dir, live);

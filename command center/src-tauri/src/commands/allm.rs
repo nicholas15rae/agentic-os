@@ -1154,7 +1154,7 @@ mod tests {
     /// The reader has no write path: its impl block names no write endpoint.
     #[test]
     fn reader_has_no_ingest_or_delete() {
-        let src = include_str!("allm.rs");
+        let src = include_str!("allm.rs").replace("\r\n", "\n"); // a Windows checkout has CRLF line ends
         let start = src.find("impl AllmReader {").unwrap();
         let end = start + src[start..].find("\n}\n").unwrap();
         let reader = &src[start..end];

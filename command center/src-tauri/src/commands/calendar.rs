@@ -49,6 +49,9 @@ static LAST_AUTO_IMPORT: AtomicU64 = AtomicU64::new(0);
 /// The Apps Script deployment ID + key: `GCAL_SCRIPT_ID` / `GCAL_SCRIPT_KEY` (env / repo `.env`,
 /// both), else the keychain pair. Read on every call.
 fn creds(state: &DispatchState) -> Option<(String, String)> {
+    if !super::envfile::live_cloud() {
+        return None; // a unit test: never Nic's real Calendar
+    }
     env_pair(state).or_else(|| Some((os_core::os_secret(SECRET_ID)?, os_core::os_secret(SECRET_KEY)?)))
 }
 
@@ -97,7 +100,8 @@ pub(crate) async fn ensure_creds(state: &DispatchState) -> Option<(String, Strin
     if let Some(c) = creds(state) {
         return Some(c);
     }
-    if !claim_auto_import(super::compaction::now_ms()) {
+    // A unit test never imports AnythingLLM's deployment into the real keychain.
+    if !super::envfile::live_cloud() || !claim_auto_import(super::compaction::now_ms()) {
         return None;
     }
     match tauri::async_runtime::spawn_blocking(auto_import).await {

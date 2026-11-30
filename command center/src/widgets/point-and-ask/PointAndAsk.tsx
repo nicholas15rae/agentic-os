@@ -5,7 +5,7 @@ import { WidgetHeader } from "@/components/WidgetHeader";
 import { Chip, Input } from "@/components/ui";
 import { CameraCapture } from "@/features/finance/CameraCapture";
 import { collections } from "@/lib/cc-api";
-import { isTauri } from "@/lib/platform";
+import { isDesktopApp } from "@/stores/settings";
 import { visionLook } from "@/features/vision/vision-api";
 import {
   PURPOSES,
@@ -40,7 +40,8 @@ export default function PointAndAsk({ config, setConfig }: WidgetProps<Config>) 
   const [keep, setKeep] = useState(info.keepByDefault);
   const [stage, setStage] = useState<Stage>({ s: "idle" });
   const fileIn = useRef<HTMLInputElement>(null);
-  const desktop = isTauri();
+  // Screen = a screenshot of THIS PC: the desktop app only (the Android app is Tauri too).
+  const desktop = isDesktopApp();
 
   useEffect(() => setKeep(purposeInfo(purpose).keepByDefault), [purpose]);
 

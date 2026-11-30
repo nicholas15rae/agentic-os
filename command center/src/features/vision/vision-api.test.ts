@@ -15,6 +15,8 @@ describe("Point and ask from the phone (11-29 bug: 127.0.0.1:8081 unreachable)",
     expect(lookErrorMessage(new Error("409 Vision is off (Settings → Engine / Models → Vision)"), true)).toBe("Vision is off (Settings → Engine / Models → Vision)");
     expect(lookErrorMessage(new GatewayError("Vision is off", 409), false)).toBe("Vision is off");
     expect(lookErrorMessage(new GatewayError("401 Unauthorized", 401), false)).toMatch(/pair it again/);
+    // A paired phone asking for a desktop-only look (a screenshot) is not a pairing problem.
+    expect(lookErrorMessage(new GatewayError("403 Forbidden", 403), false)).toBe("That only works on the PC (screenshots are desktop-only).");
     expect(lookErrorMessage(new GatewayError("500 Internal", 500), false)).toBe("Mortadella couldn't look (500).");
   });
 });

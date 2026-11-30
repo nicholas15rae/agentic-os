@@ -15,7 +15,10 @@ export function lookErrorMessage(e: unknown, desktop: boolean): string {
   const msg = e instanceof Error ? e.message : String(e);
   const status = e instanceof GatewayError ? e.status : Number(/^(\d{3})\b/.exec(msg)?.[1] ?? NaN);
   if (status === 409 || status === 400 || status === 413) return msg.replace(/^\d{3}\s*/, "").trim() || "Tony couldn't look at that.";
-  if (status === 401 || status === 403) return desktop ? "The gateway refused the look." : "Mortadella refused the phone: pair it again in Settings → Security.";
+  // 401 = no / bad pairing token (the gateway's network lock); 403 = paired but not allowed here
+  // (screenshots and the engine routes are desktop-only).
+  if (status === 401) return desktop ? "The gateway refused the look." : "Mortadella doesn't know this phone: pair it again in Settings → Security.";
+  if (status === 403) return desktop ? "The gateway refused the look." : "That only works on the PC (screenshots are desktop-only).";
   if (/unreachable|timed out|timeout|failed to fetch|network|connect|refused|blocked|127\.0\.0\.1|localhost|http:\/\//i.test(msg) || !status)
     return desktop ? "Can't reach the gateway on this PC. Is it running?" : "Can't reach Mortadella. Check NetBird.";
   return desktop ? `Tony couldn't look (${status}).` : `Mortadella couldn't look (${status}).`;

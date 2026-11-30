@@ -1,7 +1,18 @@
 # STATUS
 
-Updated 2026-11-29 15:40. One page for every Claude Code session and branch.
+Updated 2026-11-29 22:55. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
+
+## BRANCH CLEANUP + RESTART 11-29 22:10-22:52 (Nic's go; run by the old `D:\Art Apps` session)
+
+- **Merged into main (not pushed):** `claude/upbeat-wing-e87be0` (fcb52a0: parallel test gate `tests/run_all.py`, finds every tests/test_*.py itself), `claude/tony-latency-cached-stats-874357` (f8984b8: phone turns read the stats cache, Development mode with DEV DEBUG). `claude/lock-screen-quick-launch` was already merged by the S33 session (0de86a3 / d1a6e60); cc6ec7a only fixes test_lockscreen's import. The new gate also runs test_system_stats (never registered before; import fixed in fcb52a0). Gate: 2023 tests, all pass bar that one before its fix.
+- **Deleted (Nic's go; copies in the D:\Backups bundles):** `feat/ibkr-paper-trading` (46778f9, all of it already on main), `hermes-output-cleanup` (15f2ceb, the function it fixed is gone), `fix/bionic-skip-tony-on-engine` (cace1a5, STATUS-only), `claude/status-md-tracking-472ac5` (6ee8587, STATUS-only). The worktree `.claude/worktrees/vigilant-perlman-d42aa5` is unregistered but its folder couldn't be deleted (in use); delete it when nothing holds it.
+- **Restarted:** gateway stopped (pid 22608, process only) and started with the handoff command -> pid **43872** (8080 + 8443 on 127.0.0.1 and the NetBird IP); Tony's engine (:1238, llama-server 17208) kept running, health ok. App stopped (pid 20696), built from main (`npx tauri build --no-bundle`, exe 22:51), started with `scripts
+estart-desktop-app.ps1` -> pid **35912**, app_start logged. APK not rebuilt: the S33 session's 19:48 APK (9f557c1) already has every app change.
+- **WARNING, cargo tests:** `commands::pipeline::tests::the_phones_approved_action_refuses_at_every_gate` reaches the REAL Gmail Apps Script when run in `G:gentic os` (the repo .env has GMAIL_SCRIPT_ID): its Builder-mode step gets "Draft saved in Gmail (not sent)". 4 runs on 11-29 ~22:20-22:35 likely left up to 4 drafts to sam@agency.ca, subject "Hi", body "zqx" in Nic's Gmail (not checked: the Gmail connector needs reconnecting). It passes where there is no .env. Fix the test (no network) before running the full Rust suite here again. Also failing before these merges, from CRLF checkouts (`include_str!` + "
+}
+"): `allm::reader_has_no_ingest_or_delete`, `buildhub::round2_intake_call_holds_the_baton...`. Cargo test runs leave `command center/src-tauri/security/` (untracked, test output).
+- **Not checked:** a spoken Tony turn, Development mode by hand, the lock screen launch on the S22 after this restart.
 
 ## RESTART 11-29 12:20-12:26: gateway + app from main 5ee0ab9 (Section 29 step 5; Nic's request; run by `claude/login-widget-navigation-8ae672`)
 
@@ -489,23 +500,20 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 19:50 by `python scripts/update_status.py`._
+_Refreshed 2026-11-29 22:51 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/bionic-skip-tony-on-engine` | 1 | `cace1a5` 2026-11-29 docs(status): logon script no longer loads Tony on Bionic while he'... | clean |
-| `claude/status-md-tracking-472ac5` | 1 | `6ee8587` 2026-11-27 docs(status): 11.10 and section 12 done, Director and Ops pushes re... | no worktree |
-| `feat/ibkr-paper-trading` | 1 | `46778f9` 2026-11-24 fix(trading): fixes from the live paper rehearsal; 3-press kill switch | no worktree |
-| `hermes-output-cleanup` | 1 | `15f2ceb` 2026-11-18 fix: parse Hermes v0.23 chat replies and strip ANSI colour codes | no worktree |
+| (none) | | | |
 
 **Latest on main**
 
+- `cc6ec7a` 2026-11-29 test(lockscreen): put the repo root on sys.path before importing device_registry
+- `c150842` 2026-11-29 docs(status): phone Screen button fix installed on the S22
 - `9f557c1` 2026-11-29 fix(phone): no Screen button on the phone; a 403 isn't a pairing problem
 - `c968f38` 2026-11-29 docs(status): quick launch + phone Vision fix merged into main d1a6e60, APK verified on the S22
 - `d1a6e60` 2026-11-29 chore: drop cargo test leftovers (src-tauri/security) picked up by the merge commit
 - `0de86a3` 2026-11-29 Merge claude/lock-screen-quick-launch into Section 33 Tony Vision (+ main f8984b8)
-- `c72abe5` 2026-11-29 docs(status): S33 phone fix committed, not merged (main mid-merge by another session)
-- `df2f364` 2026-11-29 fix(phone): Point and ask goes to the paired gateway, never 127.0.0.1
 <!-- /AUTO:BRANCHES -->

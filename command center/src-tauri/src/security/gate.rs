@@ -43,6 +43,11 @@ pub fn decide(cmd: &str, args: Option<&Value>) -> Result<(), String> {
     if cmd.starts_with("security_") {
         return Ok(());
     }
+    // Lock-screen quick launch: over the lock screen the quick screen runs no app commands.
+    let quick = crate::commands::quick_launch::over_lock_screen();
+    if let Some(e) = crate::commands::quick_launch::quick_refusal(quick, cmd) {
+        return Err(e);
+    }
     let cfg = super::config::get();
     let r = rt();
     if !cfg.enabled && !r.is_hard() {

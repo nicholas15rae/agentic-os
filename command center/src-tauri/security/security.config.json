@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "migrations": [
+    "alerts-unknown-device",
+    "rules-finance-v2"
+  ],
+  "enabled": true,
+  "session": {
+    "idleLockMinutes": 15.0,
+    "reauthMinutes": 60.0,
+    "persistAcrossRestarts": true
+  },
+  "pin": {
+    "minLength": 6,
+    "maxAttempts": 5,
+    "lockoutSeconds": 300.0
+  },
+  "entry": {
+    "requireSecondFactor": false
+  },
+  "resume": {
+    "requireDoubleVerification": true,
+    "pinFallbackWhenOffline": true
+  },
+  "elevation": {
+    "idleMinutes": 15.0,
+    "maxMinutes": 60.0,
+    "allowCompanion": true
+  },
+  "biometric": {
+    "enabled": true
+  },
+  "companion": {
+    "enabled": true,
+    "unlocksAlone": true,
+    "gatewayUrl": "http://127.0.0.1:8080",
+    "approvalTimeoutSeconds": 90.0
+  },
+  "modules": {
+    "finance": {
+      "readOnlyByDefault": true,
+      "commands": [
+        "finance_ledger_write",
+        "bizops_finance_handoff"
+      ],
+      "guardedArgs": {},
+      "gateway": [
+        {
+          "method": "POST",
+          "path": "/api/cc/c/income*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/income*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/income*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/goals*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/goals*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/goals*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/invoices*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/invoices*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/invoices*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/checks*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/checks*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/checks*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/receipts*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/receipts*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/receipts*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/commissions*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/commissions*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/commissions*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/mileage*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/mileage*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/mileage*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/pending*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/pending*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/pending*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/c/statement_lines*"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/cc/c/statement_lines*"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/cc/c/statement_lines*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/cc/finance/statement-import"
+        }
+      ]
+    },
+    "settings": {
+      "readOnlyByDefault": true,
+      "commands": [
+        "os_secret_set",
+        "os_secret_delete",
+        "secret_set",
+        "secret_delete",
+        "providers_update",
+        "provider_add",
+        "provider_remove",
+        "policy_update",
+        "policy_set_mode",
+        "bridge_set",
+        "gateway_token_rotate",
+        "n8n_workflows_set",
+        "n8n_instance_add",
+        "pipelines_settings_update",
+        "review_config_set",
+        "review_webhook_set",
+        "review_webhook_clear",
+        "diag_schedule_set",
+        "tony_mode_upsert",
+        "tony_mode_delete",
+        "cli_install"
+      ],
+      "guardedArgs": {
+        "os_config_update": [
+          "/patch/privacy",
+          "/patch/mcps",
+          "/patch/permissions",
+          "/patch/skills",
+          "/patch/fsRoots",
+          "/patch/routing",
+          "/patch/overseer",
+          "/patch/identityPath",
+          "/patch/rootDirective",
+          "/patch/anythingllm",
+          "/patch/droplet",
+          "/patch/gmail"
+        ]
+      },
+      "gateway": [
+        {
+          "method": "PUT",
+          "path": "/api/cc/config"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/cc/business/profiles"
+        }
+      ]
+    },
+    "trading": {
+      "readOnlyByDefault": true,
+      "commands": [],
+      "guardedArgs": {},
+      "gateway": [
+        {
+          "method": "POST",
+          "path": "/api/trading/intents*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/trading/mode"
+        },
+        {
+          "method": "POST",
+          "path": "/api/trading/engines/*"
+        },
+        {
+          "method": "POST",
+          "path": "/api/trading/agent/run"
+        },
+        {
+          "method": "POST",
+          "path": "/api/trading/agent/enable"
+        },
+        {
+          "method": "POST",
+          "path": "/api/trading/kill-switch/reset"
+        }
+      ]
+    }
+  },
+  "alerts": {
+    "enabled": true,
+    "channels": [
+      "companion",
+      "webhook"
+    ],
+    "fanOut": false,
+    "events": [
+      "login_success",
+      "login_failure",
+      "pin_lockout",
+      "reverify_success",
+      "second_factor_fallback",
+      "hard_lock",
+      "remote_kill",
+      "remote_kill_rejected",
+      "kill_switch",
+      "trading_kill_switch",
+      "pin_changed",
+      "unknown_device"
+    ],
+    "minIntervalSeconds": 30.0
+  },
+  "remoteKill": {
+    "enabled": true,
+    "maxSkewSeconds": 120.0,
+    "flattenPositions": false
+  },
+  "gateway": {
+    "exemptLoopbackAutomation": true
+  }
+}

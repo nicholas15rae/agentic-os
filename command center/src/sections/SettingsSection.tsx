@@ -38,6 +38,7 @@ import { SaverCard } from "./settings/SaverSettings";
 import { CoinsCard } from "./settings/CoinsSettings";
 import { IdVaultCard } from "./settings/IdVaultCard";
 import { FloatingMapSetting } from "@/features/maps/FloatingMap";
+import { QuickLaunchCard } from "./settings/QuickLaunchSettings";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
 import { SecurityCard } from "@/features/security/SecurityCard";
 
@@ -207,6 +208,7 @@ export function SettingsContent() {
           <Card title="Floating map" hint="Off by default. Uses Android's picture-in-picture window; it appears only while a route is showing.">
             <FloatingMapSetting />
           </Card>
+          <QuickLaunchCard />
           <Card title="Ultra glass" hint="Opacity of every widget in Ultra-glass mode. 0–5 % is a crystal-clear floating HUD over the wallpaper.">
             <GlassOpacitySlider />
           </Card>

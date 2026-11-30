@@ -1,5 +1,6 @@
 import { cmd, isTauri, nativeRaw, onNativeEvent, type TtsUnpinEvent } from "@/lib/platform";
 import { useSettings } from "@/stores/settings";
+import { requestToken } from "@/lib/gateway";
 import { micLevel, useVoice, voiceLevel } from "./voice-store";
 import { speechStarted } from "./speech-start";
 import { SileroStream, preloadSilero } from "./silero";
@@ -671,7 +672,7 @@ export class WhisperStt implements SttEngine {
             tried = true; // one stream per capture: a broken one leaves the upload to do the work
             this.stream = new PhoneSttStream({
               url,
-              token: () => useSettings.getState().gatewayToken.trim(),
+              token: () => requestToken().trim(),
               inRate: rate,
               partials: !pausedNow(),
               partialMs: captionsOff ? PARTIAL_MIN_MS * 4 : everyMs,

@@ -236,6 +236,9 @@ pub fn run() {
     // Section 29 step 5: the phone's kept ID copy (Android Keystore): commands::vault_phone.
     #[cfg(mobile)]
     let builder = builder.plugin(commands::vault_phone::plugin());
+    // Lock-screen quick launch: side key / back-tap → Tony over the lock screen (commands::quick_launch).
+    #[cfg(mobile)]
+    let builder = builder.plugin(commands::quick_launch::plugin());
     builder
         .plugin(tauri_plugin_notification::init())
         // Director Suite file picker: open-file dialogs only (capability `dialog:allow-open`).
@@ -595,6 +598,10 @@ pub fn run() {
             commands::vault_phone::vault_phone_open,
             commands::vault_phone::vault_phone_wipe_ack,
             commands::vault_phone::vault_keep,
+            commands::quick_launch::security_quick_state,
+            commands::quick_launch::security_quick_unlock,
+            commands::quick_launch::security_quick_exit,
+            commands::quick_launch::quick_config_set,
             secrets::secret_status,
             secrets::secret_delete,
             dispatch::providers_list,

@@ -5,6 +5,13 @@
 import { useSettings } from "@/stores/settings";
 import { gatewayUpPerHeartbeat, noteWebviewReach } from "@/features/lifecycle/health-store";
 import { phoneTokenReady } from "@/features/lifecycle/phone-token";
+import { quickOverLock, quickToken } from "@/features/quick/quick-store";
+
+/** The token a gateway call carries: over the lock screen (lock-screen quick launch) only the
+ * lock-screen token, never the phone's full one, even when that one is loaded. */
+export function requestToken(): string {
+  return quickOverLock() ? (quickToken() ?? "") : useSettings.getState().gatewayToken;
+}
 
 export class GatewayError extends Error {
   constructor(message: string, readonly status?: number) {
@@ -18,8 +25,9 @@ export class GatewayError extends Error {
  * PIN. A 423 STEP_UP_REQUIRED opens the PIN modal (desktop) and retries once with a token.
  */
 export async function gateway<T>(path: string, init?: RequestInit & { timeoutMs?: number }, retried = false): Promise<T> {
-  await phoneTokenReady(); // Android: the stored token, before the first calls at launch
-  const { gatewayUrl, gatewayToken } = useSettings.getState();
+  if (!quickOverLock()) await phoneTokenReady(); // Android: the stored token, before the first calls at launch
+  const { gatewayUrl } = useSettings.getState();
+  const gatewayToken = requestToken();
   const base = gatewayUrl.replace(/\/+$/, "");
   const method = (init?.method ?? "GET").toUpperCase();
   const elevation = method !== "GET" ? await elevationFor(path) : null;

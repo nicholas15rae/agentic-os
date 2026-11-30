@@ -1766,7 +1766,7 @@ def _validate_action_payload(payload: dict) -> None:
 
 
 @inbox_router.post("/inbox")
-def inbox_post(data: dict = Body(...)):
+def inbox_post(request: Request, data: dict = Body(...)):
     """Queue an item. The answer carries desktopSeenAt / desktopBusy (the same values GET
     /inbox/{id} reports), so the phone can tell at once that no desktop app is running."""
     _ensure_schema()
@@ -1776,6 +1776,13 @@ def inbox_post(data: dict = Body(...)):
     payload = data.get("payload") or {}
     if not isinstance(payload, dict):
         raise HTTPException(400, "payload must be an object")
+    # Lock-screen quick launch: a lock-screen token only sends plain Tony turns, always marked, so
+    # both Tonys answer them without tools and ask for the fingerprint for anything private.
+    if getattr(getattr(request, "state", None), "lockscreen", False):
+        if kind != "turn":
+            raise HTTPException(403, {"code": "LOCKSCREEN", "message": "Unlock your phone for that."})
+        payload = {k: v for k, v in payload.items() if k not in ("approved", "delegationApproved", "answering", "capture")}
+        payload["lockscreen"] = True
     if kind == "command":
         _validate_command_payload(payload)
     if kind == "task":

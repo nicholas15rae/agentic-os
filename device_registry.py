@@ -89,8 +89,31 @@ def revoke(dev_id: str, now: float | None = None, path: Path = FILE) -> bool:
                 d["revokedAt"] = now or time.time()
                 hit = True
         if hit:
+            # Its lock-screen token goes with it.
+            for d in data["devices"]:
+                if d.get("parent") == dev_id and not d.get("revokedAt"):
+                    d["revokedAt"] = now or time.time()
             _save(data, path)
         return hit
+
+
+def add_lockscreen(parent: dict[str, Any] | None, now: float | None = None, path: Path = FILE) -> tuple[dict[str, Any], str]:
+    """Lock-screen quick launch: a token for this phone's lock screen only (scope "lockscreen";
+    lockscreen.py says what it may do). Minted by the phone with its full token while unlocked; a
+    new one replaces the last one for the same device. Signing the device out revokes it too."""
+    now = now or time.time()
+    pid = str((parent or {}).get("id") or "shared")
+    pname = str((parent or {}).get("name") or "Phone")
+    token = secrets.token_urlsafe(32)
+    dev = {"id": "dev-" + secrets.token_hex(6), "name": f"{pname[:26]} (lock screen)", "kind": "phone", "scope": "lockscreen", "parent": pid, "tokenHash": _hash(token), "createdAt": now, "lastSeen": None, "lastIp": None, "userAgent": None, "revokedAt": None}
+    with _lock:
+        data = _load(path)
+        for d in data["devices"]:
+            if d.get("scope") == "lockscreen" and d.get("parent") == pid and not d.get("revokedAt"):
+                d["revokedAt"] = now
+        data["devices"].append(dev)
+        _save(data, path)
+    return dev, token
 
 
 def match(token: str, path: Path = FILE) -> dict[str, Any] | None:
@@ -174,6 +197,19 @@ def add_device(body: NewDevice, request: Request):
     _desktop_only(request)
     dev, token = add(body.name, body.kind)
     return {"device": public(dev), "token": token}
+
+
+@router.post("/lockscreen-token")
+def lockscreen_token(request: Request):
+    """The phone (unlocked, with its full token) asks for its lock-screen token. Never with a
+    lock-screen token itself: the middleware refuses this route for those, and so does this."""
+    dev = getattr(request.state, "cc_device", None)
+    if dev is None:
+        raise HTTPException(status_code=403, detail="Only a signed-in phone can ask for a lock-screen token.")
+    if dev.get("scope"):
+        raise HTTPException(status_code=403, detail="A lock-screen token can't mint another.")
+    row, token = add_lockscreen(None if dev.get("id") == "shared" else dev)
+    return {"device": public(row), "token": token}
 
 
 @router.delete("/{dev_id}")

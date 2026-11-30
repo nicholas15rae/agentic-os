@@ -2,12 +2,15 @@ package os.agentic.commandcenter
 
 import android.app.PictureInPictureParams
 import android.os.Build
+import android.content.Intent
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Lock-screen quick launch: over the lock screen only when QuickLaunchActivity just asked.
+    QuickLaunchActivity.overLockScreen(this, QuickState.current() != null)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
   }
@@ -21,5 +24,10 @@ class MainActivity : TauriActivity() {
         enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(3, 4)).build())
       } catch (_: Exception) { /* not supported here */ }
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    QuickLaunchActivity.overLockScreen(this, QuickState.current() != null)
+    super.onNewIntent(intent)
   }
 }

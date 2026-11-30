@@ -62,6 +62,40 @@
             </intent-filter>
         </activity>
 
+        <!-- Lock-screen quick launch (QuickLaunch.kt). The activity isn't exported: only the two
+             launcher entries below start it, so the side key / back-tap can pick either one. -->
+        <activity
+            android:name=".QuickLaunchActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.command_center.Quick" />
+        <activity-alias
+            android:name=".QuickLaunch1"
+            android:targetActivity=".QuickLaunchActivity"
+            android:label="Tony quick 1"
+            android:exported="true">
+            <meta-data android:name="slot" android:value="1" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".QuickLaunch2"
+            android:targetActivity=".QuickLaunchActivity"
+            android:label="Tony quick 2"
+            android:exported="true">
+            <meta-data android:name="slot" android:value="2" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

@@ -77,6 +77,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 import command_center_api as cc
+import lockscreen
 
 log = logging.getLogger("agentic-os.gateway-tony")
 
@@ -610,6 +611,7 @@ class _Turn:
         self.woke = False  # the waking line went out
         self.prefix = ""  # the text streamed before the answer (the waking line): result.streamPrefix
         self.reason = ""
+        self.needs_unlock = False  # a lock-screen turn that needs the fingerprint (result.needsUnlock)
         self.stream = _DeltaStream(self)
 
     def wake(self) -> None:
@@ -677,6 +679,8 @@ class _Turn:
         }
         if self.reason:
             result["reason"] = self.reason
+        if self.needs_unlock:
+            result["needsUnlock"] = True
         return _write(
             "UPDATE os_queue SET status='done', result=?, lease_until=NULL, updated=? WHERE id=? AND status='running' AND claim_token=?",
             (json.dumps({"ok": True, "result": result}), _clock(), self.qid, self.token),
@@ -1457,6 +1461,10 @@ def _answer(turn: _Turn, payload: dict, deadline: float) -> None:
     if _maintenance(turn):
         return
     turn.hand_back_if_desktop()
+    # Lock-screen quick launch: anything private waits for the fingerprint (lockscreen.py).
+    if lockscreen.is_lockscreen(payload) and lockscreen.private_ask(payload.get("text")):
+        turn.answer, turn.reason, turn.needs_unlock = lockscreen.UNLOCK_LINE, "lockscreen-private", True
+        return
     # A2: Gmail / Calendar need the desktop app (a desktop that is here now got the turn back above).
     if needs_desktop_tools(payload.get("text")):
         turn.answer, turn.reason = DESKTOP_TOOLS_LINE, "needs-desktop-tools"

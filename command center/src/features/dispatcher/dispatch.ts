@@ -1,6 +1,8 @@
 import { api, gateway, GatewayError } from "@/lib/gateway";
 import { cmd, type ChatMessage, type DispatchResult } from "@/lib/platform";
 import { isAndroidApp, isDesktopApp } from "@/stores/settings";
+import { answerNeedsUnlock, lockscreenPrivate, UNLOCK_LINE } from "@/features/quick/private";
+import { quickOverLock, requestUnlock } from "@/features/quick/quick-store";
 import { answeredMemoryOf, learnedOf, pendingMemoryOf, type AnsweredMemory, type LearnedPathway, type PendingMemory } from "@/features/modes/learning";
 import { rememberScan } from "@/features/orchestrator/bookings";
 import { SUB_AGENTS, type AgentRole } from "./agents";
@@ -61,6 +63,9 @@ export type DesktopResult = { answer?: string; providerId?: string; streamPrefix
  * change wrote for an error, so it is still understood. `cancelled`: taken back before any
  * desktop picked it up (POST /api/os/inbox/{id}/cancel), so it never runs there. */
 export type QueueStatus = "pending" | "running" | "done" | "error" | "failed" | "expired" | "cancelled";
+
+/** Lock-screen quick launch: neither the desktop nor gateway Tony took the turn. */
+export const LOCKSCREEN_NO_TONY_MESSAGE = "I can't get through to Tony from the lock screen right now. Unlock the phone and try again.";
 
 /** How long an unclaimed item may sit `pending` before the phone assumes the desktop is off. */
 export const DESKTOP_PICKUP_MS = 12_000;
@@ -570,15 +575,24 @@ export async function dispatch(text: string, opts: DispatchOptions = {}): Promis
   // Phone: queue the turn for the desktop's OS core (same Tony, tools, sub-agents). A desktop
   // error or an expired item throws to the caller (never a silent fallback).
   const history = (opts.history ?? []).slice(-8);
+  // Lock-screen quick launch: the phone is still locked. A private ask waits for the fingerprint
+  // (asked here at once; the gateway and the desktop refuse it either way), and every turn goes
+  // out marked so Tony answers it with no tools.
+  const overLock = quickOverLock();
+  if (overLock && lockscreenPrivate(text)) {
+    void requestUnlock(text);
+    return { role, result: { providerId: "lockscreen", content: UNLOCK_LINE, fellBack: false, reason: "lock screen: private ask", latencyMs: ms() } };
+  }
   // The Android app's routing keeps a topic (Domain) with Tony (`routeFor`'s `phone`): when the
   // desktop re-resolves a Default turn, `stayWithTony` keeps a Domain hit with Tony too, while a
   // Named match or a registered business still routes. The PWA delegates topics, so it never sends it.
   const w = await sendDesktopTurn(
-    { text, role, explicit, routeKind, routeReason, history, context: "", noDelegate: !!opts.noDelegate, ...(isAndroidApp() ? { stayWithTony: true } : {}), ...(opts.answering ? { answering: opts.answering } : {}) },
+    { text, role, explicit, routeKind, routeReason, history, context: "", noDelegate: !!opts.noDelegate, ...(isAndroidApp() ? { stayWithTony: true } : {}), ...(opts.answering ? { answering: opts.answering } : {}), ...(overLock ? { lockscreen: true } : {}) },
     { onPartial: opts.onPartial },
   );
   if (w.state === "done") {
     if (!w.result.answer) throw new Error(DESKTOP_NO_ANSWER_MESSAGE);
+    if (overLock && answerNeedsUnlock(w.result)) void requestUnlock(text);
     // Gateway Tony's cold start streamed a lead-in ("One sec, Nic — waking up. ") the answer never
     // repeats: the phone's speech lines the final up with it (voice-controller `streamedText`).
     const prefix = w.result.streamPrefix;
@@ -634,6 +648,10 @@ export async function dispatch(text: string, opts: DispatchOptions = {}): Promis
   }
   // Never reached a desktop app and never will (`unclaimed`: cancelled at the gateway; `unqueued`:
   // the gateway refused the item, `postRefused`): the gateway's own agent answers, as the agent to the user.
+  // Never from the lock screen: that agent has the whole brain and no lock-screen limits.
+  if (overLock) {
+    return { role, result: { providerId: "lockscreen", content: LOCKSCREEN_NO_TONY_MESSAGE, fellBack: false, reason: "lock screen: no Tony to answer", latencyMs: ms() }, notice: "unconfirmed" };
+  }
   const res = await api.chat(agent.gatewayAgent, gatewayFallbackPrompt(agent.label, text));
   return {
     role,

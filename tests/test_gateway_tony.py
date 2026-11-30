@@ -35,6 +35,7 @@ from test_os_inbox import Bg, GatewayCase, IsolatedCC, fresh_os_api, phone_sees_
 
 import command_center_api as cc  # noqa: E402
 import gateway_tony as gt  # noqa: E402
+import lockscreen  # noqa: E402
 import os_api  # noqa: E402
 import server  # noqa: E402
 
@@ -857,6 +858,20 @@ class GatewayTonyFlowTests(GatewayCase):
             self.assertEqual((res["answer"], res["answeredBy"], res["reason"]), (gt.DESKTOP_TOOLS_LINE, "gateway", "needs-desktop-tools"))
         self.assertEqual(self.fake.chat_calls, [], "no model call, no guessed inbox")
         self.assertEqual(self.fake.load_calls, [])
+
+    def test_a_private_lockscreen_ask_gets_the_unlock_line_without_a_model_call(self):
+        # Lock-screen quick launch: the phone is still locked, so private asks wait for the fingerprint.
+        qid = self.post({"text": "how much do I owe ML Talent?", "role": "general", "lockscreen": True})["id"]
+        res = self.wait_done(qid)["result"]["result"]
+        self.assertEqual((res["answer"], res["reason"], res["needsUnlock"]), (lockscreen.UNLOCK_LINE, "lockscreen-private", True))
+        self.assertEqual(self.fake.chat_calls, [])
+        # The same words from the unlocked phone are answered as any phone turn (since the honesty
+        # guard, a money ask there gets the honest no-tools line, still with no model call).
+        qid = self.post({"text": "how much do I owe ML Talent?", "role": "general"})["id"]
+        res = self.wait_done(qid)["result"]["result"]
+        self.assertNotIn("needsUnlock", res)
+        self.assertNotEqual(res.get("reason"), "lockscreen-private")
+        self.assertNotEqual(res.get("answer"), lockscreen.UNLOCK_LINE)
 
     def test_an_approved_action_is_never_taken_by_the_gateway(self):
         # A2: the phone's approved calendar add waits for the desktop app; never gateway Tony / a CLI.

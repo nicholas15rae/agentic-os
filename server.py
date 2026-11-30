@@ -97,6 +97,7 @@ app.include_router(language_hub_api.router)
 
 # Where Nic is logged in: per-device gateway tokens, listed and signed out from the desktop app.
 import device_registry  # noqa: E402
+import lockscreen  # noqa: E402
 
 app.include_router(device_registry.router)
 
@@ -221,6 +222,7 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
         sent = sent[7:].strip() if sent.lower().startswith("bearer ") else request.headers.get("x-gateway-token", "")
         if token and sent and hmac.compare_digest(sent.encode(), token.encode()):
             device_registry.note_shared(host, ua)
+            request.state.cc_device = {"id": "shared"}
             return await call_next(request)
         # Section pass: a per-device token (desktop Settings → Security → Where you're logged in).
         dev = device_registry.match(sent)
@@ -228,6 +230,12 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
             await run_in_threadpool(security_api.note_unknown_device, host, "on the mesh without a valid gateway token" if sent else "on the mesh with no gateway token", path)
             return JSONResponse({"detail": "Gateway token required (network lock is on)."}, status_code=401)
         device_registry.seen(dev["id"], host, ua)
+        # Lock-screen quick launch: that token reaches a few routes only (lockscreen.py).
+        if dev.get("scope") == lockscreen.SCOPE:
+            if not lockscreen.allowed(request.method, path):
+                return JSONResponse({"detail": {"code": "LOCKSCREEN", "message": "Unlock your phone for that."}}, status_code=403)
+            request.state.lockscreen = True
+        request.state.cc_device = dev
         return await call_next(request)
 
 

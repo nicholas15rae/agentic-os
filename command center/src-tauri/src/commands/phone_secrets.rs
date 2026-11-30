@@ -8,7 +8,9 @@
 use serde::{Deserialize, Serialize};
 
 /// The only secrets the phone may keep.
-const ALLOWED: [&str; 1] = ["gateway-token"];
+/// "lockscreen-token": lock-screen quick launch's narrow gateway token (device_registry scope
+/// "lockscreen"); read only by `security_quick_state`, while a quick launch is live.
+const ALLOWED: [&str; 2] = ["gateway-token", "lockscreen-token"];
 
 fn check(key: &str) -> Result<(), String> {
     if ALLOWED.contains(&key) {
@@ -56,16 +58,23 @@ pub fn phone_secret_get(app: tauri::AppHandle, key: String) -> Result<Option<Str
     check(&key)?;
     #[cfg(target_os = "android")]
     {
-        use tauri::Manager;
-        let store = app.try_state::<SecureStore<tauri::Wry>>().ok_or("secure store not ready")?;
-        let r: GetResp = store.0.run_mobile_plugin("get", Args { key: &key, value: None }).map_err(|e| e.to_string())?;
-        Ok(Some(r.value).filter(|v| !v.is_empty()))
+        read(&app, &key)
     }
     #[cfg(not(target_os = "android"))]
     {
         let _ = app;
         Err("PHONE_ONLY: secrets are only kept on the Android app".into())
     }
+}
+
+/// Read a phone secret (Android), for Rust callers that have checked their own preconditions.
+#[cfg(target_os = "android")]
+pub(crate) fn read(app: &tauri::AppHandle, key: &str) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    check(key)?;
+    let store = app.try_state::<SecureStore<tauri::Wry>>().ok_or("secure store not ready")?;
+    let r: GetResp = store.0.run_mobile_plugin("get", Args { key, value: None }).map_err(|e| e.to_string())?;
+    Ok(Some(r.value).filter(|v| !v.is_empty()))
 }
 
 /// Save (or, with an empty value, forget) a phone secret.

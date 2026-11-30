@@ -2256,6 +2256,11 @@ pub struct OsTurnRequest {
     /// with him. A Named address still routes. Missing (desktop / old phone) = false.
     #[serde(default)]
     pub(crate) stay_with_tony: bool,
+    /// Lock-screen quick launch: the phone sent this from its lock screen (the gateway sets it on
+    /// every turn a lock-screen token posts, os_api.py). Tony answers with no tools, delegation or
+    /// message recall, and anything private gets LOCKSCREEN_UNLOCK_LINE (`lockscreen_private`).
+    #[serde(default)]
+    pub(crate) lockscreen: bool,
     /// The Business Switcher's selection (a registry `businessId`). Operations-Manager and
     /// Finance turns are locked to exactly one business (`business_lock`); missing = resolve
     /// from the text, and ask if that isn't exactly one.
@@ -2706,6 +2711,36 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     // Route kind + target only (the reason can quote the request).
     emit(Hop::Router, &router_hop_label(&route_kind, &role, &cfg.os_name), true, started.elapsed().as_millis(), None);
 
+    // ── Lock-screen quick launch ── The phone is still locked: Tony alone, nothing private.
+    // The phone asks for the fingerprint when the answer's reason is LOCKSCREEN_REASON.
+    let quick = req.lockscreen;
+    if quick {
+        if let Some(kind) = lockscreen_private(&role, &text) {
+            emit(Hop::Router, &format!("lock screen · {kind} needs the fingerprint"), true, started.elapsed().as_millis(), None);
+            return Ok(OsTurnResult {
+                answer: LOCKSCREEN_UNLOCK_LINE.into(),
+                steps: vec![],
+                provider_id: "lockscreen".into(),
+                delegated_to: None,
+                tool: None,
+                latency_ms: started.elapsed().as_millis(),
+                reason: LOCKSCREEN_REASON.into(),
+                redacted: false,
+                comms_thread: None,
+                routed_role: role.clone(),
+                route_reason: format!("lock screen ({kind})"),
+                route_kind: route_kind.clone(),
+                pending_spotify: None,
+                answered_by: "os".into(),
+                learned: vec![],
+                pending_memory: vec![],
+                dispatch: None,
+                bookings: None,
+                answered_memory: None,
+            });
+        }
+    }
+
     // ── Core memories (decision 5) ── Learning mode: Nic's whole-line yes / no is answered here,
     // BEFORE any model call (desktop, phone and voice alike), but only as the answer to Tony's
     // immediately preceding reply: that reply proposed the batch (`take_spoken`) and, in this
@@ -2797,7 +2832,7 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     let mut comms_thread: Option<String> = None;
 
     // ── Conversational recall: "look at my conversation with Sam — what did they say about X?" ──
-    if let Some((who, topic)) = (!learning).then(|| comms_recall_intent(&text)).flatten() {
+    if let Some((who, topic)) = (!learning && !quick).then(|| comms_recall_intent(&text)).flatten() {
         let t0 = Instant::now();
         steps.push(step("delegate", "os", "librarian", format!("Search the {who} conversation (SMS / WhatsApp / calls) for: {}", if topic.is_empty() { "anything recent" } else { &topic }), true, 0));
         // Hot path: capped hits and a hard lookup budget; a slow search falls back to a direct answer.
@@ -2922,7 +2957,7 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
         }
         _ => None,
     };
-    let pre = if comms_thread.is_none() && !learning { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &plan_text, &req.context, tools_ok, req.ask_cards, req.cue_playing, prev_user.as_deref(), progress).await } else { Prefetch::default() };
+    let pre = if comms_thread.is_none() && !learning && !quick { prefetch_tools(state, os, bridge, &cfg, prefetch_agent, &plan_text, &req.context, tools_ok, req.ask_cards, req.cue_playing, prev_user.as_deref(), progress).await } else { Prefetch::default() };
     // Honesty fix 1: what answered this turn, what Nic asked about, and whether that has a tool
     // result behind it. An unbacked ask holds the reply back (no streaming) until it is checked.
     let ok_tools: Vec<String> = pre.steps.iter().filter(|s| s.kind == "tool" && s.ok && s.to != "router").map(|s| s.to.clone()).collect();
@@ -3150,7 +3185,7 @@ APPROVED: Nic already approved this on its card. Never ask him to confirm it aga
     // hand-off keeps his system message the same up to NO_META. (A synthesis turn still drops the
     // scroll, the output contract and the MODE block below, all `role == "general"` only, so the
     // turn after a hand-off re-prefills from there.) Learning runs no tool and lists none.
-    let sys_tools = if learning {
+    let sys_tools = if learning || quick {
         vec![]
     } else if role == "general" && comms_thread.is_none() {
         pre.tools.clone()
@@ -3872,6 +3907,54 @@ pub(crate) fn private_turn(role: &str, text: &str, delegated_to: Option<&str>) -
     }
 }
 
+/// Lock-screen quick launch: Tony's answer to a private ask from the locked phone.
+pub(crate) const LOCKSCREEN_UNLOCK_LINE: &str = "That one's private, Nic. Touch the fingerprint sensor and I'll pick it up from there.";
+/// The reason on that answer: the phone reads it as "ask for the fingerprint" (gateway Tony sends
+/// the same reason plus `needsUnlock`).
+pub(crate) const LOCKSCREEN_REASON: &str = "lockscreen-private";
+
+/// Why a lock-screen turn needs the fingerprint first, else None. Any agent but Tony ("agent"),
+/// the training-log private kinds (`private_turn`, `private_words`) and the lock-screen lists:
+/// messages, email, calendar, money, the vault, trading, contacts. The same lists as lockscreen.py
+/// and the phone's features/quick/private.ts, with the same test cases. Pure.
+pub(crate) fn lockscreen_private(role: &str, text: &str) -> Option<&'static str> {
+    if !super::routing::is_self_role(role, "") && role != "general" {
+        return Some(match role {
+            "booking" => "calendar",
+            "finance" | "bizops" => "finance",
+            _ => "agent",
+        });
+    }
+    if let Some(k) = private_turn(role, text, None).or_else(|| private_words(text)) {
+        return Some(k);
+    }
+    static LISTS: std::sync::OnceLock<Vec<(&'static str, regex::Regex)>> = std::sync::OnceLock::new();
+    let lists = LISTS.get_or_init(|| {
+        [
+            ("messages", r"\b(?:messages?|texts?|texted|sms|whatsapp|dms?|voicemails?|missed calls?|call log|reply to|text (?:him|her|them|back)|message (?:him|her|them)|read (?:me )?(?:my|the) (?:latest|last|new))\b"),
+            ("messages", r"\bwhat did \w+(?: \w+)? (?:say|send|text|write)\b"),
+            ("email", r"\b(?:gmail|inbox|e ?mails?|my mail)\b"),
+            ("calendar", r"\b(?:my (?:google )?calendar|google calendar|my agenda|my schedule|bookings?|auditions?)\b"),
+            ("finance", r"\b(?:finances?|money|receipts?|invoices?|invoic(?:e|ed|ing)|cheques?|checks? (?:from|to)|hst|gst|income|salary|wages?|paycheck|paycheque|bank(?:ing)?|accounts? balance|balance|expenses?|bookkeeping|taxe?s|budget(?:s|ing)?|refunds?|reimburse\w*|owe[sd]?|debts?|loans?|mortgage|rent|credit card|debit card|spent|spend|paid|unpaid|commissions?|payments?)\b"),
+            ("finance", r"\$\s?\d"),
+            ("vault", r"\b(?:vault|passwords?|passport|sin number|social insurance|id documents?|licen[cs]e number)\b"),
+            ("trading", r"\b(?:trades?|trading|stocks?|shares|portfolio|(?:my|open) positions?|(?:buy|sell|limit|stop|open|my) orders?|ibkr|interactive brokers|options? (?:chain|contract)|p ?and ?l|pnl|watchlist|kill switch|buy \d|sell \d)\b"),
+            ("contacts", r"\b(?:contacts?|phone ?book|phone numbers?|(?:his|her|their) (?:number|address|email)|address (?:of|for)|call (?:him|her|them|mom|dad)|ring \w+)\b"),
+        ]
+        .into_iter()
+        .map(|(k, p)| (k, regex::Regex::new(p).unwrap()))
+        .collect()
+    });
+    let n: String = text
+        .chars()
+        .filter_map(|c| if c.is_alphanumeric() || c == '$' { Some(c.to_lowercase().next().unwrap_or(c)) } else if c.is_whitespace() { Some(' ') } else { None })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    lists.iter().find(|(_, rx)| rx.is_match(&n)).map(|(k, _)| *k)
+}
+
 /// Decision 4: a turn that used Gmail or Google Calendar (the tool it answered from, or any tool
 /// step, failed ones included) is private, "email" / "calendar": mail and calendar text never
 /// reach training_logs (so neither Drive sync nor memory harvest) or the Tier-1 digest. Pure.
@@ -4374,6 +4457,41 @@ mod tests {
             bookings: None,
             answered_memory: None,
         }
+    }
+
+    #[test]
+    fn lockscreen_private_asks_need_the_fingerprint() {
+        // The same cases as tests/test_lockscreen.py and features/quick/private.test.ts.
+        for (t, kind) in [
+            ("read me my latest messages", "messages"),
+            ("what did Sam say about the shoot", "messages"),
+            ("any new whatsapp", "messages"),
+            ("check my email", "email"),
+            ("what's on my calendar tomorrow", "calendar"),
+            ("how much do I owe ML Talent", "finance"),
+            ("log a $42 receipt", "finance"),
+            ("what's in my vault about the pilot", "vault"),
+            ("how are my positions doing", "trading"),
+            ("buy 10 shares of AAPL", "trading"),
+            ("what's Chris's phone number", "contacts"),
+            ("call mom", "contacts"),
+        ] {
+            assert_eq!(lockscreen_private("general", t), Some(kind), "{t}");
+        }
+        for t in ["what's the weather", "set a timer for ten minutes", "tell me a joke", "how do you say thank you in Italian", "what time is it", "is the droplet up"] {
+            assert_eq!(lockscreen_private("general", t), None, "{t}");
+        }
+        // Only Tony answers from the lock screen.
+        assert_eq!(lockscreen_private("coder", "build me a timer"), Some("agent"));
+        assert_eq!(lockscreen_private("finance", "categorise last week"), Some("finance"));
+    }
+
+    #[test]
+    fn os_turn_request_lockscreen_defaults_false() {
+        let r: OsTurnRequest = serde_json::from_value(serde_json::json!({ "text": "hi", "role": "general" })).unwrap();
+        assert!(!r.lockscreen);
+        let r: OsTurnRequest = serde_json::from_value(serde_json::json!({ "text": "hi", "role": "general", "lockscreen": true })).unwrap();
+        assert!(r.lockscreen);
     }
 
     #[test]

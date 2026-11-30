@@ -1,5 +1,6 @@
 """Lock-screen quick launch: the lock-screen token's routes, the private-ask list, minting and
 revoking the token, and the gateway middleware holding it to its routes."""
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,10 @@ from unittest import mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import device_registry as dr
+# device_registry / lockscreen sit at the repo root; tests/run_all.py runs each module on its own.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import device_registry as dr  # noqa: E402
 import lockscreen as ls
 
 # The same cases as agents.rs `lockscreen_private_asks_need_the_fingerprint` and

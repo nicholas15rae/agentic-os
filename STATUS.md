@@ -183,7 +183,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
-| Mobile pass 12-01 item 4 (Operations): desktop publishes businesses / review queue / audit / integrity / digest settings to `PUT /api/ops/mirror` (ops_mirror.rs, ~30 s on change, 5 min heartbeat); phone reads `GET /api/ops/mirror` read-only, polls 30 s on the page; loose text and status rows on dark `glass` cards | mobile/operations-sync | see branch | No |
+| Mobile pass 12-01 item 4 (Operations): desktop publishes businesses / review queue / audit / integrity / digest settings to `PUT /api/ops/mirror` (ops_mirror.rs, ~30 s on change, 5 min heartbeat); phone reads `GET /api/ops/mirror` read-only, polls 30 s on the page; loose text and status rows on dark `glass` cards | mobile/operations-sync | a283e7f | No |
 | Section pass wave 2: "Just listen" mode (3b) | section-pass-just-listen → claude/gabagoul-section-pass-e3ade8 | 9b8de92 | No |
 | Section pass wave 2: sensitive data never spoken (Rust + webview + gateway guard, shared fixture) | section-pass-never-speak → claude/gabagoul-section-pass-e3ade8 | 4b0bd0c | No |
 | Section pass wave 2: agent fence (non-Tony agents kept out of cc.db, vault, security, trading data; new MCP servers get no grants) | section-pass-agent-fence → claude/gabagoul-section-pass-e3ade8 | a599f7d | No |

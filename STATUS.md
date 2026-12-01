@@ -574,13 +574,14 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 13:39 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 13:47 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `feat/trading-heartbeat` | 1 | `a527b7d` 2026-12-01 feat(trading): read-only heartbeat every 5 min in market hours | clean |
+| `feat/trading-heartbeat-review` | 3 | `24a4fc5` 2026-12-01 fix(trading): heartbeat review - real hard limits in the line, no p... | clean |
+| `feat/trading-heartbeat` | 2 | `4e29c9c` 2026-12-01 docs(status): trading heartbeat branch block | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

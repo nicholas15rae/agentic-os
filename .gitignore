@@ -78,3 +78,4 @@ data/engine/
 
 # Rolling system snapshots + what-happened reports (local runtime state)
 data/snapshots/
+data/puzzle/

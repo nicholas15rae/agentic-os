@@ -1,0 +1,12 @@
+{
+  "repo": "",
+  "worktree_root": "",
+  "keep_worktree": false,
+  "busy_url": "http://127.0.0.1:8080/api/os/gpu",
+  "pause_when_busy": true,
+  "poll_s": 30,
+  "locked_always": ["STATUS.md", "AGENTS.md", "CURATOR_REPORT.md", "CLAUDE.md", ".gitmodules",
+                    ".gitignore", ".github/*", ".git/*", "puzzle/*", "data/*", "*.env", ".env*"],
+  "error_feedback_chars": 6000,
+  "split_diff_lines": 400
+}

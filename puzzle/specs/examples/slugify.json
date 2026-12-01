@@ -1,0 +1,17 @@
+{
+  "id": "example-slugify",
+  "title": "slugify(): turn a title into a URL-safe slug",
+  "goal": "Write examples/puzzle/slugify.py with one function slugify(text, max_len=60). Lowercase the text, turn accented letters into plain ASCII (unicodedata NFKD, drop the combining marks), replace every run of characters that are not a-z or 0-9 with a single '-', strip '-' from both ends, and cut the result to at most max_len characters without leaving a trailing '-'. An empty or symbol-only input gives ''. Standard library only.",
+  "allow": ["examples/puzzle/slugify.py"],
+  "locked": ["examples/puzzle/README.md"],
+  "contract": {
+    "signatures": ["def slugify(text: str, max_len: int = 60) -> str"],
+    "files": ["puzzle/specs/examples/slugify_contract.py"]
+  },
+  "tests": [["{python}", "puzzle/specs/examples/slugify_unit.py"]],
+  "contract_tests": [["{python}", "puzzle/specs/examples/slugify_contract.py"]],
+  "max_attempts": 3,
+  "timeout_s": 60,
+  "size": {"max_files": 1, "max_lines": 40},
+  "notes": "The tests are fixed (they live under puzzle/, which no job may edit)."
+}

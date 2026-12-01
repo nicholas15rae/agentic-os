@@ -18,6 +18,7 @@ import {
   clampScale,
   isDragNotTap,
   isSwipeOff,
+  measuredBottomGap,
   orbSize,
   pinchScale,
   pxToBubble,
@@ -117,6 +118,22 @@ describe("tap vs drag, close and unmount", () => {
     for (const s of busy) expect(canCloseBubble(s)).toBe(false);
     expect(canCloseBubble("idle")).toBe(true);
     expect(canCloseBubble("error")).toBe(true);
+  });
+
+  it("the default spot's bottom gap is measured from the bar under the centre column", () => {
+    const safe = { top: 0, right: 0, bottom: 0, left: 0 };
+    const nav = { x: 0, y: VP.h - 60, w: VP.w, h: 60 };
+    expect(measuredBottomGap([nav], 64, VP, safe, 72)).toBe(60 + EDGE_MARGIN);
+    // The higher of two bottom bars wins; the top bar and side-only bars are ignored.
+    const dock = { x: 100, y: VP.h - 90, w: 175, h: 30 };
+    const top = { x: 0, y: 0, w: VP.w, h: 56 };
+    const side = { x: 0, y: VP.h - 200, w: 40, h: 200 };
+    expect(measuredBottomGap([nav, dock, top, side], 64, VP, safe, 72)).toBe(90 + EDGE_MARGIN);
+    // Nothing measured: the fallback.
+    expect(measuredBottomGap([top, side], 64, VP, safe, 72)).toBe(72);
+    expect(measuredBottomGap([], 64, VP, safe, -1)).toBe(-1);
+    // The safe-area inset is already below the bar: not counted twice.
+    expect(measuredBottomGap([{ x: 0, y: VP.h - 94, w: VP.w, h: 94 }], 64, VP, { ...safe, bottom: 34 }, 72)).toBe(60 + EDGE_MARGIN);
   });
 
   it("a drag or pinch may start only while Tony rests (a busy press is always a stop)", () => {

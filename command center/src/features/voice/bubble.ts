@@ -157,6 +157,26 @@ export function defaultSpot(box: number, vp: Size, safe: Insets, bottomGap: numb
   return clampBubble({ x: (vp.w - box) / 2, y: vp.h - safe.bottom - bottomGap - box }, box, vp, safe);
 }
 
+/**
+ * The default spot's bottom gap, measured: clear the highest bar that sits in the bottom part of the
+ * screen under the bubble's centre column (the phone's bottom nav, the desktop Command board's
+ * dock), with EDGE_MARGIN to spare. `fallback` when nothing is there (or nothing is measured yet).
+ * Pure.
+ */
+export function measuredBottomGap(bars: readonly Rect[], box: number, vp: Size, safe: Insets, fallback: number): number {
+  const left = (vp.w - box) / 2;
+  const right = left + box;
+  let top = Infinity;
+  for (const r of bars) {
+    if (r.w <= 0 || r.h <= 0) continue;
+    if (r.x >= right || r.x + r.w <= left) continue; // not under the centre column
+    if (r.y < vp.h * 0.6 || r.y >= vp.h) continue; // not a bottom bar
+    top = Math.min(top, r.y);
+  }
+  if (!Number.isFinite(top)) return fallback;
+  return Math.max(0, Math.round(vp.h - safe.bottom - top + EDGE_MARGIN));
+}
+
 /** Saved prefs to an on-screen position (px). Snapped bubbles stay on their edge after a resize. */
 export function bubbleToPx(prefs: Pick<BubblePrefs, "x" | "y" | "side">, box: number, vp: Size, safe: Insets, bottomGap: number): Pt {
   if (prefs.side === "center") return defaultSpot(box, vp, safe, bottomGap);

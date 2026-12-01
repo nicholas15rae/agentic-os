@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { ChevronDown, ChevronUp, MicOff, Play, X } from "lucide-react";
@@ -29,6 +29,7 @@ import {
   clampBubble,
   isDragNotTap,
   isSwipeOff,
+  measuredBottomGap,
   orbSize,
   pinchScale,
   pxToBubble,
@@ -208,8 +209,18 @@ function FloatingOrb() {
   const scale = liveScale ?? prefs.scale;
   const box = bubbleBox(scale);
   const orb = orbSize(scale);
-  // Sit above the bottom nav on the phone, above the wallpaper reel on the desktop Command board.
-  const bottomGap = vp.w >= 768 ? (section === "command" ? 84 : 12) : 72;
+  // Sit above the bottom nav on the phone, above the wallpaper reel on the desktop Command board:
+  // measured from those bars when they are on screen, else the old fixed gaps.
+  const fallbackGap = vp.w >= 768 ? (section === "command" ? 84 : 12) : 72;
+  const [measuredGap, setMeasuredGap] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => setMeasuredGap(measuredBottomGap(bubbleObstacles(self.current), box, vp, safe, -1));
+    measure();
+    // Lazily mounted bars (the dock, a page's nav) land a moment later.
+    const t = setTimeout(measure, 400);
+    return () => clearTimeout(t);
+  }, [vp.w, vp.h, section, box]);
+  const bottomGap = measuredGap != null && measuredGap >= 0 ? measuredGap : fallbackGap;
   const pos = drag ?? bubbleToPx(prefs, box, vp, safe, bottomGap);
   const side = prefs.side === "right" ? "right" : "left";
   const place = captionPlacement(pos, box, vp);

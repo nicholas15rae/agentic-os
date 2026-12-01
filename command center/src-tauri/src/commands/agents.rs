@@ -3560,7 +3560,7 @@ pub(crate) fn memory_inbox_command(app: &tauri::AppHandle, state: &DispatchState
 
 /// Nic's yes: save the lessons as core memories (memory trace hop for the System Map), then
 /// re-index the store in the Librarian's workspace in the background (never delays the reply).
-fn commit_lessons(app: Option<&tauri::AppHandle>, path: &std::path::Path, drafts: &[super::learning::Draft], known: &[String]) -> Result<Vec<super::learning::Saved>, String> {
+pub(crate) fn commit_lessons(app: Option<&tauri::AppHandle>, path: &std::path::Path, drafts: &[super::learning::Draft], known: &[String]) -> Result<Vec<super::learning::Saved>, String> {
     use super::trace::{emit, Hop};
     let t0 = Instant::now();
     match super::learning::commit_core(path, drafts, super::compaction::now_ms(), known) {

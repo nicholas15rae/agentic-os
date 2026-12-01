@@ -682,6 +682,7 @@ pub fn run() {
             agents::os_turn_cancel,
             agents::learning_approve,
             agents::learning_discard,
+            commands::brainstorm_memory::brainstorm_memory_commit,
             agents::overseer_ask,
             mcp::mcp_list_tools,
             director::director_turn,

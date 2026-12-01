@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import { cc, collections } from "@/lib/cc-api";
-import { platform } from "@/lib/platform";
-import { useSettings } from "@/stores/settings";
+import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
 import { WebSpeechStt, WhisperStt, type SttEngine } from "@/features/voice/engines";
 import { MIC_LOCKED_MSG, micEnabled, onMicChange } from "@/features/voice/mic-gate";
 import { LISTEN_PROFILES } from "./listen-profiles";
+import { deviceKindOf, rawTextOf } from "./talk-turn";
+import type { NoteSegment, WrapUp } from "./session-types";
 
 export { LISTEN_PROFILES };
 
@@ -12,7 +13,8 @@ export interface BrainstormNote {
   title: string;
   titleLocked?: boolean;
   rawText: string;
-  segments: { t: number; text: string; device: string }[];
+  /** Sorted by `t`. Talk lines carry `speaker` / `mode` (session-types.ts). */
+  segments: NoteSegment[];
   organized?: {
     title?: string;
     summary?: string;
@@ -23,8 +25,10 @@ export interface BrainstormNote {
   organizedAt?: number;
   tags?: string[];
   /** Who made it: Listen Mode, or a Tony brainstorm parked with "save it for later" (P3). */
-  source?: "listen" | "tony";
+  source?: "listen" | "tony" | "talk";
   summary?: string;
+  /** The wrap-up (POST /api/cc/brainstorm/wrapup) and each item's approval status. */
+  wrapup?: WrapUp;
 }
 
 /**
@@ -44,7 +48,8 @@ interface CaptureState {
   organizing: boolean;
   error: string | null;
   start: (noteId?: string) => Promise<void>;
-  stop: () => Promise<void>;
+  /** Flush the in-flight phrase and stop. `organize: false` (a switch to Talk) skips the organize pass. */
+  stop: (opts?: { organize?: boolean }) => Promise<void>;
   /** Discard (not flush) the in-flight utterance and stop listening; nothing is appended or organized. */
   abort: () => void;
   /** Flush the current utterance and restart the loop with the (possibly just-changed) profile. No-op when not listening. */
@@ -104,7 +109,7 @@ export const useBrainstorm = create<CaptureState>((set, get) => ({
     loop(id);
   },
 
-  stop: async () => {
+  stop: async (opts) => {
     set({ listening: false, phase: "idle" });
     clearTimeout(segmentTimer);
     holdTonyWake(false);
@@ -114,7 +119,7 @@ export const useBrainstorm = create<CaptureState>((set, get) => ({
     await pendingFinal;
     await appendChain;
     const id = get().noteId;
-    if (id && get().sinceOrganize > 0) await get().organize(id);
+    if (id && opts?.organize !== false && get().sinceOrganize > 0) await get().organize(id);
   },
 
   abort: () => {
@@ -271,10 +276,12 @@ async function append(noteId: string, items: { t: number; text: string }[]): Pro
     note = undefined;
     useBrainstorm.setState({ error: "That note was deleted — kept listening in a new one" });
   }
-  const segments = [...(note?.segments ?? []), ...items.map((i) => ({ t: i.t, text: i.text, device: platform }))];
+  const device = deviceKindOf({ android: isAndroidApp(), desktop: isDesktopApp() });
+  const segments = [...(note?.segments ?? []), ...items.map((i) => ({ t: i.t, text: i.text, device }))];
   await collections.update<BrainstormNote>("notes", id, {
     segments,
-    rawText: segments.map((s) => s.text).join("\n"),
+    // Same transcript form as Talk: once Tony has lines in the note, every line keeps its speaker.
+    rawText: rawTextOf(segments, useSettings.getState().osName || "Tony"),
   });
   const n = useBrainstorm.getState().sinceOrganize + items.length;
   useBrainstorm.setState({ sinceOrganize: n });

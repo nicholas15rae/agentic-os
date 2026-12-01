@@ -76,6 +76,8 @@ export const cc = {
   statementImport: (body: { importId: string; account: string; lines: { date: string; description: string; amount: number }[] }) =>
     gateway<{ added: number; skipped: number; importId: string }>("/api/cc/finance/statement-import", { method: "POST", ...json(body), timeoutMs: 60_000 }),
   organize: (id: string) => gateway<Item<unknown>>("/api/cc/brainstorm/organize", { method: "POST", ...json({ id }), timeoutMs: 180_000 }),
+  /** Brainstorm wrap-up (Section 9.2): the updated note; 503 = the no-model fallback was saved on the note. */
+  wrapup: (id: string) => gateway<Item<unknown>>("/api/cc/brainstorm/wrapup", { method: "POST", ...json({ id }), timeoutMs: 180_000 }),
   llmJson: <T>(system: string, prompt: string) => gateway<T>("/api/cc/llm/json", { method: "POST", ...json({ system, prompt }), timeoutMs: 120_000 }),
   /** Nic's own vault search. With no collections, finance is included only when `includeFinance` is set. */
   search: (q: string, collections: Collection[] = [], k = 8, opts: { includeFinance?: boolean } = {}) =>

@@ -27,7 +27,19 @@ import { hudMicChips } from "@/features/voice/mic-indicator";
 import { applyOptimistic, type HudCommand, type OsStatus } from "./hud-status";
 import { MESH_PATH_POLL_MS, meshPathChip, type MeshPathChip } from "./mesh-path";
 import { safety } from "@/lib/safety";
+import { useToasts } from "@/features/reminders/notify";
+import { engageLockdown, PC_OFF_ONLY } from "@/features/os/lockdown";
 import { useSettings } from "@/stores/settings";
+
+/** Mobile pass unit 0: away from the PC the kill switch is engage-only (the gateway and the desktop
+ *  refuse turning it off too); say so instead of sending a command that can't apply. */
+const refuseKillOff = () => void useToasts.getState().push({ title: "Kill switch stays on", body: PC_OFF_ONLY, tone: "warn" });
+
+/** Away from the PC: engage the PC's lockdown through the gateway and say plainly if it didn't. */
+async function engageFromHud(): Promise<void> {
+  const r = await engageLockdown("phone HUD");
+  if (!r.engaged) useToasts.getState().push({ title: r.pending ? "Lockdown on its way" : "Lockdown NOT engaged", body: r.message, tone: r.pending ? "warn" : "error" });
+}
 import { useWeather } from "@/features/weather/weather-store";
 import { formatClock, useMinuteTick } from "@/shell/TopBarClock";
 import { popoverTakesEscape } from "@/shell/useAnchoredPopover";
@@ -259,7 +271,7 @@ function StatusBar({ lockdown, hud }: { lockdown: boolean; hud: Hud }) {
         {...safety("kill-switch")}
         role="switch"
         aria-checked={kill}
-        onClick={() => void send({ killSwitch: !kill })}
+        onClick={() => (isDesktopApp() ? void send({ killSwitch: !kill }) : kill ? refuseKillOff() : void engageFromHud())}
         className={`ml-auto flex h-8 items-center gap-1 rounded-full px-3 font-mono fs-10 font-bold ${kill ? "bg-alert text-white" : "border border-alert/40 text-alert"}`}
       >
         <ShieldOff size={12} /> {kill ? "LOCAL ONLY" : "KILL"}

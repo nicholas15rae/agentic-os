@@ -707,17 +707,32 @@ pub fn security_drop_elevation(app: AppHandle, module: String) -> Status {
 /// an ordinary `os_config_update`, which needs a settings step-up.
 #[tauri::command]
 pub fn security_lockdown_engage(app: AppHandle, source: Option<String>) -> Result<crate::commands::os_core::OsConfig, String> {
-    let os = app.state::<crate::commands::os_core::OsState>();
+    let src: String = source.unwrap_or_else(|| "front-page".into()).chars().take(60).collect();
+    engage_lockdown_audited(&app, &format!("desktop-ui:{src}"), json!({ "reason": "outbound privacy lockdown engaged" }))
+}
+
+/// Turn the kill switch on in `os` (persisted to os.json and the gateway's os-state.json mirror by
+/// `OsState::update`). Returns the new config and whether it was already on. Engage only.
+pub(crate) fn engage_lockdown(os: &crate::commands::os_core::OsState) -> Result<(crate::commands::os_core::OsConfig, bool), String> {
     let before = os.snapshot().privacy.kill_switch;
     let next = os.update(|c| {
         c.privacy.kill_switch = true;
         Ok(())
     })?;
+    Ok((next, before))
+}
+
+/// The one lockdown path for the front-page switch and the phone's (mobile pass unit 0, through
+/// the gateway inbox): engage, tell the bridge, audit (Critical, alerted) under `source`.
+pub(crate) fn engage_lockdown_audited(app: &AppHandle, source: &str, mut detail: serde_json::Value) -> Result<crate::commands::os_core::OsConfig, String> {
+    let (next, before) = engage_lockdown(&app.state::<crate::commands::os_core::OsState>())?;
     if !before {
         app.state::<crate::commands::bridge::BridgeState>().log(json!({ "type": "os-config", "killSwitch": true, "computeMode": next.compute.mode }));
     }
-    let src: String = source.unwrap_or_else(|| "front-page".into()).chars().take(60).collect();
-    audit::log("kill_switch", Severity::Critical, Outcome::Success, None, &format!("desktop-ui:{src}"), json!({ "reason": "outbound privacy lockdown engaged", "wasOn": before }));
+    if let Some(d) = detail.as_object_mut() {
+        d.insert("wasOn".into(), json!(before));
+    }
+    audit::log("kill_switch", Severity::Critical, Outcome::Success, None, source, detail);
     Ok(next)
 }
 
@@ -935,6 +950,42 @@ pub async fn security_pin_setup(app: AppHandle, pin: String) -> Result<Status, S
     audit::log("pin_changed", Severity::Warn, Outcome::Success, None, "mobile-setup", json!({ "stored": place, "first": true }));
     emit(&app);
     Ok(status(&app))
+}
+
+#[cfg(test)]
+mod lockdown_tests {
+    use super::*;
+
+    #[test]
+    fn engage_lockdown_turns_the_kill_switch_on_and_reports_the_old_state() {
+        let os = crate::commands::os_core::OsState::default();
+        assert!(!os.snapshot().privacy.kill_switch);
+        let (next, was_on) = engage_lockdown(&os).unwrap();
+        assert!(next.privacy.kill_switch && os.snapshot().privacy.kill_switch);
+        assert!(!was_on);
+        // Engaging again is harmless and says it was already on.
+        let (_, was_on) = engage_lockdown(&os).unwrap();
+        assert!(was_on);
+    }
+
+    /// The gateway's outbound checks (os_api / maps_api / language_hub `_kill_switch_on`) read
+    /// os-state.json: the lockdown must reach it (and os.json) at once, with no restart.
+    #[test]
+    fn engage_lockdown_writes_os_json_and_the_gateway_mirror_through() {
+        let _mic = crate::commands::voice::mic_gate_tests::lock(); // load_or_init sets the global mic flag
+        let root = std::env::temp_dir().join(format!("cc-lockdown-mirror-{}-{}", std::process::id(), (super::super::now() * 1000.0) as u64));
+        let (dir, repo) = (root.join("cfg"), root.join("repo"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let os = crate::commands::os_core::OsState::default();
+        os.load_or_init(&dir, &repo);
+        let mirror = repo.join("data").join("command-center").join("os-state.json");
+        let read = |p: &Path| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(p).unwrap()).unwrap();
+        assert_eq!(read(&mirror)["privacy"]["killSwitch"], json!(false));
+        engage_lockdown(&os).unwrap();
+        assert_eq!(read(&mirror)["privacy"]["killSwitch"], json!(true), "the gateway sees the lockdown");
+        assert_eq!(read(&dir.join("os.json"))["privacy"]["killSwitch"], json!(true), "os.json keeps it across a restart");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]

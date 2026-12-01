@@ -183,6 +183,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
 | Section pass wave 2: "Just listen" mode (3b) | section-pass-just-listen → claude/gabagoul-section-pass-e3ade8 | 9b8de92 | No |
 | Section pass wave 2: sensitive data never spoken (Rust + webview + gateway guard, shared fixture) | section-pass-never-speak → claude/gabagoul-section-pass-e3ade8 | 4b0bd0c | No |
 | Section pass wave 2: agent fence (non-Tony agents kept out of cc.db, vault, security, trading data; new MCP servers get no grants) | section-pass-agent-fence → claude/gabagoul-section-pass-e3ade8 | a599f7d | No |
@@ -327,6 +328,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **Phone kill switch (mobile/killswitch):** at 360 px the top bar can't hold status pill + kill switch + connection dot + clock + Widgets: measured with the built CSS, Tony's status pill drops from 56 px to ~16 px on Command (from ~109 to ~65 px elsewhere). Pick a trade-off (e.g. drop the clock temperature on phones: clock contract is locked; or hide the calm Online dot on phones). Needs a look on the S22.
 - **Section pass wave 2 reports ready to read:** `docs/reports/startup-audit-2026-11-30.md` and `docs/reports/dev-drive-report-2026-11-30.md`. Read-only; nothing was removed. Every delete waits for your OK. The monthly dev-drive reminder starts only after a gateway restart.
 - **Stray relative `security/` folders from cargo tests** (e.g. `command center/src-tauri/security/`, untracked, never committed): tests create them because of the startup order; the fix is parked. Safe to delete by hand.
 - **S33 Tony Vision:** live on the desktop (11-29 13:05). Try it by voice; push main? Phone APK installed 13:09. TWS was launched by the gateway restart and may be waiting at its login. Merge `fix/bionic-skip-tony-on-engine`?
@@ -463,6 +465,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
 | claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |
 | claude/gabagoul-section-pass-e3ade8 after all 9 area merges (86ec13e) | tsc clean; vitest 4,002/4,002 (321 files); cargo `taskworker::quality::tests::a_click_probe_works_on_an_svg_shape` failed once in a full parallel run (real-browser timing under load) and passes alone (1/1, 2 s) | 11-30 22:15 |
 | Area branches, after their review fixes (before merging) | appearance: tsc clean, vitest 180 + 4 new. integrations-misc: vitest 69 + 216, cargo frameless 2, memory 11, trips 16 (taskworker::quality 2 real-browser load flakes, 70/70 at 2 threads). small-sections: vitest 55 + 35. wallpapers-sidepanel: pytest test_wallpapers_sync 16, vitest 43. system-views: vitest 420. snapshots: pytest test_system_snapshots 24, vitest 19. learned-cues: vitest 129. brainstorm: vitest 113, cargo brainstorm_memory 4. trading-workspace: vitest 113, test_trading_* 749 OK. tsc clean on every branch | 11-30 |
@@ -555,20 +558,35 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 11:32 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:09 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `mobile/mic-pill-review` | 4 | `38e35b8` 2026-12-01 fix(mic pill): unlock no longer leaves the locked-badge flash stuck on | clean |
+| `mobile/agents-header-review` | 5 | `b1e4413` 2026-12-01 docs(status): refresh branch block for mobile/agents-header-review | clean |
+| `mobile/settings-swipe-review` | 3 | `5a63b00` 2026-12-01 fix(settings): a swipe from far down shows the new tab from its top | clean |
+| `mobile/operations-sync` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
+| `mobile/operations-sync-review` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
+| `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
+| `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
+| `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 2 | `3c81758` 2026-12-01 docs: mobile pass item 1 addition (closed orb comes back from a dir... | 1 files |
+| `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
+| `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 12 files |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `81a42f1` 2026-12-01 docs(status): Phase 1 merged into main and live on the desktop and the S22
 - `7ed72ef` 2026-12-01 fix(settings): deep links land on the sub-tab that holds their card
 - `d6088ab` 2026-12-01 Merge ui-mobile-pass (UI redesign Phase 1) into claude/gabagoul-section-pass-e3ade8
 - `96fdca3` 2026-12-01 docs(status): main pushed to the fork (2aa58d8)
 - `2aa58d8` 2026-12-01 docs(status): startup pop-up fixes live (main 7915a52), no console flashes, one gateway
 - `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
-- `f99eb06` 2026-12-01 docs(status): startup pop-ups: G:\ai-startup fixes applied, tasks re-registered headless
 <!-- /AUTO:BRANCHES -->

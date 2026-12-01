@@ -42,7 +42,7 @@ import { useOps } from "@/features/ops/ops-store";
 import { AGENT_LOOK, agentOpacity, isBackground, STATUS_LOOK, statusText, type AgentStatusView } from "./agent-status";
 import { servedBusinesses } from "./agent-detail";
 import { useAgentStatuses } from "./use-agent-status";
-import { buttonZoom, createFlowGesture, FIT, wheelZoom, type FlowGesture, type View } from "./flow-zoom";
+import { buttonZoom, createFlowGesture, FIT, tapSlop, wheelZoom, type FlowGesture, type View } from "./flow-zoom";
 
 /** How long a hand-off keeps its trace lit (CSS dash animation only; no rAF loop). */
 const LIT_MS = 1600;
@@ -221,9 +221,14 @@ export function SchematicFlowchart() {
   const onWheel = (e: RWheelEvent<SVGSVGElement>) => setView(wheelZoom(viewRef.current, toLocal(e.clientX, e.clientY), e.deltaY));
   const onDown = (e: RPointerEvent<SVGSVGElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    gesture.current!.down(e.pointerId, toLocal(e.clientX, e.clientY));
+    const r = svg.current!.getBoundingClientRect();
+    // Slop in screen px (a finger jitters; the phone draws ~0.2 px per schematic unit).
+    gesture.current!.down(e.pointerId, toLocal(e.clientX, e.clientY), tapSlop(e.pointerType, Math.min(r.width / FLOW_W, r.height / FLOW_H)));
   };
   const onMove = (e: RPointerEvent<SVGSVGElement>) => {
+    // A mouse released outside the map (no capture yet) never sent pointerup here: drop it rather
+    // than pan on a hover with no button held.
+    if (e.pointerType === "mouse" && e.buttons === 0) return void gesture.current!.up(e.pointerId);
     const v = gesture.current!.move(e.pointerId, toLocal(e.clientX, e.clientY));
     if (!v) return;
     // Capture only once it is a pan / pinch: capturing on down would retarget a tap's click off the card.

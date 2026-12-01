@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buttonZoom, createFlowGesture, FIT, PAN_SLOP, panFrom, pinchFrom, wheelZoom, zoomAt, type Pt, type View } from "./flow-zoom";
+import { buttonZoom, createFlowGesture, FIT, PAN_SLOP, panFrom, pinchFrom, TAP_SLOP_PX, tapSlop, wheelZoom, zoomAt, type Pt, type View } from "./flow-zoom";
 import { FLOW_H, FLOW_W } from "./model";
 import { useDiag } from "./diagnostics-store";
 
@@ -132,6 +132,26 @@ describe("createFlowGesture", () => {
     expect(view().k).toBeCloseTo(2);
     expect(view().x).toBeCloseTo(after.x + 1);
     expect(g.up(1)).toEqual({ moved: true, last: true });
+  });
+
+  it("on a 360 px phone a few px of finger jitter is still a tap (slop in screen px)", () => {
+    const { g, move } = rig();
+    const scale = 336 / FLOW_W; // fitted schematic on the S22: ~0.21 px per unit
+    g.down(1, { x: 500, y: 500 }, tapSlop("touch", scale));
+    // 6 CSS px of jitter = ~29 schematic units: the old 4-unit slop would have panned and swallowed the tap.
+    expect(move(1, { x: 500 + 6 / scale, y: 500 })).toBeNull();
+    expect(g.up(1)).toEqual({ moved: false, last: true });
+    // A real drag (past 10 px) still pans.
+    g.down(2, { x: 500, y: 500 }, tapSlop("touch", scale));
+    expect(move(2, { x: 500 + 12 / scale, y: 500 })).not.toBeNull();
+    expect(g.up(2).moved).toBe(true);
+  });
+
+  it("tapSlop: mouse is tighter than touch, and a broken scale falls back", () => {
+    expect(tapSlop("mouse", 0.5)).toBeCloseTo(TAP_SLOP_PX.mouse / 0.5);
+    expect(tapSlop("touch", 0.5)).toBeCloseTo(TAP_SLOP_PX.touch / 0.5);
+    expect(tapSlop("pen", 0.5)).toBeCloseTo(TAP_SLOP_PX.touch / 0.5);
+    expect(tapSlop("touch", 0)).toBe(PAN_SLOP);
   });
 
   it("a third finger is ignored", () => {

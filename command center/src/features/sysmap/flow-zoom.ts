@@ -22,8 +22,22 @@ export interface Pt {
 /** The fitted view (Fit button). */
 export const FIT: View = { x: 0, y: 0, k: 1 };
 
-/** Below this travel (schematic units) a press is still a tap, not a pan. */
+/** Default tap slop (schematic units) when the caller passes none. */
 export const PAN_SLOP = 4;
+
+/**
+ * Below this travel (CSS px on screen) a press is still a tap, not a pan. A finger jitters more
+ * than a mouse. The slop is in screen pixels because on a 360 px phone the fitted schematic is
+ * drawn at ~0.2 px per unit: a slop in schematic units would be under one pixel, turning most
+ * taps into pans and swallowing the card's click (no Deep Inspector).
+ */
+export const TAP_SLOP_PX = { mouse: 4, touch: 10 } as const;
+
+/** The tap slop in schematic units for a pointer type drawn at `scale` CSS px per unit. Pure. */
+export function tapSlop(pointerType: string, scale: number): number {
+  const px = pointerType === "mouse" ? TAP_SLOP_PX.mouse : TAP_SLOP_PX.touch;
+  return scale > 0 && Number.isFinite(scale) ? px / scale : PAN_SLOP;
+}
 
 /** Zoom to `k` (clamped) keeping the local point `p` fixed on screen. Pure. */
 export function zoomAt(v: View, p: Pt, k: number): View {
@@ -72,8 +86,8 @@ export function pinchFrom(base: View, a0: Pt, b0: Pt, a1: Pt, b1: Pt): View {
  * one finger of a pinch carries on as a pan without a jump.
  */
 export interface FlowGesture {
-  /** A pointer went down. */
-  down: (id: number, p: Pt) => void;
+  /** A pointer went down. `slop`: this touch's tap slop in schematic units (see `tapSlop`). */
+  down: (id: number, p: Pt, slop?: number) => void;
   /** A pointer moved: the new view, or null (not tracked / still inside the tap slop). */
   move: (id: number, p: Pt) => View | null;
   /** A pointer lifted or was cancelled. `moved`: this touch panned or pinched (swallow the click). */
@@ -89,6 +103,7 @@ export function createFlowGesture(view: () => View): FlowGesture {
   let start = new Map<number, Pt>();
   let base: View = view();
   let moved = false;
+  let slop = PAN_SLOP;
 
   const rebase = () => {
     start = new Map(pts);
@@ -96,9 +111,12 @@ export function createFlowGesture(view: () => View): FlowGesture {
   };
 
   return {
-    down(id, p) {
+    down(id, p, s = PAN_SLOP) {
       if (pts.size >= 2) return;
-      if (pts.size === 0) moved = false;
+      if (pts.size === 0) {
+        moved = false;
+        slop = s;
+      }
       pts.set(id, p);
       rebase();
     },
@@ -110,7 +128,7 @@ export function createFlowGesture(view: () => View): FlowGesture {
         const s = start.get(id)!;
         const dx = p.x - s.x;
         const dy = p.y - s.y;
-        if (!moved && Math.hypot(dx, dy) < PAN_SLOP) return null;
+        if (!moved && Math.hypot(dx, dy) < slop) return null;
         moved = true;
         return panFrom(base, dx, dy);
       }

@@ -312,7 +312,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
-| Mobile pass item 9 (mobile/sysmap-zoom, from 9434f34) | System Map: Diagnostics overlay starts closed on every mount (all devices); Schematic Flowchart two-finger pinch (centred on the fingers) + one-finger pan, wheel kept, + / − / Fit on the same view (`features/sysmap/flow-zoom.ts`) | Committed on the branch, not merged, not pushed. Tests: tsc clean, vitest sysmap 109/109 (16 new). Needs a look on the S22: pinch feel, taps on cards still open the inspector |
+| Mobile pass item 9 (mobile/sysmap-zoom, from 9434f34) | System Map: Diagnostics overlay starts closed on every mount (all devices); Schematic Flowchart two-finger pinch (centred on the fingers) + one-finger pan, wheel kept, + / − / Fit on the same view (`features/sysmap/flow-zoom.ts`) | Committed on the branch, not merged, not pushed. Tests: tsc clean, vitest sysmap 109/109 (16 new). Reviewed on mobile/sysmap-zoom-review: tap slop now in screen px (10 px touch, 4 px mouse; it was under 1 px on the phone, so most taps panned and lost the card click), a mouse released outside the map no longer pans on hover; vitest sysmap 111/111. Needs a look on the S22: pinch feel, taps on cards still open the inspector |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
@@ -556,21 +556,24 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 11:56 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:02 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `mobile/sysmap-zoom` | 2 | `69c0301` 2026-12-01 fix(sysmap): diagnostics starts closed; pinch-zoom and pan on the f... | clean |
-| `claude/gabagoul-section-pass-e3ade8` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 1 files |
-| `mobile/agents-header` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
-| `mobile/copy-blocks` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 7 files |
-| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | clean |
-| `mobile/mic-pill` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 5 files |
-| `mobile/operations-sync` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 3 files |
-| `mobile/settings-swipe` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 6 files |
-| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 2 | `3c81758` 2026-12-01 docs: mobile pass item 1 addition (closed orb comes back from a dir... | 1 files |
+| `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/settings-swipe-review` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
+| `mobile/copy-blocks-review` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | 2 files |
+| `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/sysmap-zoom-review` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | 4 files |
+| `mobile/agents-header` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 10 files |
+| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 4 files |
+| `mobile/mic-pill` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 8 files |
+| `mobile/operations-sync` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 14 files |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 8 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

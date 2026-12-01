@@ -312,6 +312,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
+| Mobile pass item 2 (mobile/widget-dragdrop) | Phone column: long-press lifts a widget, drag to reorder, edge-dwell moves it to the next/previous page (phone's own layout); GENERATE collapsed on the phone in Edit layout | Committed on the branch, not merged. Needs a look on the S22 |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
@@ -463,6 +464,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| mobile/widget-dragdrop | tsc clean; vitest src/core/widgets + src/features/appearance 191/191 (touch-drag.test.ts 36 new); browser check at 375 px with synthetic touch (lift, reorder, Page 1 to Page 2 carry) and 1280 px (mouse grip move) | 12-01 |
 | claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |
 | claude/gabagoul-section-pass-e3ade8 after all 9 area merges (86ec13e) | tsc clean; vitest 4,002/4,002 (321 files); cargo `taskworker::quality::tests::a_click_probe_works_on_an_svg_shape` failed once in a full parallel run (real-browser timing under load) and passes alone (1/1, 2 s) | 11-30 22:15 |
 | Area branches, after their review fixes (before merging) | appearance: tsc clean, vitest 180 + 4 new. integrations-misc: vitest 69 + 216, cargo frameless 2, memory 11, trips 16 (taskworker::quality 2 real-browser load flakes, 70/70 at 2 threads). small-sections: vitest 55 + 35. wallpapers-sidepanel: pytest test_wallpapers_sync 16, vitest 43. system-views: vitest 420. snapshots: pytest test_system_snapshots 24, vitest 19. learned-cues: vitest 129. brainstorm: vitest 113, cargo brainstorm_memory 4. trading-workspace: vitest 113, test_trading_* 749 OK. tsc clean on every branch | 11-30 |
@@ -555,20 +557,36 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 11:32 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:12 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `mobile/killswitch` | 2 | `caf3108` 2026-12-01 feat(mobile): phone kill switch engages the PC's lockdown through t... | clean |
+| `mobile/killswitch-review` | 2 | `caf3108` 2026-12-01 feat(mobile): phone kill switch engages the PC's lockdown through t... | clean |
+| `mobile/mic-pill-review` | 5 | `b21a22e` 2026-12-01 docs(status): refresh branch block after the mic pill review | clean |
+| `mobile/agents-header-review` | 5 | `b1e4413` 2026-12-01 docs(status): refresh branch block for mobile/agents-header-review | clean |
+| `mobile/settings-swipe-review` | 3 | `5a63b00` 2026-12-01 fix(settings): a swipe from far down shows the new tab from its top | clean |
+| `mobile/operations-sync` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
+| `mobile/operations-sync-review` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | 5 files |
+| `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
+| `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
+| `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 2 | `3c81758` 2026-12-01 docs: mobile pass item 1 addition (closed orb comes back from a dir... | 1 files |
+| `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
+| `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 10 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `81a42f1` 2026-12-01 docs(status): Phase 1 merged into main and live on the desktop and the S22
 - `7ed72ef` 2026-12-01 fix(settings): deep links land on the sub-tab that holds their card
 - `d6088ab` 2026-12-01 Merge ui-mobile-pass (UI redesign Phase 1) into claude/gabagoul-section-pass-e3ade8
 - `96fdca3` 2026-12-01 docs(status): main pushed to the fork (2aa58d8)
 - `2aa58d8` 2026-12-01 docs(status): startup pop-up fixes live (main 7915a52), no console flashes, one gateway
 - `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
-- `f99eb06` 2026-12-01 docs(status): startup pop-ups: G:\ai-startup fixes applied, tasks re-registered headless
 <!-- /AUTO:BRANCHES -->

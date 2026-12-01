@@ -85,6 +85,11 @@ export interface WidgetInstance {
   float?: { x: number; y: number; w: number; h: number };
   clickThrough?: boolean;
   pinned?: boolean;
+  /**
+   * Mobile pass item 2: this widget's place in the phone column (lower = higher up), set by touch
+   * drag and drop. It lives in this device's own layout only (the phone never pushes its layout).
+   */
+  order?: number;
 }
 
 export function defineWidget<C extends Record<string, unknown>>(def: WidgetDefinition<C>): WidgetDefinition<C> {

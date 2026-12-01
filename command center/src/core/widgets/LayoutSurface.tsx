@@ -33,8 +33,9 @@ export function LayoutSurface({ store, label }: { store: LayoutStore; label?: st
     const start = swipe.current;
     swipe.current = null;
     const t = e.changedTouches[0];
-    if (!start || !t) return;
     const s = store.getState();
+    // A hold that turned Edit layout on mid-touch (and maybe lifted a widget) is never a page swipe.
+    if (!start || !t || s.editing) return;
     const next = neighbourPage(s.pages, s.activePage, swipeStep(t.clientX - start.x, t.clientY - start.y));
     if (next) s.setActivePage(next);
   };

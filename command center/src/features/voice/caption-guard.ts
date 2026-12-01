@@ -11,7 +11,16 @@ export interface CaptionTurn {
   role?: string;
   from?: string;
   to?: string;
+  /** Free text the voice store carries: provider, `tool finance.ask`, latency, "privacy-diffused"... */
   meta?: string;
+  /** "View in <agent> →" pill: the thread the turn was routed to. */
+  link?: string;
+  /** Comms thread key behind a "Jump to Thread" pill. */
+  commsThread?: string;
+  /** A dispatch packet under the reply: who its tasks target. */
+  dispatch?: { tasks?: { targetAgent?: string }[] } | null;
+  /** A dispatched packet's outcome: who its tasks targeted. */
+  packet?: { results?: { targetAgent?: string }[] } | null;
 }
 
 /** Sections whose talk never floats. */
@@ -27,20 +36,43 @@ const PRIVATE_AGENTS: ReadonlySet<string> = new Set(["finance", "vault", "wallet
 const PRIVATE_WORDS =
   /\b(vault|passport|licen[cs]e|driver'?s|health card|SIN|social insurance|ID card|identity|card number|credit card|debit|cvv|cvc|expiry|pin|password|passcode|bank|account number|routing|iban|swift|invoice|receipt|expense|tax(es)?|hst|gst|finance|budget|balance|salary|payroll|owed|commission)\b/i;
 
-/** A run of 6+ digits (allowing spaces or dashes): a card, account, ID or phone number. */
+/** A run of 6+ digits (allowing spaces or dashes): a card, account, SIN, ID or phone number. */
 const LONG_NUMBER = /\d(?:[\s-]?\d){5,}/;
 
-/** Is this text Vault / ID / Finance material? */
+/** A masked card or account ("•••• 1234", "**** 1234", "xxxx-1234", "ending in 6411", "last four 1234"). */
+const MASKED_NUMBER = /(?:[*•·xX]{2,}[\s-]?)+\d{2,4}\b|\b(?:ending|ends) (?:in |with )?\d{2,4}\b|\blast (?:four|4)\b/i;
+
+/** A money amount: "$40", "$ 1,200.50", "CA$12", "€5", "40 dollars", "12 bucks", "300 CAD". */
+const MONEY = /[$€£¥]\s?\d|\b\d[\d,.]*\s?(?:dollars?|bucks|cents|CAD|USD|EUR|GBP)\b/i;
+
+/** An ID-like token: one to three letters glued to four or more digits ("AB1234567", "K-123456"). */
+const ID_TOKEN = /\b[A-Z]{1,3}-?\d{4,}[A-Z]?\b/i;
+
+/** A Finance / Vault / ID tool or route in a turn's metadata ("tool finance.ask", "vault.search", "vault.ids", "ids.lookup"). */
+const PRIVATE_TOOL = /\b(?:finance|vault|wallet|ids?|identity)[._:/-][a-z_]+/i;
+
+/** Is this text Vault / ID / Finance material (its words, or a number that could be one)? */
 export function isPrivateText(text: string | null | undefined): boolean {
   if (!text) return false;
-  return PRIVATE_WORDS.test(text) || LONG_NUMBER.test(text);
+  return PRIVATE_WORDS.test(text) || LONG_NUMBER.test(text) || MASKED_NUMBER.test(text) || MONEY.test(text) || ID_TOKEN.test(text);
 }
 
-/** Is this turn Vault / ID / Finance material (by its agent, thread, meta or its words)? */
+const privateAgent = (k: string | null | undefined): boolean => !!k && PRIVATE_AGENTS.has(k.toLowerCase());
+
+/**
+ * Is this turn Vault / ID / Finance material? By where it was routed (agent, thread, relay ends,
+ * the section link, a dispatch target), by the tool that answered it (in `meta`), or by its words
+ * and numbers. Unsure counts as private: a missed caption is fine, a leaked one is not.
+ */
 export function isPrivateTurn(t: CaptionTurn | null | undefined): boolean {
   if (!t) return false;
-  for (const k of [t.thread, t.role, t.from, t.to]) if (k && PRIVATE_AGENTS.has(k.toLowerCase())) return true;
-  return isPrivateText(t.meta) || isPrivateText(t.text);
+  for (const k of [t.thread, t.role, t.from, t.to, t.link]) if (privateAgent(k)) return true;
+  if (t.commsThread && PRIVATE_TOOL.test(t.commsThread)) return true;
+  if (t.dispatch?.tasks?.some((x) => privateAgent(x.targetAgent))) return true;
+  if (t.packet?.results?.some((x) => privateAgent(x.targetAgent))) return true;
+  // `meta` is machine text (provider, latency): only its tool, privacy flag and words count.
+  if (t.meta && (PRIVATE_TOOL.test(t.meta) || /privacy-diffused/i.test(t.meta) || PRIVATE_WORDS.test(t.meta))) return true;
+  return isPrivateText(t.text);
 }
 
 export interface BubbleCaptionInput {

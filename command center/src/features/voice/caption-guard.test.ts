@@ -34,6 +34,36 @@ describe("caption guard: Vault, ID and Finance never float", () => {
     expect(bubbleCaption({ ...base, error: "Mic blocked", lastAgent: null })).toBe("Mic blocked");
   });
 
+  it("a turn answered by a Finance / Vault / ID tool is suppressed even when its words look plain", () => {
+    for (const meta of ["openrouter · tool finance.ask · 812ms", "local · tool vault.search · 90ms", "tool vault.ids", "tool ids.lookup", "lmstudio · privacy-diffused · 400ms"]) {
+      expect(bubbleCaption({ ...base, lastAgent: { text: "You're all set for the month.", thread: "auto", role: "general", meta } })).toBe("Speaking");
+    }
+    // An ordinary tool and plain latency meta still caption.
+    expect(bubbleCaption({ ...base, lastAgent: { text: "Playing jazz now.", thread: "auto", meta: "lmstudio · tool spotify.play · 1234ms" } })).toBe("Playing jazz now.");
+  });
+
+  it("a turn routed to Finance / Vault (link pill, dispatch target, packet) is suppressed", () => {
+    expect(isPrivateTurn({ text: "Done.", thread: "auto", link: "finance" })).toBe(true);
+    expect(isPrivateTurn({ text: "Done.", thread: "auto", dispatch: { tasks: [{ targetAgent: "finance" }] } })).toBe(true);
+    expect(isPrivateTurn({ text: "Done.", thread: "auto", packet: { results: [{ targetAgent: "vault" }] } })).toBe(true);
+    expect(isPrivateTurn({ text: "Done.", thread: "auto", link: "booking", dispatch: { tasks: [{ targetAgent: "coder" }] } })).toBe(false);
+  });
+
+  it("number patterns are suppressed: card-like runs, masked cards, money, SIN and passport-like IDs", () => {
+    const lines = [
+      "It's 4520-1234-5678-9012.",
+      "The Visa ending in 6411.",
+      "Card •••• 6411 was charged.",
+      "That came to $42.50 total.",
+      "You spent 120 dollars there.",
+      "It was CA$15.",
+      "Number 123 456 789 on file.",
+      "Document AB1234567 is on file.",
+    ];
+    for (const text of lines) expect(bubbleCaption({ ...base, lastAgent: { text, thread: "auto" } }), text).toBe("Speaking");
+    expect(bubbleCaption({ ...base, state: "listening", stateLabel: "Listening", partial: "pay the 40 bucks", lastAgent: null })).toBe("Listening");
+  });
+
   it("isPrivateTurn checks the relay ends", () => {
     expect(isPrivateTurn({ text: "ok", from: "os", to: "finance" })).toBe(true);
     expect(isPrivateTurn({ text: "ok", from: "os", to: "booking" })).toBe(false);

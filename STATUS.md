@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-11-29 22:55. One page for every Claude Code session and branch.
+Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
@@ -8,6 +8,7 @@ Updated 2026-11-29 22:55. One page for every Claude Code session and branch.
 - **Pushed main** (12872cf) to the fork `nicholas15rae/agentic-os`. `gh repo set-default` = the fork; `upstream` push URL = `no-push`; AGENTS.md rule: never touch upstream without Nic's OK (99ced12).
 - **Upstream PR #6 secret scan** (11 commits, 402 files): no live keys, tokens or private keys. Hits were test fixtures, package-lock hashes and the old droplet's private NetBird IP (100.84.1.36, droplet destroyed). Nothing to rotate.
 - **Curator pass:** `CURATOR_REPORT.md` (every section, evidence paths); the Not started list below is rewritten from it.
+- **9 area branches merged into this branch** (444d1cb to 86ec13e, no-ff, not into main, not pushed): appearance, integrations-misc, small-sections, wallpapers-sidepanel, system-views, snapshots, learned-cues, brainstorm, trading-workspace. Conflicts only in `stores/settings.ts` (snapshots, learned-cues, trading-workspace: new defaults side by side). Each area was built, reviewed and fixed on its own branch first. What landed is in Done; what's left is in Not started. The app isn't rebuilt and the gateway isn't restarted, so none of it is live (the snapshot routes and wallpaper sync need the gateway restart).
 
 ## BRANCH CLEANUP + RESTART 11-29 22:10-22:52 (Nic's go; run by the old `D:\Art Apps` session)
 
@@ -273,11 +274,21 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 27.2 smart notifications: one Android channel per category (approvals, trading urgent, agent reports, payments owed to you, unpaid commissions, booking emails, security), each on/off in Settings → Comms → Phone notifications (security always on). Quick actions: Open, Snooze 1 h, Reply (opens the app with your text ready, never sends from the shade), Approve (opens the fingerprint card). The desktop forwards new agent reports and urgent trading alerts to the phone's alert inbox (switch on the same card); the phone checks money owed (due / overdue), commissions unpaid 2+ weeks and new bookings every 15 min and when opened, at most once a day each | claude/login-widget-navigation-8ae672 | see branch | Yes (bce147b), not pushed |
 | Section 27.5 location reminders (phone, opt-in, off by default: Settings → Comms → Phone notifications): while the app is open it compares the phone's position, on the phone only, with the places of today's bookings, auditions and job sites. Arriving (within 150 m) at a job site or booking shows its details; leaving an audition (past 300 m, after 5+ min there) offers "Log it", which marks it done in Audition & production (or adds it). New notification category "Location reminders". Not in the background yet (needs a native service) | claude/login-widget-navigation-8ae672 | see branch | Yes (bce147b), not pushed |
 | Section 28 Gabagool coins: tell Tony you finished something (task, workout, audition / self-tape, job, invoice sent, lines learned, a good day) and you earn coins (amounts per kind in Settings → Business); daily power-ups at 3 / 5 / 10 things, streak bonuses at 3 / 7 / 14 / 30 days. Questions, plans and "haven't" lines never count; it never changes what Tony does with the line. "Just for me" fund = your % of every income payment (default 10 %); coins unlock it ($1 per coin by default); "Treat yourself" asks to confirm, then logs a Personal "Just for me" expense in Finance. Points only, no penalties, pause and rename in Settings. Easter egg: Finance's Overview shows only "Gabagool coins: 0" until the first coin, the secret phrase ("where are my gabagool coins", "show me the gabagool") or Gabagool mode; then the mascot (the existing Gabagool character) pops in, and the coins open from that line and as a widget (hidden from the drawer until found). Shared phone ↔ desktop through the gateway (kv "gabagool-coins") | claude/login-widget-navigation-8ae672 | f06571e | Yes (103c5a9), not pushed |
+| Section 23.1-23.6 Appearance: text weight / shadow and scrollbar size tokens; Stitch, Teal / amber and Bold presets; per-page looks (accent + glass on a named page); mantra fixed / rotate / follows Tony's mode; choose the top bar's chips (kill switch and lock always shown) | section-pass-appearance | 81bb825, 2fc1a1d, 67bce1f | No (this branch, 444d1cb) |
+| 21.2 Instagram reconnect steps + expiry reminder; 21.3 one Calendar card (n8n Route 1); 21.6 Maps home + saved places (trips resolve them); 10.4 desktop hand-off listener; 16.5 auto-flush / prune locked until a verified harvest; 6.11 builder picks frameless for object widgets; 20.14 incomplete model folders listed (never deleted); docs/hard-coded-audit.md | section-pass-integrations-misc | 9e1c5c1, db8bdfb, 4d923e7, ef27af4, c480b9d, 0918d72, 6645dc9 (+ more) | No (this branch, 7136159) |
+| 28.5 mascot level-ups (5 levels, hand-drawn); 15.5 Tony offers the daily five minutes; 27.1 "From your phone" card in Director | section-pass-small-sections | see branch | No (this branch, 47b0c20) |
+| 17.1 side panel drag / pin / groups / labels; 17.2 wallpapers shared through the gateway (`/api/cc/wallpapers`, sha256, device-only types stay local); 17.3 Generate panel on the Director's ComfyUI queue | section-pass-wallpapers-sidepanel | 396ee03, 8623ec1, e8cead0 (+ more) | No (this branch, 874d098) |
+| 18.1-18.4, 18.7 system views: one status model, one visual language with per-agent colour tokens, frozen agents dimmed, per-hop timings on the routing flowchart (frameLoop), shared tokens | section-pass-system-views | f9f4901, c0cf314, 7aef719 (+ more) | No (this branch, 3e95809) |
+| Snapshots + what-happened reports: a snapshot every 5 min, a report at gateway start after an unclean stop (planned stops aren't crashes), reconnect sweep of 9 connectors, first-screen notice + Tony's first message, System reports widget, droplet action tiers (restart tier not executable: no remote path) | section-pass-snapshots | 47f83ad, 1903e55 (+ more) | No (this branch, 148fc19) |
+| Learned instant cues: watches repeats, offers once, whole-line yes; style library (slang, nicknames, reply style); send / pay / trade / kill / lock targets refused; cue stats card. TS voice path only | section-pass-learned-cues | 3cf1ee0, 9930c87, 261dcfb, 3bb90c4 | No (this branch, 68cb52d) |
+| Section 9 Brainstorm: 9.1 Talk mode, 9.2 wrap-up + send-to with approval, 9.3 one-tap Listen / Talk switch, memory by reference (Nic's lines only), 9.4 E46 clock widget; Brainstorm on the shared layout | section-pass-brainstorm | 526fddf, 022a243, 537766b, 36e4d8b, e2d9ced, a95e14d (+ more) | No (this branch, e28341b) |
+| Section 32 Trading workspace: zones / POC chart up top, IBKR bars first (Yahoo fallback labelled), three linked charts, range presets, drawings per ticker, click to load, instrument tables, Engine R overlay, saved workspaces, playlists, v1 layouts migrated | section-pass-trading-workspace | d962221, 8f8efef, a970e03 (+ more) | No (this branch, 86ec13e) |
 
 ## 2. In progress
 
 | Session | Working on | Current step |
 |---|---|---|
+| Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
@@ -382,29 +393,28 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 ## 4. Not started
 
-**Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.md`, old text copy `.txt.old`; per-item evidence in **`CURATOR_REPORT.md`**, checked against the code 11-30). Sections 1-4, 6, 12, 22, 24, 25, 28, 33 are done; 6 and 23 are NOT "not started" (6 done bar 6.5 by design and 6.11; 23 partial, its tokens / themes landed as Layout step 2). What's left, by section:
+**Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.md`, old text copy `.txt.old`; per-item evidence in **`CURATOR_REPORT.md`**, checked against the code 11-30). Sections 1-4, 6, 12, 22, 24, 25, 28, 33 are done. The 11-30 area merges (on this branch, not main) landed 6.11, 9.1-9.4, 10.4 desktop, 15.5, 16.5, 17.1-17.3, 18.1-18.4 + 18.7, 20.14, 21.2 / 21.3 / 21.6, 23.1-23.6, 27.1 Director, 28.5, Section 32, snapshots and learned cues (see Done). What's left, by section:
 - 5 rest: 5.5 one pipeline + 5.10-5.15 (Play Place redesign, parked until Nic sees the plan), 5.8 Designer + ComfyUI (GPU), 5.12 variations
-- 6.11 builder picks frameless itself; 6.5 Audition auto-fill (waits on routing, by design)
+- 6.5 Audition auto-fill (waits on routing, by design)
 - 7.2 default assistant, 7.4 pre-warm + ready buzz, 7.5 tile / home widget (Android)
 - 8: Android SMS / call / notification listener, IG + Messenger tabs, Meta API, dispatch taint rule (parked: safety)
-- 9: Talk mode UI, wrap-up send-to, Listen/Talk switch, E46 clock as a widget
-- 10.4 Maps: hand-off listener wiring, Android NavPlugin, location permission
+- 9 rest: spoken "cut it" / "hold" can't interrupt Tony mid-reply in Talk (needs voice barge-in), Talk on Tony's own Rust pipeline, memory from the phone, Director idea board destination (no API), voice walk-through of wrap-up items
+- 10.4 Maps rest: Android NavPlugin, location permission (phone build)
 - 11.20 per-job self / subbed records (STATUS said all of 11 was done)
 - 13.2 routing by business inbox
 - 14.5, 14.8 Trading (parked: safety / IBKR). 14.9 is built (`trading/analyst.py`, `PendingCard`)
 - 15.2-15.4, 15.7 (parked); 15.6 curveballs not wired into Tony
-- 16.2 encrypted cloud copy, 16.3 recovery key (parked), 16.5 lock the toggles until a verified harvest
-- 17: drag / pin / groups / labels in the side panel, wallpapers on the gateway, ComfyUI generate (17.4 done)
-- 18: shared status model, one visual language + detail panel, frozen / Librarian / Acting, hop timings, tokens (18.5, 18.6 done)
+- 16.2 encrypted cloud copy, 16.3 recovery key (parked)
+- 17 rest: Nic's reference images (E46, Toronto) in Generate (needs img2img outside a Director project); touch drag on the desktop rail for tablets
+- 18 rest: per-agent colours editable in Settings → Appearance; other hard-coded colours in the Orbital / SubBox / legend
 - 19.3 gateway start at boot without the app
-- 20.5 caption model test (GPU), 20.8 timeouts, 20.14 incomplete model cleanup
-- 21: Instagram reconnect + expiry reminder, Calendar shown twice, Maps home setting + saved places, IBKR-first data (parked), n8n walkthrough (needs key), Drive landing check
-- 23: bold / shadow, Stitch + teal-amber presets, scrollbar size, looks per named page, mantras follow the mode, top bar chips
+- 20.5 caption model test (GPU), 20.8 timeouts
+- 21 rest: IBKR-first data (parked), n8n walkthrough (needs key), Drive landing check; Tony's calendar tool still on Apps Script, not n8n
 - 26 rest: desktop bridge, vault / docstore join (Nic), AnythingLLM uninstall (Nic), launcher
-- 27.3 = 27C offline, 27.5 background location, 27B launcher presets (Android)
-- 28.5 mascot level-ups; 29.1 signatures into PDFs / invoices / email
-- 32 Trading chart workspace (mostly not started)
-- Extras: Droplet control + snapshot report (only read-only status built), Learned instant cues (not started)
+- 27.1 rest: Scene Reader's own "From your phone" list (its repo); 27.3 = 27C offline, 27.5 background location, 27B launcher presets (Android)
+- 28.5 rest: ComfyUI-designed level looks (GPU + Nic's design call); 29.1 signatures into PDFs / invoices / email
+- 32 rest: Engine R suggests a playlist from the market regime (no read-only regime value); per-mode Trading layouts aren't migrated
+- Extras rest: droplet restart tier has no remote path (status only); droplet snapshot records only its model endpoint; learned cues don't reach the Rust fast path (phone / gateway turns) or the desktop Tony prompt, and the offer isn't spoken
 
 **Director Suite**
 - 1.6 public hosting for Instagram
@@ -427,6 +437,8 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| claude/gabagoul-section-pass-e3ade8 after all 9 area merges (86ec13e) | tsc clean; vitest 4,002/4,002 (321 files); cargo `taskworker::quality::tests::a_click_probe_works_on_an_svg_shape` failed once in a full parallel run (real-browser timing under load) and passes alone (1/1, 2 s) | 11-30 22:15 |
+| Area branches, after their review fixes (before merging) | appearance: tsc clean, vitest 180 + 4 new. integrations-misc: vitest 69 + 216, cargo frameless 2, memory 11, trips 16 (taskworker::quality 2 real-browser load flakes, 70/70 at 2 threads). small-sections: vitest 55 + 35. wallpapers-sidepanel: pytest test_wallpapers_sync 16, vitest 43. system-views: vitest 420. snapshots: pytest test_system_snapshots 24, vitest 19. learned-cues: vitest 129. brainstorm: vitest 113, cargo brainstorm_memory 4. trading-workspace: vitest 113, test_trading_* 749 OK. tsc clean on every branch | 11-30 |
 | Section 29 step 5 phone (claude/login-widget-navigation-8ae672) | tsc clean; vitest 3,680/3,680; security pytest 17/17; cargo lib 1,780 pass, 2 known CRLF (allm, buildhub); Android target `cargo check` clean; APK build OK (Kotlin compiled) and `adb install -r` Success on the S22 | 11-29 12:02 |
 | claude/tony-vision-point-ask-714932 (S33 rework: Tony's own model) | tsc clean; vitest 3,680/3,680; pytest 2,019 pass, 1 skip; cargo lib 1,780 pass, 2 known CRLF (allm, buildhub). Live: VRAM 7,148 -> 8,261 MiB (peak 8,318), text first token 0.13-0.15 s both ways, 4 test images (see the S33 handoff) | 11-29 13:30 |
 | main + S33 vision (merge 11-28 20:50) | tsc clean; vitest 3,647/3,647; pytest 2,020 pass, 1 skip; cargo lib 1,769 pass, 2 known CRLF (allm, buildhub) | 11-28 20:50 |
@@ -516,13 +528,28 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-30 21:01 by `python scripts/update_status.py`._
+_Refreshed 2026-11-30 22:16 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 1 | `99ced12` 2026-11-30 docs(agents): never touch upstream without Nic's OK; fork is the on... | 2 files |
+| `ui-p1/fix` | 29 | `eda1b8a` 2026-11-30 fix(ui-p1): the phone transcript cap also covers the browser PWA | 3 files |
+| `claude/gabagoul-section-pass-e3ade8` | 83 | `86ec13e` 2026-11-30 Merge section-pass-trading-workspace (section pass) into claude/gab... | 2 files |
+| `section-pass-integrations-misc` | 16 | `db8bdfb` 2026-11-30 feat(maps): trips resolve calendar locations that name a saved plac... | no worktree |
+| `ui-mobile-pass` | 20 | `0f9b49a` 2026-11-30 Merge ui-p1/u4 into ui-mobile-pass | clean |
+| `ui-p1/u4` | 10 | `7361454` 2026-11-30 feat(ui-p1): Settings sub-tabs (nothing buried), back-button settin... | no worktree |
+| `ui-p1/u3` | 10 | `b3bdfe1` 2026-11-30 feat(ui-p1): poller gating and memory caps (pipeline mirror, thread... | no worktree |
+| `ui-p1/u2` | 10 | `879503a` 2026-11-30 feat(ui-p1): FloatingOrb becomes a draggable, snapping, pinchable b... | no worktree |
+| `section-pass-brainstorm` | 13 | `e2d9ced` 2026-11-30 feat(brainstorm): a memory quote must sit inside one of Nic's lines | no worktree |
+| `ui-p1/u1` | 7 | `e17ebcb` 2026-11-30 feat(ui-p1): PC-only gates use isDesktopApp(), not isTauri() | no worktree |
+| `section-pass-system-views` | 10 | `7aef719` 2026-11-30 feat(memmap): flowchart pulses on frameLoop; measured hop label sta... | no worktree |
+| `section-pass-learned-cues` | 8 | `3bb90c4` 2026-11-30 feat(learned-cues): style library Reset asks first; Undo survives l... | no worktree |
+| `section-pass-snapshots` | 8 | `1903e55` 2026-11-30 feat(snapshots): reconnect reports said once, dismissals survive a ... | no worktree |
+| `section-pass-trading-workspace` | 7 | `a970e03` 2026-11-30 feat(trading): refetch a cached shared poll when it is resubscribed | no worktree |
+| `section-pass-wallpapers-sidepanel` | 10 | `e8cead0` 2026-11-30 feat(navigation): rail group divider uses the theme ink token | no worktree |
+| `section-pass-appearance` | 9 | `0c4d8a4` 2026-11-30 feat(appearance): scrollbar thumb colours follow the theme tokens | no worktree |
+| `section-pass-small-sections` | 7 | `39aae80` 2026-11-30 feat(language): daily offer ignores a leftover voice error and cach... | no worktree |
 
 **Latest on main**
 

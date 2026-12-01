@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, migrateSensitivity } from "@/features/voice/vad-gate";
 import { DEFAULT_MANTRA_SETS, DEFAULT_MODE_MANTRAS, type MantraLines, type MantraSettings } from "@/widgets/mantra/mantra-lines";
 import { TOP_BAR_CHIP_DEFAULTS, type TopBarChips } from "@/shell/top-bar-chips";
+import { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS, type LearnedCuesSettings, type StyleLibrary } from "@/features/voice/learned-cues-defaults";
 
 export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "autumn" | "midnight" | "fog";
 
@@ -38,6 +39,8 @@ export interface MediaDuckSettings {
 /** What-happened reports defaults (also the System reports widget's Reset). */
 export const SYSTEM_REPORTS_DEFAULTS: SettingsState["systemReports"] = { showOnLogin: true, tonyMessage: true, reconnectAfterSec: 60 };
 export const MEDIA_DUCK_DEFAULTS: MediaDuckSettings = { enabled: true, reductionPct: 15, restoreMs: 800, onWakeListen: true, webApiFallback: true };
+
+export { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS };
 
 export interface SettingsState {
   /** Agentic OS FastAPI backend. On mobile, use the desktop's NetBird IP. */
@@ -171,6 +174,19 @@ export interface SettingsState {
    * must have been unreachable before getting it back files a reconnect report.
    */
   systemReports: { showOnLogin: boolean; tonyMessage: boolean; reconnectAfterSec: number };
+  /**
+   * Learned instant cues (section pass): `learn` keeps a small LOCAL log of spoken phrase → what
+   * followed (features/voice/learned-cues.ts); `suggest` lets Tony offer "want that instant?" once a
+   * phrase led to the same action `minRepeats` times; `fuzzy` lets approved learned cues match close
+   * variations. Settings → Voice & Triggers → Learned cues.
+   */
+  learnedCues: LearnedCuesSettings;
+  /**
+   * Nic's style library (Settings → Voice & Triggers): slang and nicknames (what he says → the plain
+   * words, applied before cue matching) and the reply style he prefers from Tony (one short line,
+   * added to the TS-side Tony prompt when set). Undo + Reset in the card.
+   */
+  styleLibrary: StyleLibrary;
   /** System Map: Streamlined OS (default) or Dev X-Ray. */
   systemMapMode: SystemMapMode;
   /** System Map routing flowchart strip: expanded / collapsed; null = expand only on tall screens (≥ 900 px). */
@@ -243,6 +259,8 @@ const defaults: Omit<SettingsState, "set"> = {
   fastPath: { builtins: true, userCues: true },
   integrations: { instagramRemindDays: 7, showAppsScriptCalendar: false },
   systemReports: { ...SYSTEM_REPORTS_DEFAULTS },
+  learnedCues: { ...LEARNED_CUES_DEFAULTS },
+  styleLibrary: { ...STYLE_LIBRARY_DEFAULTS, slang: [], nicknames: [] },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
   dailyLessonOffer: true,

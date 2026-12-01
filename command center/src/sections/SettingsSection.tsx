@@ -19,6 +19,7 @@ import { FastPathCard } from "./settings/FastPathCard";
 import { VisionCard } from "./settings/VisionCard";
 import { TonyHonestyCard } from "./settings/TonyHonestyCard";
 import { CueStudio } from "./settings/CueStudio";
+import { LearnedCuesCard } from "./settings/LearnedCuesCard";
 import { BusinessProfilesSettings } from "./settings/BusinessProfilesSettings";
 import { VoiceDetectionCard } from "./settings/VadSettings";
 import { RoutingSettings } from "./settings/RoutingSettings";
@@ -144,6 +145,7 @@ export function SettingsContent() {
             <DesktopOnly what="Whisper / Kokoro / XTTS selection (the phone uses the browser's voice for now)" />
           )}
           <CueStudio />
+          <LearnedCuesCard />
         </>
       )}
       {tab === "modes" && (

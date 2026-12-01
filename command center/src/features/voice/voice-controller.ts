@@ -57,8 +57,10 @@ import { answeringIds, pillPathways, stripLearnTags } from "@/features/modes/lea
 import { spokenSoFar } from "@/features/dispatcher/tony-dispatch";
 import { onArbiterEvent, type PacketResult } from "@/features/arbiter/api";
 import { activeBusinessForTurn } from "@/features/ops/ops-store";
-import { isReadOnlyHandler, modeOfHandler, MUSIC_LINES, type FastHandlerId, type FastMatch } from "./fast-path";
+import { isReadOnlyHandler, modeOfHandler, MUSIC_LINES, openReply, sectionOfHandler, type FastHandlerId, type FastMatch } from "./fast-path";
 import { answerReadOnly, matchFastLine } from "./fast-path-live";
+import { acceptSuggestion, answerOffer as answerLearnedOffer, dismissSuggestion, noteLine, onOffer, openOffer, recordCue, recordModel, startLearnedCueWatch } from "./learned-cues-live";
+import { parseOfferAnswer } from "./learned-cues";
 import { duckOnSpeech, duckOnTrigger, musicPlayingHere, restoreAfterPause, restoreDuck, scheduleRestore, settleCommand, settleNoise } from "./spotify-duck";
 
 /**
@@ -727,16 +729,20 @@ async function switchModeTurn(line: string, mode: string, rest: string, opts: { 
  */
 async function instantCueTurn(m: FastMatch, thread: ThreadId, channel: Channel, gen: number): Promise<boolean> {
   let reply: string | null = null;
+  // Learned cues (section pass): a cue can open a section — UI only, nothing sent or changed.
+  const section = sectionOfHandler(m.handler);
   try {
-    reply = m.handler === "reply" ? (m.reply ?? null) : answerReadOnly(m.handler as FastHandlerId);
+    reply = m.handler === "reply" ? (m.reply ?? null) : section ? openReply(section) : answerReadOnly(m.handler as FastHandlerId);
   } catch {
     reply = null;
   }
   if (!reply) return false;
   if (gen !== micGen) return true; // hard-stopped meanwhile: stay silent
+  if (section) useNav.getState().go(section);
   const start = ttfw.gen === gen && ttfw.start ? ttfw.start : performance.now();
   const ms = Math.max(0, Math.round(performance.now() - start));
-  store().pushTurn({ who: "agent", from: "os", role: "general", text: reply, thread, meta: `instant cue · ${ms} ms` });
+  noteCueStat(m.source, ms, channel, gen);
+  store().pushTurn({ who: "agent", from: "os", role: "general", text: reply, thread, meta: `${m.source === "learned" ? "learned cue" : "instant cue"} · ${ms} ms` });
   if (channel === "voice") {
     store().setState("speaking");
     startBargeIn();
@@ -746,6 +752,44 @@ async function instantCueTurn(m: FastMatch, thread: ThreadId, channel: Channel, 
   }
   store().setState("idle");
   return true;
+}
+
+/** Learned cues stats: a cue turn counts with its own time. On voice, its first word (the same
+ * measure as a model turn's sample); typed, the time to the answer on screen. */
+function noteCueStat(source: FastMatch["source"], ms: number, channel: Channel, gen: number) {
+  if (channel === "voice" && ttfw.gen === gen) ttfw.cue = source;
+  else recordCue(source, ms);
+}
+
+/** "You say … every morning for Finance. Want that instant?" — a chat line with two buttons (a
+ * spoken / typed yes or no answers it too, while it's open). Never spoken over anything. */
+onOffer((_s, text) => {
+  learnedOfferTurn = store().pushTurn({
+    who: "agent",
+    from: "os",
+    role: "general",
+    text,
+    meta: "learned cue",
+    thread: tonyThread(),
+    actions: [
+      { label: "Make it instant", run: "learn:yes" },
+      { label: "No thanks", run: "learn:no" },
+    ],
+  });
+});
+startLearnedCueWatch();
+
+/** The chat line that carries the open learned-cue offer. */
+let learnedOfferTurn: { id: string; thread: ThreadId } | null = null;
+
+/** A whole-line yes / no answers the learned-cue offer only while the offer is the newest thing
+ * said to Nic in this line's thread: a later agent / relay / system line (Tony asking "want me to
+ * pull the report?", a sub-agent asking "shall I proceed?") owns the yes instead. */
+function offerIsLatest(thread: ThreadId): boolean {
+  const o = learnedOfferTurn;
+  if (!o || o.thread !== thread) return false;
+  const last = [...store().turns].reverse().find((x) => x.thread === thread && x.who !== "user");
+  return last?.id === o.id;
 }
 
 // ── Routing (Part 1 / P2) ────────────────────────────────────────────────────
@@ -772,6 +816,9 @@ export async function handleInput(text: string, opts: { channel: Channel; thread
   if (!t) return;
   // Talking to Tony is using the app: it keeps the idle lock and open PIN step-ups from lapsing.
   reportActivity();
+  // Learned cues: any newer line closes the watch window of the one before, including the lines
+  // answered below before handleTurn (a dropped-task or learned-offer yes / no).
+  noteLine(t, "other");
   // An open "want me to finish …?" offer: a yes re-runs the dropped task, a no closes it.
   const ans = !hold.active && !store().pending && !opts.shown ? droppedTasks.answer(t) : null;
   if (ans?.kind === "resume") return handleInput(ans.task.line, { ...opts, thread: (opts.thread ?? ans.task.thread) as ThreadId, shown: t });
@@ -781,8 +828,20 @@ export async function handleInput(text: string, opts: { channel: Channel; thread
     store().pushTurn({ who: "agent", from: "os", role: "general", text: "Okay, I'll leave it.", thread });
     return;
   }
+  // An open learned-cue offer ("Want that instant?"): a whole-line yes / no answers it. Never over
+  // an open confirmation card (that yes belongs to the card) or a hold, and only while the offer is
+  // the latest line in this thread (a newer question owns the yes).
+  if (!hold.active && !store().pending && !opts.shown && openOffer() && parseOfferAnswer(t) && offerIsLatest(opts.thread ?? tonyThread())) {
+    const thread = opts.thread ?? tonyThread();
+    learnedOfferTurn = null;
+    store().pushTurn({ who: "user", text: t, thread });
+    const reply = (await answerLearnedOffer(t).catch((e) => `Couldn't save it: ${e instanceof Error ? e.message : String(e)}`)) ?? "Okay.";
+    store().pushTurn({ who: "agent", from: "os", role: "general", text: reply, thread, meta: "learned cue" });
+    if (opts.channel === "voice") void sayAck(reply, { listenAfter: false }).catch(() => undefined);
+    return;
+  }
   const gen = micGen;
-  Object.assign(ttfw, { start: performance.now(), at: Date.now(), gen, ms: null, thread: opts.thread ?? tonyThread() });
+  Object.assign(ttfw, { start: performance.now(), at: Date.now(), gen, ms: null, thread: opts.thread ?? tonyThread(), cue: null, model: false });
   const task = droppedTasks.begin(t, opts.thread ?? tonyThread(), gen);
   try {
     await handleTurn(text, opts);
@@ -797,10 +856,13 @@ export async function handleInput(text: string, opts: { channel: Channel; thread
 
 /** Time to first word (section pass): line in → Tony's first audio out, per turn, as a meta tag
  * ("lmstudio · 3811ms · first word 1240ms"). Only the turn's own generation counts. */
-const ttfw = { start: 0, at: 0, gen: -1, ms: null as number | null, thread: "" as string };
+const ttfw = { start: 0, at: 0, gen: -1, ms: null as number | null, thread: "" as string, cue: null as FastMatch["source"] | null, model: false };
 onSpeechStart(() => {
   if (ttfw.gen !== micGen || ttfw.ms !== null || !ttfw.start) return;
   ttfw.ms = Math.round(performance.now() - ttfw.start);
+  // Learned-cues stats: a cue's first word, or a model turn's (the time-saved baseline).
+  if (ttfw.cue) recordCue(ttfw.cue, ttfw.ms);
+  else if (ttfw.model) recordModel(ttfw.ms);
   // The answer is already on screen (spoken after it was shown): tag it now.
   const at = ttfw.at;
   const last = [...store().turns].reverse().find((x) => x.thread === ttfw.thread && x.who === "agent" && x.at >= at);
@@ -827,6 +889,9 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
   const t = text.trim();
   if (!t) return;
   if (hold.active) return holdInput(t); // Phase 2: typed lines while holding join the held thought
+  // Learned cues: a new line closes the watch window of the one before (marked "model" below,
+  // once nothing deterministic answered it).
+  noteLine(t, "other");
   // P5: "take it easy" as the whole line while Tony is idle (typed too) — before any card,
   // grammar or cue. Over a busy turn the voice paths already made it a hold. (No audio-route
   // read needed: Tony audible always means busy, so a stand-down can't come out of it.)
@@ -876,7 +941,10 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
   // a stop or swallow a card's yes / no (review: "turn it off" during a cue, "scratch that" on a card).
   if (!opts.shown && !intent && !sp) {
     const fastMode = fast ? modeOfHandler(fast.handler) : null;
-    if (fastMode) return switchModeTurn(t, fastMode, "", opts, gen);
+    if (fast && fastMode) {
+      noteCueStat(fast.source, Math.max(0, Math.round(performance.now() - (ttfw.gen === gen && ttfw.start ? ttfw.start : performance.now()))), opts.channel, gen);
+      return switchModeTurn(t, fastMode, "", opts, gen);
+    }
   }
 
   convo.barged = false;
@@ -916,7 +984,7 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
   // stores, no model call. Only when nothing deterministic owns the line (no OS intent, no Spotify
   // command), never on a typed sub-agent tab, and after any open card was answered above. A
   // handler that can't answer (stale weather, data not loaded) or throws falls through unchanged.
-  if (fast && !intent && !sp && !isSubAgentThread(thread) && (fast.handler === "reply" || isReadOnlyHandler(fast.handler))) {
+  if (fast && !intent && !sp && !isSubAgentThread(thread) && (fast.handler === "reply" || isReadOnlyHandler(fast.handler) || sectionOfHandler(fast.handler))) {
     if (await instantCueTurn(fast, thread, opts.channel, gen)) return;
   }
 
@@ -948,6 +1016,12 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
     return;
   }
   if (!live()) return;
+
+  // Learned cues: nothing deterministic answered this line, so it goes to a model. What Nic does
+  // right after (opens a section, picks a mode) can be learned; its first word is the baseline
+  // for the time-saved estimate.
+  noteLine(t, "model");
+  if (ttfw.gen === gen) ttfw.model = true;
 
   // Learning mode: straight to Tony — no parking, reminders, brainstorm tiers or planner call
   // (a second model call). Mode switches, cues and stops were handled above.
@@ -1781,6 +1855,21 @@ export function requestBuild(text: string, title: string, thread: ThreadId = ton
 
 /** One-tap answers rendered under a message: a failed build's Retry / Offload (pipeline-store). */
 export function runTurnAction(run: string, thread: ThreadId) {
+  // learn:yes / learn:no: the learned-cue offer ("Want that instant?").
+  if (run === "learn:yes" || run === "learn:no") {
+    const s = openOffer();
+    if (!s) {
+      store().pushTurn({ who: "system", text: "That offer has expired — it'll come up again if the habit sticks.", tone: "warn", thread });
+      return;
+    }
+    if (run === "learn:no") {
+      dismissSuggestion(s.phrase);
+      store().pushTurn({ who: "agent", from: "os", role: "general", text: "No worries, I'll leave it.", thread, meta: "learned cue" });
+      return;
+    }
+    void acceptSuggestion(s).then((r) => store().pushTurn({ who: "agent", from: "os", role: "general", text: r.text, thread, meta: "learned cue", tone: r.ok ? "ok" : "warn" }));
+    return;
+  }
   // resume:<id>: finish a task dropped when the subject changed.
   const resume = /^resume:(.+)$/.exec(run);
   if (resume) {

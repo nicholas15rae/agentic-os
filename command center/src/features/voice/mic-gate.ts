@@ -137,6 +137,9 @@ export async function requestMicEnabled(on: boolean): Promise<boolean> {
       const ack = await p.cmd("mic_set_enabled", { enabled: on });
       if (on && ack === true) setMicEnabledLocal(true);
     } else if (on) {
+      // A fresh unlock: the desktop's mirror still says "off" until it has applied this command,
+      // so the poll may not lock again until it has seen the desktop on since (see pollLocks).
+      remoteSeenOn = false;
       setMicEnabledLocal(true);
       void phoneCommand(true).catch(() => undefined);
     } else {
@@ -150,11 +153,25 @@ export async function requestMicEnabled(on: boolean): Promise<boolean> {
 
 let hydrating: Promise<void> | null = null;
 let phonePoll: ReturnType<typeof setInterval> | undefined;
+/** Phone: has the desktop's mirror read "on" since this phone last unlocked (or hydrated)? */
+let remoteSeenOn = false;
+
+/**
+ * Phone poll: may this reading of the desktop's `voice.micEnabled` lock the phone? Only a lock the
+ * desktop made after it was seen on (since hydration or this phone's last unlock). A stale "off"
+ * (the desktop hasn't applied the phone's unlock yet, or is asleep and its mirror is old) must not
+ * re-lock a mic the user has just unlocked here: that is what made every tap toast again ~10 s
+ * later. Pure.
+ */
+export function pollLocks(remote: unknown, seenOnSinceUnlock: boolean): boolean {
+  return remote === false && seenOnSinceUnlock;
+}
 
 /**
  * Read the authoritative state once (idempotent). Desktop: `mic_get` + the `mic-state` event.
  * Phone: `/api/os/state` `voice.micEnabled` (a desktop without the key predates Part B: live),
- * then a 10 s poll that only ever LOCKS (unlocking is a tap, never remote-by-poll). A failed
+ * then a 10 s poll that only ever LOCKS (unlocking is a tap, never remote-by-poll), and only on a
+ * lock the desktop made after this phone's last unlock (`pollLocks`). A failed
  * read stays locked and marks the store hydrated so the HUD can offer Unlock.
  */
 export function hydrateMic(): Promise<void> {
@@ -174,12 +191,17 @@ export function hydrateMic(): Promise<void> {
         const { gateway } = await import("@/lib/gateway");
         const st = await gateway<{ voice?: { micEnabled?: unknown } }>("/api/os/state");
         const remote = st?.voice?.micEnabled;
-        if (version === v0) setMicEnabledLocal(remote !== false);
+        if (version === v0) {
+          remoteSeenOn = remote !== false;
+          setMicEnabledLocal(remote !== false);
+        }
         clearInterval(phonePoll);
         phonePoll = setInterval(() => {
           void gateway<{ voice?: { micEnabled?: unknown } }>("/api/os/state")
             .then((s) => {
-              if (s?.voice?.micEnabled === false && micEnabled()) setMicEnabledLocal(false);
+              const r = s?.voice?.micEnabled;
+              if (r !== false) remoteSeenOn = true;
+              else if (pollLocks(r, remoteSeenOn) && micEnabled()) setMicEnabledLocal(false);
             })
             .catch(() => undefined);
         }, 10_000);
@@ -197,6 +219,7 @@ export function resetMicGateForTests(): void {
   killAllCaptures();
   hydrating = null;
   clearInterval(phonePoll);
+  remoteSeenOn = false;
   version = 0;
   useMic.setState({ enabled: false, hydrated: false, live: 0, activeMeter: null });
 }

@@ -105,15 +105,26 @@ export function flashMicLock(): void {
   useMicFlash.setState({ at: Date.now() });
 }
 
+/**
+ * One run of the flash effect for a given `at` (pure apart from the timer; the hook's effect body).
+ * `at` 0 means cleared (an unlock resets it): the flash goes off at once. The previous run's
+ * cleanup has already cancelled the timer that would have turned it off, so without this it would
+ * stay on for good and show again the next time the mic is locked.
+ */
+export function runMicFlash(at: number, setOn: (on: boolean) => void, ms = FLASH_MS): (() => void) | undefined {
+  if (!at) {
+    setOn(false);
+    return undefined;
+  }
+  setOn(true);
+  const t = setTimeout(() => setOn(false), ms);
+  return () => clearTimeout(t);
+}
+
 function useFlash(): boolean {
   const at = useMicFlash((s) => s.at);
   const [on, setOn] = useState(false);
-  useEffect(() => {
-    if (!at) return;
-    setOn(true);
-    const t = setTimeout(() => setOn(false), FLASH_MS);
-    return () => clearTimeout(t);
-  }, [at]);
+  useEffect(() => runMicFlash(at, setOn), [at]);
   return on;
 }
 

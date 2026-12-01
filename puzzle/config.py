@@ -152,7 +152,7 @@ def _load(cls, path: Path):
     obj = cls()
     if path.exists():
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))  # Notepad / PowerShell 5 write a BOM
         except ValueError as e:
             raise ConfigError(f"{path}: not valid JSON ({e})") from e
         if not isinstance(raw, dict):

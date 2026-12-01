@@ -32,6 +32,19 @@ class SpecTests(unittest.TestCase):
             with self.assertRaises(SpecError):
                 load(Path(d) / "s.yaml")
 
+    def test_bom_is_accepted(self):
+        # Found live: PowerShell 5's Set-Content -Encoding utf8 writes a BOM, and json refused it.
+        with tempfile.TemporaryDirectory() as d:
+            body = EXAMPLE.read_text(encoding="utf-8")
+            for name in ("s.json", "s.toml"):
+                p = Path(d) / name
+                text = body if name.endswith(".json") else 'id = "t-one"\ntitle = "t"\ngoal = "g"\nallow = ["a/b.py"]\ntests = [["{python}", "-c", "pass"]]\n'
+                p.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+                self.assertTrue(load(p).id)
+            cfg = Path(d) / "coder.json"
+            cfg.write_bytes(b"\xef\xbb\xbf" + b'{"model": "m-bom"}')
+            self.assertEqual(config.load_coder(Path(d)).model, "m-bom")
+
     def test_missing_fields(self):
         with self.assertRaises(SpecError):
             from_dict({"id": "x"})

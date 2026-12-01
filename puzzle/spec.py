@@ -199,9 +199,9 @@ def load(path: str | Path) -> Spec:
     p = Path(path)
     try:
         if p.suffix.lower() == ".toml":
-            d = tomllib.loads(p.read_text(encoding="utf-8"))
+            d = tomllib.loads(p.read_text(encoding="utf-8-sig"))
         elif p.suffix.lower() == ".json":
-            d = json.loads(p.read_text(encoding="utf-8"))
+            d = json.loads(p.read_text(encoding="utf-8-sig"))
         else:
             raise SpecError(f"{p.name}: a spec is .json or .toml")
     except (OSError, ValueError) as e:

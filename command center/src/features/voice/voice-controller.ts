@@ -58,7 +58,7 @@ import { answeringIds, pillPathways, stripLearnTags } from "@/features/modes/lea
 import { spokenSoFar } from "@/features/dispatcher/tony-dispatch";
 import { onArbiterEvent, type PacketResult } from "@/features/arbiter/api";
 import { activeBusinessForTurn } from "@/features/ops/ops-store";
-import { isReadOnlyHandler, modeOfHandler, MUSIC_LINES, openReply, sectionOfHandler, type FastHandlerId, type FastMatch } from "./fast-path";
+import { isReadOnlyHandler, isWatchHandler, modeOfHandler, MUSIC_LINES, openReply, sectionOfHandler, type FastHandlerId, type FastMatch } from "./fast-path";
 import { answerReadOnly, matchFastLine } from "./fast-path-live";
 import { acceptSuggestion, answerOffer as answerLearnedOffer, dismissSuggestion, noteLine, onOffer, openOffer, recordCue, recordModel, startLearnedCueWatch } from "./learned-cues-live";
 import { parseOfferAnswer } from "./learned-cues";
@@ -755,7 +755,15 @@ async function instantCueTurn(m: FastMatch, thread: ThreadId, channel: Channel, 
   // Learned cues (section pass): a cue can open a section — UI only, nothing sent or changed.
   const section = sectionOfHandler(m.handler);
   try {
-    reply = m.handler === "reply" ? (m.reply ?? null) : section ? openReply(section) : answerReadOnly(m.handler as FastHandlerId);
+    reply =
+      m.handler === "reply"
+        ? (m.reply ?? null)
+        : section
+          ? openReply(section)
+          : isWatchHandler(m.handler)
+            ? // Trade watch: flips the gateway's read-only watcher only (no tool, no trading context for Tony).
+              await import("@/features/trading/trading-watch").then((w) => w.answerWatch(m.handler as "watch.on" | "watch.off"))
+            : answerReadOnly(m.handler as FastHandlerId);
   } catch {
     reply = null;
   }
@@ -1023,7 +1031,7 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
   // stores, no model call. Only when nothing deterministic owns the line (no OS intent, no Spotify
   // command), never on a typed sub-agent tab, and after any open card was answered above. A
   // handler that can't answer (stale weather, data not loaded) or throws falls through unchanged.
-  if (fast && !intent && !sp && !isSubAgentThread(thread) && (fast.handler === "reply" || isReadOnlyHandler(fast.handler) || sectionOfHandler(fast.handler))) {
+  if (fast && !intent && !sp && !isSubAgentThread(thread) && (fast.handler === "reply" || isReadOnlyHandler(fast.handler) || sectionOfHandler(fast.handler) || isWatchHandler(fast.handler))) {
     if (await instantCueTurn(fast, thread, opts.channel, gen)) return;
   }
 

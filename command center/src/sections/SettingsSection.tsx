@@ -41,6 +41,7 @@ import { AppearanceStudio } from "./settings/AppearanceStudio";
 import { MantraModeCard, TopBarChipsCard } from "./settings/MantraAndTopBar";
 import { NavigationCard } from "./settings/NavigationSettings";
 import { PhoneNotificationsCard } from "./settings/NotifySettings";
+import { TradingWatchCard } from "./settings/TradingWatchSettings";
 import { SaverCard } from "./settings/SaverSettings";
 import { CoinsCard } from "./settings/CoinsSettings";
 import { IdVaultCard } from "./settings/IdVaultCard";
@@ -185,6 +186,7 @@ export function SettingsContent() {
       {tab === "comms" && (
         <>
           <PhoneNotificationsCard />
+          <TradingWatchCard />
           {desktop ? <GmailInboxCard /> : <DesktopOnly what="Which Gmail inbox Tony reads" />}
         </>
       )}

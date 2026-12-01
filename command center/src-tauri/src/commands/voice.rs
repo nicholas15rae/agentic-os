@@ -1307,6 +1307,9 @@ pub async fn tts_stream(
 
 /// Kokoro / XTTS on this machine.
 pub(crate) async fn synth_local(state: &DispatchState, p: &Provider, text: &str, voice: Option<String>) -> Result<Vec<u8>, String> {
+    // Sensitive data rule (always on): secrets are shown on screen, never spoken.
+    let text = super::speech_guard::speech_safe(text);
+    let text = text.as_str();
     let key = state.key_for(p)?;
     let voice = voice.or_else(|| p.voice.clone()).unwrap_or_else(|| "af_bella".into());
 
@@ -2295,6 +2298,20 @@ pub(crate) mod mic_gate_tests {
             let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("providers.json")).unwrap()).unwrap();
             assert_eq!(raw["policy"]["stt"], "faster-whisper");
             let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    /// Sensitive data rule: the local engine (Kokoro fallback) never gets a card number or PIN.
+    #[test]
+    fn local_tts_never_hears_a_secret() {
+        tauri::async_runtime::block_on(async {
+            let srv = start(|_| Resp::json(serde_json::json!({}))).await;
+            let st = DispatchState::default();
+            let mut p = st.snapshot().providers.into_iter().find(|p| p.engine.as_deref() == Some("kokoro")).expect("built-in kokoro provider");
+            p.base_url = format!("{}/v1", srv.base);
+            synth_local(&st, &p, "Your Visa is 4111 1111 1111 1111 and the PIN is 4821. Call 416-555-1234.", None).await.expect("spoken");
+            let sent = srv.reqs().pop().expect("one request").body["input"].as_str().unwrap_or_default().to_string();
+            assert_eq!(sent, "Your Visa is the card ending in 1111 and the PIN is on your screen. Call 416-555-1234.");
         });
     }
 }

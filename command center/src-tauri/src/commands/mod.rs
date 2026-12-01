@@ -34,6 +34,7 @@ pub mod dispatch;
 pub mod engine_route;
 pub mod fastpath;
 pub mod honesty;
+pub mod speech_guard;
 pub mod names;
 pub mod downtime;
 pub mod documenter;

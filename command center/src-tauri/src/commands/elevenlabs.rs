@@ -386,6 +386,9 @@ pub async fn synthesize_as(state: &DispatchState, p: &Provider, text: &str, voic
     } else {
         (text.to_string(), previous_text.map(String::from))
     };
+    // Sensitive data rule (always on, no switch): card / ID / account numbers, PINs and
+    // passwords never reach ElevenLabs, the stitching context included.
+    let (text, previous_text) = (super::speech_guard::speech_safe(&text), previous_text.map(|t| super::speech_guard::speech_safe(&t)));
     if text.trim().is_empty() {
         return Err(ElevenError::local("nothing to say once emoji and markdown were removed"));
     }

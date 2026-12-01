@@ -71,10 +71,42 @@ export function syncFeedbackLevel(level: number): void {
   useOs.setState({ cfg: { ...cfg, feedback: { ...cfg.feedback, sensitivity } } });
 }
 
+let repointed = "";
+let offSurfaces: (() => void) | undefined;
+
+/**
+ * Rust removed blank duplicate modes (`merged_ids`, fix pass 2026-12-01 item 3): repoint the
+ * webview's own links to them (page ↔ mode, per-mode layouts on every surface, mantra lines), once
+ * per map; surfaces made later are repointed as they are made. Never throws.
+ */
+export async function repointMergedModes(merged: Record<string, string> | undefined): Promise<void> {
+  const key = merged ? JSON.stringify(Object.entries(merged).sort()) : "";
+  if (!merged || !Object.keys(merged).length || key === repointed) return;
+  repointed = key;
+  try {
+    const [{ repointLayout, repointByMode }, { allSurfaceStores, onSurfaceCreated }, { useSettings }] = await Promise.all([import("./merged-ids"), import("@/core/widgets/layout-store"), import("@/stores/settings")]);
+    type Store = ReturnType<typeof allSurfaceStores>[number];
+    const fix = (s: Store) => {
+      const st = s.getState();
+      const next = repointLayout({ pages: st.pages, activePage: st.activePage, startupPage: st.startupPage, variant: st.variant, variants: st.variants }, merged);
+      if (next.pages !== st.pages || next.variant !== st.variant || next.variants !== st.variants) s.setState({ pages: next.pages, variant: next.variant, variants: next.variants });
+    };
+    allSurfaceStores().forEach(fix);
+    offSurfaces?.();
+    offSurfaces = onSurfaceCreated(fix);
+    const m = useSettings.getState().mantra;
+    const byMode = m?.byMode ? repointByMode(m.byMode, merged) : undefined;
+    if (m && byMode && byMode !== m.byMode) useSettings.getState().set({ mantra: { ...m, byMode } });
+  } catch {
+    repointed = "";
+  }
+}
+
 export const useModes = create<ModesState>((set, get) => {
   const apply = (v: ModesView) => {
     set({ modes: v.modes, activeId: v.active_mode_id, effective: v.effective, overrides: v.overrides ?? {}, builtinIds: v.builtin_ids, frozen: v.frozen ?? null, promptTail: v.prompt_tail ?? null, loaded: true, error: null });
     if (typeof v.effective?.feedback_level === "number") syncFeedbackLevel(v.effective.feedback_level);
+    void repointMergedModes(v.merged_ids);
   };
 
   /** Desktop: a command returning the new view. Phone: an inbox command, then a re-read. */
@@ -220,5 +252,8 @@ export function resetModesForTests(): void {
   clearInterval(phoneRefresh);
   phoneRefresh = undefined;
   listening = false;
+  repointed = "";
+  offSurfaces?.();
+  offSurfaces = undefined;
   useModes.setState({ modes: [...PRESET_MODES], activeId: DEFAULT_MODE_ID, effective: DEFAULT_EFFECTIVE, overrides: {}, builtinIds: [...BUILTIN_MODE_IDS], frozen: null, promptTail: null, loaded: false, error: null });
 }

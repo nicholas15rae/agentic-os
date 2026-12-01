@@ -1653,11 +1653,13 @@ impl OsState {
         // A mic locked off last session stays locked off (Phase 2 Part B, D2).
         super::voice::MIC_ENABLED.store(cfg.voice.mic_enabled, std::sync::atomic::Ordering::SeqCst);
         let feedback = cfg.feedback.sensitivity;
+        // Mode ids os.json points to: a mode named here is never removed as a blank duplicate.
+        let pointed: Vec<String> = cfg.tony_mode_tools.keys().cloned().collect();
         *self.config.write().unwrap() = cfg;
         // Seeding never rewrites `feedback.sensitivity` (D11): narration keeps Nic's setting
         // until he first switches mode. A saved level that differs from the mode's own is shown
         // as an override (so the mode panel tells the truth), cleared by the next switch / reset.
-        self.modes.load_or_init(dir);
+        self.modes.load_or_init_with(dir, &pointed);
         self.modes.note_feedback(feedback);
         let _ = self.persist();
     }

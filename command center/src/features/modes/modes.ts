@@ -90,6 +90,9 @@ export interface ModesView {
   /** Phone only (from the mirror): Rust's exact MODE block, and the master switchboard's freezes. */
   prompt_tail?: string;
   frozen?: { agents: string[]; tools: string[] };
+  /** Removed blank duplicate mode id → the mode it was merged into (Rust `ModesFile::merged_ids`):
+   * the webview repoints its own links to the removed id (`merged-ids.ts`). */
+  merged_ids?: Record<string, string>;
 }
 
 /** The mirror's `mode.switchboard`: the active mode's overlay (null = none) + the master freezes. */
@@ -115,6 +118,8 @@ export interface ModeMirror {
   promptTail?: string;
   switchboard?: SwitchboardMirror;
   nightTraining?: boolean;
+  /** Removed blank duplicate mode id → the mode it was merged into (Rust `merged_ids`). */
+  mergedIds?: Record<string, string>;
 }
 
 export const BUILTIN_MODE_IDS = ["surface", "brainstorm", "builder", "operations", "executive", "coach", "development", "learning", "gabagool"] as const;
@@ -484,5 +489,6 @@ export function viewFromMirror(m: ModeMirror): ModesView {
     builtin_ids: [...BUILTIN_MODE_IDS],
     ...(typeof m.promptTail === "string" ? { prompt_tail: m.promptTail } : {}),
     ...(m.switchboard ? { frozen: { agents: [...(m.switchboard.frozenAgents ?? [])], tools: [...(m.switchboard.frozenTools ?? [])] } } : {}),
+    ...(m.mergedIds && Object.keys(m.mergedIds).length ? { merged_ids: { ...m.mergedIds } } : {}),
   };
 }

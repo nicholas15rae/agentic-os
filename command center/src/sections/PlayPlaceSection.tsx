@@ -26,6 +26,7 @@ import { useDraft } from "@/lib/prompt-drafts";
 import { PinButton } from "@/features/myapps/PinButton";
 import { SendToDirectorButton } from "@/features/director/SendToDirectorButton";
 import { playCardHandoff } from "@/features/director/handoff";
+import { usePlainText } from "@/features/modes/dev-mode";
 
 /** Phase 2 Part D: Solo (surface_only) builds nothing; the Rust gate stays authoritative. */
 const SOLO_BUILD_HINT = "Solo mode: switch modes to build";
@@ -154,6 +155,8 @@ function RunRow({ r }: { r: PipelineRun }) {
   const truth = runTruth(r, builds);
   const okTone = truth.tone === "ok";
   const badTone = truth.tone === "bad";
+  // The status line in plain words (the raw error / step id only in Dev mode).
+  const show = usePlainText();
   return (
     <li>
       <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
@@ -170,8 +173,8 @@ function RunRow({ r }: { r: PipelineRun }) {
         )}
         <span className="ml-auto font-mono text-ink-2">{r.pct}%</span>
       </div>
-      <p className="mb-1 truncate fs-11 text-ink-3" title={truth.note ?? r.label}>
-        {truth.note ?? (failed && r.error ? r.error : r.label)}
+      <p className="mb-1 truncate fs-11 text-ink-3" title={show(truth.note ?? r.label)}>
+        {show(truth.note ?? (failed && r.error ? r.error : r.label))}
       </p>
       {ready && <StagingLink slug={r.slug} />}
       {truth.canRetry && isDesktopApp() && (

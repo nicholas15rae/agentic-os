@@ -1,9 +1,12 @@
 import { createPortal } from "react-dom";
 import { AlarmClock, Info, TriangleAlert, X } from "lucide-react";
 import { useToasts } from "@/features/reminders/notify";
+import { usePlainText } from "@/features/modes/dev-mode";
 
 export function Toasts() {
   const { toasts, dismiss } = useToasts();
+  // Plain words on screen: raw action / tool ids, stack traces and JSON only in Dev mode.
+  const show = usePlainText();
   if (!toasts.length) return null;
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4.5rem)] z-[95] flex flex-col items-center gap-2 px-4" aria-live="assertive">
@@ -20,8 +23,8 @@ export function Toasts() {
           >
             <Icon size={18} className={t.tone === "alarm" || t.tone === "warn" ? "mt-0.5 text-amber" : t.tone === "error" ? "mt-0.5 text-alert" : "mt-0.5 text-teal"} />
             <div className="min-w-0 flex-1">
-              <p className="font-medium text-ink">{t.title}</p>
-              {t.body && <p className="mt-0.5 text-sm text-ink-2">{t.body}</p>}
+              <p className="font-medium text-ink">{show(t.title)}</p>
+              {t.body && <p className="mt-0.5 text-sm text-ink-2">{show(t.body)}</p>}
               {t.actions && (
                 <div className="mt-2 flex gap-2">
                   {t.actions.map((a) => (

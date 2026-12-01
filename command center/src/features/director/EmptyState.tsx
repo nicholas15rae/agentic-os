@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { Card, Empty } from "@/components/ui";
 import { QUICK_STARTS, type QuickStart } from "./manifest";
 import { LAUNCHER_PRESETS, type LauncherPresetId } from "./presets";
+import { shownText } from "@/lib/plain-words";
 
 export const GREETING = "Hey Nic, what do you want to create today?";
 
@@ -47,7 +48,8 @@ function StartCard({ label, hint, icon: Icon, open, busy, title, note, onToggle,
 /** No project open: greeting, the four quick starts and the six launcher presets (inline title
  * prompt each), then the projects board (passed in as `board`). A preset's Start also sends its
  * first Director line, shown under the form before the click. Props only. */
-export function EmptyStateView({ onQuickStart, onPreset, board }: { onQuickStart: (q: QuickStart, title: string) => Promise<unknown>; onPreset?: (id: LauncherPresetId, title: string) => Promise<unknown>; board: ReactNode }) {
+/** `dev`: Dev mode shows the exact line sent (with its action id); otherwise it reads in plain words. */
+export function EmptyStateView({ onQuickStart, onPreset, board, dev = false }: { onQuickStart: (q: QuickStart, title: string) => Promise<unknown>; onPreset?: (id: LauncherPresetId, title: string) => Promise<unknown>; board: ReactNode; dev?: boolean }) {
   const [pick, setPick] = useState<Pick | null>(null);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,7 +78,7 @@ export function EmptyStateView({ onQuickStart, onPreset, board }: { onQuickStart
         {onPreset && (
           <div className="mt-5" role="group" aria-label="Presets">
             <p className="label-caps text-ink-3">Presets</p>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{LAUNCHER_PRESETS.map((p) => card({ kind: "preset", id: p.id }, p.label, p.hint, undefined, `Start sends the Director: "${p.firstLine}"`))}</div>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{LAUNCHER_PRESETS.map((p) => card({ kind: "preset", id: p.id }, p.label, p.hint, undefined, `Start sends the Director: "${shownText(p.firstLine, dev)}"`))}</div>
           </div>
         )}
       </section>

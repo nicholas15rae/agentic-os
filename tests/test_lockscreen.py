@@ -164,10 +164,13 @@ class MiddlewareTests(unittest.TestCase):
             mock.patch.object(self.server, "_in_mesh", return_value=True),
             mock.patch.object(dr, "seen"),
             mock.patch.object(dr, "note_shared"),
-            mock.patch.object(dr, "match", side_effect=lambda t: {"id": "dev-ls", "scope": "lockscreen"} if t == "ls-token" else ({"id": "dev-1"} if t == "full" else None)),
+            mock.patch.object(dr, "match", side_effect=lambda t: {"id": "dev-ls", "scope": "lockscreen"} if t == "ls-token" else ({"id": "dev-1", "kind": "phone"} if t == "full" else None)),
+            # Never the live data/command-center/remote-presence.json from a test.
+            mock.patch.object(self.server.remote_presence, "note"),
         ]
         for p in self.patches:
             p.start()
+        self.note = self.patches[-1].target.note
         self.c = TestClient(app)
 
     def tearDown(self):
@@ -192,10 +195,16 @@ class MiddlewareTests(unittest.TestCase):
 
     def test_full_tokens_are_unchanged_and_say_who_they_are(self):
         self.assertEqual(self.call("GET", "/api/cc/finance/summary", "full").status_code, 200)
-        self.assertEqual(self.seen[-1][1:], (False, {"id": "dev-1"}))
+        self.assertEqual(self.seen[-1][1:], (False, {"id": "dev-1", "kind": "phone"}))
         self.assertEqual(self.call("GET", "/api/cc/finance/summary", "shared-secret").status_code, 200)
         self.assertEqual(self.seen[-1][2], {"id": "shared"})
         self.assertEqual(self.call("GET", "/api/cc/finance/summary", "nope").status_code, 401)
+
+    def test_remote_requests_mark_the_phone_present_refused_ones_do_not(self):
+        self.call("GET", "/api/cc/finance/summary", "full")
+        self.call("GET", "/api/cc/finance/summary", "shared-secret")
+        self.call("GET", "/api/cc/finance/summary", "nope")
+        self.assertEqual([c.args for c in self.note.call_args_list], [("dev-1", "phone"), ("shared", "shared")])
 
 
 class InboxMarkingTests(unittest.TestCase):

@@ -5,6 +5,17 @@ import { osName } from "@/features/os/os-store";
 import { TONY_INTRO, TONY_ROLE, TONY_STYLE } from "@/features/voice/persona";
 import { modeBlock } from "@/features/modes/modes";
 import { useModes } from "@/features/modes/modes-store";
+import { useSettings } from "@/stores/settings";
+import { replyStyleLine } from "@/features/voice/reply-style";
+
+/** Nic's preferred reply style from the style library (Settings → Voice & Triggers), or "". */
+function replyStyle(): string {
+  try {
+    return replyStyleLine((useSettings.getState() as { styleLibrary?: { replyStyle?: string } }).styleLibrary?.replyStyle);
+  } catch {
+    return "";
+  }
+}
 
 /**
  * Sub-agent catalogue. The dispatcher picks one per request, prepends its
@@ -143,7 +154,8 @@ const AGENT_DEFS: SubAgent[] = [
     keywords: [],
     get systemPrompt() {
       // Phase 2 Part C: the gateway fallback carries Tony's MODE block too (Rust adds it on desktop).
-      return `${TONY_INTRO.replace("{name}", osName())} ${TONY_ROLE} ${TONY_STYLE} ${GUARDRAIL}${modeBlock(useModes.getState().effective)}`;
+      // The reply style is a stable setting (byte-identical turn to turn until Nic edits it).
+      return `${TONY_INTRO.replace("{name}", osName())} ${TONY_ROLE} ${TONY_STYLE}${replyStyle()} ${GUARDRAIL}${modeBlock(useModes.getState().effective)}`;
     },
   },
 ];

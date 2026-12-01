@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, migrateSensitivity } from "@/features/voice/vad-gate";
+import { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS, type LearnedCuesSettings, type StyleLibrary } from "@/features/voice/learned-cues-defaults";
 
 export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "autumn" | "midnight" | "fog";
 
@@ -34,6 +35,8 @@ export interface MediaDuckSettings {
 }
 
 export const MEDIA_DUCK_DEFAULTS: MediaDuckSettings = { enabled: true, reductionPct: 15, restoreMs: 800, onWakeListen: true, webApiFallback: true };
+
+export { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS };
 
 export interface SettingsState {
   /** Agentic OS FastAPI backend. On mobile, use the desktop's NetBird IP. */
@@ -152,6 +155,19 @@ export interface SettingsState {
    * normal turn. Backfilled by `merge` for older installs (both on).
    */
   fastPath: { builtins: boolean; userCues: boolean };
+  /**
+   * Learned instant cues (section pass): `learn` keeps a small LOCAL log of spoken phrase → what
+   * followed (features/voice/learned-cues.ts); `suggest` lets Tony offer "want that instant?" once a
+   * phrase led to the same action `minRepeats` times; `fuzzy` lets approved learned cues match close
+   * variations. Settings → Voice & Triggers → Learned cues.
+   */
+  learnedCues: LearnedCuesSettings;
+  /**
+   * Nic's style library (Settings → Voice & Triggers): slang and nicknames (what he says → the plain
+   * words, applied before cue matching) and the reply style he prefers from Tony (one short line,
+   * added to the TS-side Tony prompt when set). Undo + Reset in the card.
+   */
+  styleLibrary: StyleLibrary;
   /** System Map: Streamlined OS (default) or Dev X-Ray. */
   systemMapMode: SystemMapMode;
   /** System Map routing flowchart strip: expanded / collapsed; null = expand only on tall screens (≥ 900 px). */
@@ -220,6 +236,8 @@ const defaults: Omit<SettingsState, "set"> = {
   reminders: { osFallback: true },
   chat: { showAgentConversation: true },
   fastPath: { builtins: true, userCues: true },
+  learnedCues: { ...LEARNED_CUES_DEFAULTS },
+  styleLibrary: { ...STYLE_LIBRARY_DEFAULTS, slang: [], nicknames: [] },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
   waveColors: ["#00F0FF", "#A855F7", "#FF6B4A"],

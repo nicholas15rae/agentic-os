@@ -66,16 +66,20 @@ export function Stat({ label, value, sub, tone = "ink" }: { label: string; value
   );
 }
 
-export function SubTabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string }[]; value: T; onChange: (t: T) => void }) {
+/**
+ * Pill tabs. `scroll`: one row that scrolls sideways on a narrow screen (and never turns the page:
+ * data-no-swipe). On the phone every tab is a 44 px touch target. `label` names the tab list.
+ */
+export function SubTabs<T extends string>({ tabs, value, onChange, scroll = false, label }: { tabs: { id: T; label: string }[]; value: T; onChange: (t: T) => void; scroll?: boolean; label?: string }) {
   return (
-    <div role="tablist" className="well flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full p-1 [scrollbar-width:none]">
+    <div role="tablist" aria-label={label} data-no-swipe={scroll ? "" : undefined} className={`well flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full p-1 [scrollbar-width:none] ${scroll ? "flex-nowrap overscroll-x-contain" : ""}`}>
       {tabs.map((t) => (
         <button
           key={t.id}
           role="tab"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
-          className={`shrink-0 rounded-full px-3.5 py-1.5 fs-13 transition-colors ${value === t.id ? "border border-white/10 bg-raised text-ink" : "text-ink-2 hover:text-ink"}`}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 fs-13 transition-colors max-md:min-h-11 ${value === t.id ? "border border-white/10 bg-raised text-ink" : "text-ink-2 hover:text-ink"}`}
         >
           {t.label}
         </button>

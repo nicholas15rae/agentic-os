@@ -19,6 +19,11 @@ const err = (e: unknown) => describeSecurityError(e) || String(e instanceof Erro
  * PIN or Windows Hello, locks itself after 2 minutes idle and with the app; images are shown from
  * memory only and the window is kept out of screenshots while one is on screen. The phone gets
  * PhoneVaultCard (IdVaultPhone.tsx).
+ *
+ * UI redesign Phase 1: it is its own Business sub-tab ("Signatures and IDs", deep link
+ * `requestSettingsTab("business", "ids")`), and the Vault page has a link card to it that reads no
+ * vault data. Switching sub-tab unmounts this card: the 5 s status poll is cleared on unmount and
+ * the entries live only in this component's state, so nothing is kept once it is closed.
  */
 export function IdVaultCard() {
   const [st, setSt] = useState<VaultStatus | null>(null);

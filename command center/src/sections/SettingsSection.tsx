@@ -25,7 +25,9 @@ import { RoutingSettings } from "./settings/RoutingSettings";
 import { ModesManagerCard } from "./settings/ModesManager";
 import { SwitchboardCard } from "./settings/SwitchboardSettings";
 import { ClockCard, EffectsCard } from "./settings/ClockEffectsSettings";
-import { useSettingsTab } from "./settings/settings-tab-store";
+import { SUBTABS, subOf, useSettingsTab } from "./settings/settings-tab-store";
+import { useNavPrefs, type BackExit } from "@/stores/nav-prefs";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { useSettingsLayout } from "./settings/panels";
 import { LayoutSurface } from "@/core/widgets/LayoutSurface";
 import { panelShown, revealPanel } from "@/core/widgets/reveal";
@@ -72,9 +74,11 @@ export function SettingsSection() {
 export function SettingsTabBar() {
   const tab = useSettingsTab((s) => s.tab);
   const go = useSettingsTab((s) => s.set);
+  // Phone: one row that scrolls sideways (and never turns the page) instead of wrapping.
+  const compact = useMediaQuery("(max-width: 767px)");
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <SubTabs tabs={TABS} value={tab} onChange={go} />
+      <SubTabs tabs={TABS} value={tab} onChange={(t) => go(t)} scroll={compact} label="Settings tabs" />
       <span className="ml-auto">
         <ReadOnlyBanner module="settings" />
       </span>
@@ -82,15 +86,31 @@ export function SettingsTabBar() {
   );
 }
 
+/** A tab's sub-tab row (UI redesign Phase 1: nothing buried). Scrolls sideways on the phone. */
+function SubTabRow({ tab }: { tab: Tab }) {
+  const subs = useSettingsTab((s) => s.sub);
+  const setSub = useSettingsTab((s) => s.setSub);
+  const compact = useMediaQuery("(max-width: 767px)");
+  const list = SUBTABS[tab];
+  const value = subOf(subs, tab);
+  if (!list || !value) return null;
+  const label = TABS.find((t) => t.id === tab)?.label ?? tab;
+  return <SubTabs tabs={[...list]} value={value} onChange={(s) => setSub(tab, s)} scroll={compact} label={`${label} sections`} />;
+}
+
 /** The open tab's cards. */
 export function SettingsContent() {
   const tab = useSettingsTab((s) => s.tab) as Tab;
   const go = useSettingsTab((s) => s.set);
+  const subs = useSettingsTab((s) => s.sub);
+  // The open sub-tab of this tab (null when it has none).
+  const sub = subOf(subs, tab);
   // The desktop app only: the Android app is Tauri too, but its Rust side runs on the phone, so these
   // cards' buttons would probe the phone ("all providers failed", "could not start python").
   const desktop = isDesktopApp();
   return (
     <div className="space-y-4">
+      <SubTabRow tab={tab} />
       {tab === "security" && <SecurityCard />}
       {tab === "services" && (
         <>
@@ -158,69 +178,114 @@ export function SettingsContent() {
           {desktop ? <GmailInboxCard /> : <DesktopOnly what="Which Gmail inbox Tony reads" />}
         </>
       )}
-      {tab === "integrations" && (
+      {tab === "integrations" && sub === "os" &&
+        (desktop ? (
+          <>
+            <OsIdentityCard />
+            <OsPermissionsCard />
+            <PrivacyShieldCard />
+            <OverseerCard />
+          </>
+        ) : (
+          <DesktopOnly what="The OS identity, permissions, privacy shield and overseer" />
+        ))}
+      {tab === "integrations" && sub === "ai" && (
         <>
           {desktop && (
             <>
-              <OsIdentityCard />
-              <OsPermissionsCard />
-              <PrivacyShieldCard />
               <ModelLibraryCard />
               <CliHubCard />
               <AiProvidersCard />
               <SkillsLibraryCard />
               <McpRegistryCard />
-              <GmailCard />
-              <CalendarCard />
-              <SpotifyCard />
-              <BraveCard />
-              <InstagramCard />
-              <MapsCard />
-              <OverseerCard />
-              <MarketDataCard />
             </>
           )}
           <LocalLlmCard />
-          {desktop ? (
-            <>
-              <PipelinesCard />
-              <BridgeCard />
-              <N8nCard />
-              <GoogleCard />
-            </>
-          ) : (
-            <DesktopOnly what="Gmail, Spotify, n8n and Google credentials" />
-          )}
         </>
       )}
-      {tab === "business" && (
-        <>
-          <BusinessProfilesSettings />
-          <CoinsCard />
-          <IdVaultCard />
-        </>
-      )}
-      {tab === "appearance" && (
+      {tab === "integrations" && sub === "accounts" &&
+        (desktop ? (
+          <>
+            <GmailCard />
+            <CalendarCard />
+            <SpotifyCard />
+            <BraveCard />
+            <InstagramCard />
+            <MapsCard />
+            <MarketDataCard />
+            <GoogleCard />
+          </>
+        ) : (
+          <DesktopOnly what="Gmail, Calendar, Spotify, Maps and Google credentials" />
+        ))}
+      {tab === "integrations" && sub === "pipelines" &&
+        (desktop ? (
+          <>
+            <PipelinesCard />
+            <BridgeCard />
+            <N8nCard />
+          </>
+        ) : (
+          <DesktopOnly what="Pipelines, the phone bridge and n8n" />
+        ))}
+      {tab === "business" && sub === "profiles" && <BusinessProfilesSettings />}
+      {tab === "business" && sub === "coins" && <CoinsCard />}
+      {tab === "business" && sub === "ids" && <IdVaultCard />}
+      {tab === "appearance" && sub === "look" && (
         <>
           <AppearanceStudio />
-          <NavigationCard />
-          <SaverCard />
-          <Card title="Floating map" hint="Off by default. Uses Android's picture-in-picture window; it appears only while a route is showing.">
-            <FloatingMapSetting />
-          </Card>
-          <QuickLaunchCard />
           <Card title="Ultra glass" hint="Opacity of every widget in Ultra-glass mode. 0–5 % is a crystal-clear floating HUD over the wallpaper.">
             <GlassOpacitySlider />
           </Card>
-          <CalmCard />
           <WaveCard />
+        </>
+      )}
+      {tab === "appearance" && sub === "nav" && (
+        <>
+          <NavigationCard />
+          <BackButtonCard />
+          <QuickLaunchCard />
+          <Card title="Floating map" hint="Off by default. Uses Android's picture-in-picture window; it appears only while a route is showing.">
+            <FloatingMapSetting />
+          </Card>
+        </>
+      )}
+      {tab === "appearance" && sub === "ambient" && (
+        <>
+          <SaverCard />
+          <CalmCard />
           <ClockCard />
           <EffectsCard />
           <LocationCard />
-          <IdentityCard />
         </>
       )}
+      {tab === "appearance" && sub === "identity" && <IdentityCard />}
     </div>
+  );
+}
+
+/** Settings → Appearance → Navigation: what Android back does on the home page (saved per device). */
+export function BackButtonCard() {
+  const backExit = useNavPrefs((s) => s.backExit);
+  const setBackExit = useNavPrefs((s) => s.setBackExit);
+  const opts: { id: BackExit; label: string; hint: string }[] = [
+    { id: "twice", label: "Press back twice to leave", hint: "On the home page, back shows “Press back again to exit”; a second press within 2 seconds sends the app to the background (Tony keeps running)." },
+    { id: "never", label: "Never leave with back", hint: "Back never leaves the app; use the phone's home button." },
+  ];
+  return (
+    <Card title="Back button" hint="Android back stays in the app: it closes the open popup first, then goes to the previous page or section. It never answers a confirmation card.">
+      <div role="radiogroup" aria-label="Back on the home page" className="flex flex-col gap-2">
+        {opts.map((o) => (
+          <label key={o.id} className="flex min-h-11 cursor-pointer items-start gap-3 r-12 border border-white/[0.06] p-3 fs-13 text-ink-2">
+            <input type="radio" name="back-exit" className="mt-0.5 accent-teal" checked={backExit === o.id} onChange={() => setBackExit(o.id)} />
+            <span>
+              <span className="block text-ink">{o.label}</span>
+              <span className="block fs-12 text-ink-3">{o.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -235,7 +300,7 @@ function DesktopOnly({ what }: { what: string }) {
 function GatewayCard() {
   const s = useSettings();
   return (
-    <Card title="Gateway" hint="The Agentic OS server (server.py): sync hub for phone ↔ desktop, OCR, vault and backups. The desktop app starts it automatically. On your phone, open http(s)://<desktop NetBird IP>:8080/cc/ and Add to Home screen.">
+    <Card title="Gateway" hint="The Agentic OS server (server.py): sync hub for phone ↔ desktop, OCR, vault and backups. The desktop app starts it automatically. The phone app uses https://<desktop NetBird IP>:8443 with the pairing token below (desktop → Settings → Integrations → New phone token).">
       <Input className="font-mono" value={s.gatewayUrl} onChange={(e) => s.set({ gatewayUrl: e.target.value })} spellCheck={false} aria-label="Gateway URL" />
       {/* The desktop app reaches the gateway on loopback (no token); the PWA and the Android
           app come in over NetBird, where the network lock wants the token. */}

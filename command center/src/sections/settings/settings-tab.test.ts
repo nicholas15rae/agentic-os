@@ -17,6 +17,16 @@ describe("requestSettingsTab", () => {
     expect(events).toEqual([{ type: SETTINGS_TAB_EVENT, detail: "modes" }]);
   });
 
+  it("a sub-tab rides along as { tab, sub } (the tab alone is still what is stored)", () => {
+    const store = new Map<string, string>();
+    const events: unknown[] = [];
+    vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => store.set(k, v) });
+    vi.stubGlobal("window", { dispatchEvent: (e: CustomEvent) => (events.push(e.detail), true) });
+    requestSettingsTab("business", "ids");
+    expect(store.get(SETTINGS_TAB_KEY)).toBe("business");
+    expect(events).toEqual([{ tab: "business", sub: "ids" }]);
+  });
+
   it("never throws without storage or a window", () => {
     vi.stubGlobal("sessionStorage", undefined);
     vi.stubGlobal("window", undefined);

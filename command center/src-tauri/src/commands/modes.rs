@@ -157,6 +157,15 @@ fn introduced_in(id: &str) -> Option<u32> {
 fn is_preset_row(m: &TonyMode) -> bool {
     presets().iter().any(|p| p.id == m.id && p.icon == m.icon && p.name.eq_ignore_ascii_case(m.name.trim()))
 }
+/// `a` and `b` set Tony up the same way (everything but id, name, icon, notes and switchboard).
+fn same_behaviour(a: &TonyMode, b: &TonyMode) -> bool {
+    a.curiosity_level == b.curiosity_level
+        && a.verbosity == b.verbosity
+        && a.agent_dispatch_policy == b.agent_dispatch_policy
+        && a.tts_interrupt_level == b.tts_interrupt_level
+        && a.night_training == b.night_training
+        && a.debug_info == b.debug_info
+}
 /// The first-launch mode: `ask_before_dispatch` is today's Tier-3 behaviour (D11).
 pub const DEFAULT_MODE_ID: &str = "brainstorm";
 /// The novelty overlay (D19): toggled by the cue system, never the active work mode.
@@ -776,7 +785,8 @@ impl ModesFile {
     ///   - it has no tools or agents of its own (no switchboard overlay, or an empty one) and no
     ///     behaviour notes;
     ///   - nothing points to its id: not the active mode, and not in `pointed` (the ids os.json
-    ///     keys per-mode settings on, e.g. `tonyModeTools`).
+    ///     keys per-mode settings on, e.g. `tonyModeTools`);
+    ///   - the same-named mode it merges into behaves the same (`same_behaviour`).
     /// The mode it duplicates (`merged_into`: the preset of that name, else the first same-named
     /// mode with tools, else the first one) is kept. Each removed entry is kept whole in
     /// `removed_duplicates` (the backup, in the same file), and the returned `(removed, kept)` pairs
@@ -791,7 +801,10 @@ impl ModesFile {
             let m = &self.modes[i];
             let removable = !is_builtin(&m.id) && !m.is_novelty && blank(m) && m.id != self.active_mode_id && !pointed.iter().any(|p| p == &m.id);
             let target = if removable {
-                let same: Vec<(usize, &TonyMode)> = self.modes.iter().enumerate().filter(|(_, o)| o.id != m.id && key(o) == key(m)).collect();
+                // Only into a mode that behaves the same (curiosity, verbosity, dispatch, voice,
+                // night training, debug info): removing the duplicate then loses nothing but its id.
+                // A blank custom "Operations" with, say, its own dispatch policy is Nic's, and stays.
+                let same: Vec<(usize, &TonyMode)> = self.modes.iter().enumerate().filter(|(_, o)| o.id != m.id && key(o) == key(m) && same_behaviour(o, m)).collect();
                 same.iter()
                     .find(|(_, o)| is_builtin(&o.id))
                     .or_else(|| same.iter().find(|(_, o)| !blank(o)))

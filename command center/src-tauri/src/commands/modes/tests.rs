@@ -832,6 +832,11 @@ fn a_blank_duplicate_is_kept_while_anything_points_to_it_or_it_has_content() {
     assert!(with(&|m| m.switchboard = board(&[], &["gmail"])).dedupe_blank(&[]).is_empty());
     assert!(with(&|m| m.switchboard = board(&["bizops"], &[])).dedupe_blank(&[]).is_empty());
     assert!(with(&|m| m.name = "Ops Lite".into()).dedupe_blank(&[]).is_empty());
+    // Settings of its own (dispatch, verbosity, night training …): removing it would lose them.
+    assert!(with(&|m| m.agent_dispatch_policy = DispatchPolicy::AutoDispatch).dedupe_blank(&[]).is_empty());
+    assert!(with(&|m| m.night_training = true).dedupe_blank(&[]).is_empty());
+    // A renamed-case / padded copy of the name still counts as the same name.
+    assert_eq!(with(&|m| m.name = " operations ".into()).dedupe_blank(&[]).len(), 1);
     // An empty overlay counts as blank (no tools, no agents), like no overlay.
     assert_eq!(with(&|m| m.switchboard = board(&[], &[])).dedupe_blank(&[]).len(), 1);
     // Presets are never removed: a blank custom copy of Surface goes, Surface stays.

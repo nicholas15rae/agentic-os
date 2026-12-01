@@ -683,6 +683,26 @@ fn set_hints(horizon: Option<u32>, buffer: Option<u32>, device: Option<DeviceFix
     changed
 }
 
+/// What a trip's location becomes when it names a saved place (Settings → Integrations → Maps).
+#[derive(Debug, PartialEq)]
+pub(crate) enum SavedLookup {
+    /// The saved place is "lat,lng": no geocode needed.
+    Place(Place),
+    /// Geocode the saved place's address instead of its name.
+    Query(String),
+    /// Not a saved place: geocode the location as written.
+    None,
+}
+
+/// 21.6: resolve a calendar location against the saved places by name. Pure.
+pub(crate) fn saved_place_lookup(places: &[maps::SavedPlace], location: &str) -> SavedLookup {
+    let Some(sp) = maps::saved_place(places, location) else { return SavedLookup::None };
+    match maps::parse_latlng(&sp.address) {
+        Some((lat, lng)) => SavedLookup::Place(Place { lat, lng, label: sp.name.clone() }),
+        None => SavedLookup::Query(sp.address.clone()),
+    }
+}
+
 /// Recompute with the real network (behind the gates). `allow_import`: only a user-opened
 /// widget may run the calendar's one-off AnythingLLM credential import; the background
 /// publisher never does.
@@ -710,7 +730,15 @@ async fn refresh(state: &DispatchState, os: &OsState, bridge: &BridgeState, allo
         }
     };
     let cache_ref = &cache;
+    // 21.6: an event at a saved place ("Studio", "Pinewood job site") goes to that place's address.
+    let places = maps::load_places(state).places;
+    let places_ref = &places;
     let geo = move |q: String, center: Place| async move {
+        let q = match saved_place_lookup(places_ref, &q) {
+            SavedLookup::Place(p) => return Ok(vec![p]),
+            SavedLookup::Query(a) => a,
+            SavedLookup::None => q,
+        };
         let key = maps::near_key(&q, &center);
         maps::cached_geocode(cache_ref, &key, now, || async { maps::provider(state).geocode_near(&q, &center).await }).await
     };
@@ -856,6 +884,16 @@ mod tests {
     }
 
     const NOW: &str = "2026-11-26T15:00:00-05:00";
+
+    #[test]
+    fn trip_locations_naming_a_saved_place_use_its_address() {
+        let sp = |name: &str, address: &str| maps::SavedPlace { name: name.into(), address: address.into(), kind: "other".into() };
+        let places = vec![sp("Studio", "100 King St W, Toronto"), sp("Pinewood job site", "43.5,-79.6")];
+        assert_eq!(saved_place_lookup(&places, "the studio"), SavedLookup::Query("100 King St W, Toronto".into()));
+        assert_eq!(saved_place_lookup(&places, "Pinewood job site"), SavedLookup::Place(Place { lat: 43.5, lng: -79.6, label: "Pinewood job site".into() }));
+        assert_eq!(saved_place_lookup(&places, "225 Front St W"), SavedLookup::None);
+        assert_eq!(saved_place_lookup(&[], "Studio"), SavedLookup::None);
+    }
 
     fn params() -> Params {
         Params { now_ms: ms(NOW), horizon_h: HORIZON_H, buffer_min: BUFFER_MIN, words: KindWords::default() }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Loader2, Power, RefreshCw } from "lucide-react";
 import { StatusDot, WidgetHeader } from "@/components/WidgetHeader";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { cmd } from "@/lib/platform";
 import { isDesktopApp } from "@/stores/settings";
 import { useServicesHealth } from "@/features/services/use-health";
@@ -52,7 +53,11 @@ export default function AgentNodes() {
           {desktop ? "Start gateway (server.py)" : "Test gateway connection"}
         </button>
       )}
-      {gateway && !gateway.up && !desktop && <p className="mb-2 fs-11 text-alert">{gateway.detail}</p>}
+      {gateway && !gateway.up && !desktop && (
+        <GatewayNotice error={gateway.detail || "Gateway unreachable"} hasData={false} className="mb-2">
+          <p className="mb-2 fs-11 text-alert">{gateway.detail}</p>
+        </GatewayNotice>
+      )}
       {starting && !starting.startsWith("Starting") && <p className="mb-2 fs-11 text-alert">{starting}</p>}
       <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
         {services.map((s) => (

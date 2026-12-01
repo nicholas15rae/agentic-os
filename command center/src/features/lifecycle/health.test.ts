@@ -1,5 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { foldProbe, healthView, RESET_AFTER, SLOW_MS, UNKNOWN_HEALTH, type HealthSnapshot } from "./health";
+import { BACKOFF_CAP_MS, backoffMs, connectionView, foldProbe, healthView, RESET_AFTER, SLOW_MS, UNKNOWN_HEALTH, type HealthSnapshot } from "./health";
+
+describe("calm connection view (no red, ever)", () => {
+  const on = { hasCachedData: true, browserOnline: true };
+  const cases: [string, Partial<HealthSnapshot>, Partial<typeof on>, string, string][] = [
+    ["never probed", {}, {}, "checking", "Checking"],
+    ["a good probe", { state: "online", latencyMs: 12 }, {}, "online", "Online"],
+    ["slow", { state: "slow", latencyMs: 1900 }, {}, "slow", "Slow"],
+    ["one failure", { state: "offline", consecutiveFailures: 1 }, {}, "reconnecting", "Reconnecting"],
+    ["one timeout", { state: "timed_out", consecutiveFailures: 1 }, {}, "reconnecting", "Reconnecting"],
+    ["two failures with data on screen", { state: "offline", consecutiveFailures: 2, needsReset: true }, {}, "cache", "Local cache"],
+    ["five failures with data", { state: "timed_out", consecutiveFailures: 5 }, {}, "cache", "Local cache"],
+    ["two failures, nothing on screen", { state: "offline", consecutiveFailures: 2 }, { hasCachedData: false }, "reconnecting", "Reconnecting"],
+    ["browser offline with data, even if the last probe was fine", { state: "online", latencyMs: 9 }, { browserOnline: false }, "cache", "Local cache"],
+    ["browser offline, no data", { state: "online" }, { browserOnline: false, hasCachedData: false }, "reconnecting", "Reconnecting"],
+    ["a desktop reconnect in progress", { state: "online", reconnecting: true }, {}, "reconnecting", "Reconnecting"],
+  ];
+  it.each(cases)("%s", (_name, h, o, kind, label) => {
+    const v = connectionView({ ...UNKNOWN_HEALTH, ...h }, { ...on, ...o });
+    expect(v.kind).toBe(kind);
+    expect(v.label).toBe(label);
+    expect(v.dot).not.toMatch(/alert|red/);
+    expect(v.tone).not.toBe("bad");
+    expect(v.down).toBe(kind === "cache" || kind === "reconnecting");
+  });
+
+  it("a window blocked by CORS while the gateway is up says so, in amber", () => {
+    const v = connectionView({ ...UNKNOWN_HEALTH, state: "online", latencyMs: 9 }, { ...on, webview: { ok: false, at: 1, origin: "http://x" } });
+    expect(v.kind).toBe("blocked");
+    expect(v.dot).toBe("bg-amber");
+    expect(v.down).toBe(false);
+  });
+});
+
+describe("probe backoff", () => {
+  it("normal cadence with no failures; 5, 10, 20, 40 s then capped at 60 s (no jitter at rand 0.5)", () => {
+    expect(backoffMs(0, 10_000, 0.5)).toBe(10_000);
+    expect([1, 2, 3, 4, 5, 6, 30].map((f) => backoffMs(f, 10_000, 0.5))).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+  });
+  it("jitter stays within ±20 % and never passes the cap", () => {
+    expect(backoffMs(1, 10_000, 0)).toBe(4_000);
+    expect(backoffMs(1, 10_000, 1)).toBe(6_000);
+    for (let i = 0; i <= 10; i++) expect(backoffMs(9, 10_000, i / 10)).toBeLessThanOrEqual(BACKOFF_CAP_MS);
+  });
+});
 
 const snap = (p: Partial<HealthSnapshot>): HealthSnapshot => ({ ...UNKNOWN_HEALTH, ...p });
 

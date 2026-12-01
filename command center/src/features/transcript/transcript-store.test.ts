@@ -15,11 +15,11 @@ vi.mock("@/lib/native-ext", () => ({
     return Promise.resolve(() => undefined);
   },
 }));
-vi.mock("@/lib/platform", async (orig) => ({ ...(await orig<typeof import("@/lib/platform")>()), isTauri: () => h.tauri }));
+vi.mock("@/lib/platform", async (orig) => ({ ...(await orig<typeof import("@/lib/platform")>()), isTauri: () => h.tauri, isDesktopApp: () => h.tauri }));
 
 import { PER_THREAD, useVoice, type VoiceTurn } from "@/features/voice/voice-store";
 import { useSettings } from "@/stores/settings";
-import { applyPage, applyTranscriptEvent, capCutoffs, cardsToAdd, cardTurn, ensureConv, hydrateTranscripts, loadBody, loadMore, loadPage, mergeHeads, nestedCardIds, startTranscriptFeed, syncCards, useTranscripts, type TranscriptState } from "./transcript-store";
+import { _resetTranscriptLru, BODY_CAP, capTranscripts, CONV_CAP, lruTouch, PAGE_CAP, applyPage, applyTranscriptEvent, capCutoffs, cardsToAdd, cardTurn, ensureConv, hydrateTranscripts, loadBody, loadMore, loadPage, mergeHeads, nestedCardIds, startTranscriptFeed, syncCards, useTranscripts, type TranscriptState } from "./transcript-store";
 import { participantBadge, timeline } from "./AgentConversationCard";
 import type { TranscriptConversation, TranscriptEvent, TranscriptHead, TranscriptPage } from "./types";
 
@@ -259,5 +259,71 @@ describe("the Agent Log toggle", () => {
     expect(participantBadge("claude")).toBe("CLAUDE CODE");
     expect(participantBadge("tool")).toBe("TOOL");
     expect(participantBadge("coder")).toBe("CODER AGENT");
+  });
+});
+
+describe("memory caps (LRU of 10 pages, 100 bodies, 50 conversations)", () => {
+  beforeEach(() => _resetTranscriptLru());
+
+  it("lruTouch moves a key to the newest end and evicts past the cap", () => {
+    expect(lruTouch(["a", "b", "c"], "a", 3)).toEqual({ order: ["b", "c", "a"], evicted: [] });
+    expect(lruTouch(["a", "b", "c"], "d", 3)).toEqual({ order: ["b", "c", "d"], evicted: ["a"] });
+  });
+
+  it("opening more than 10 cards keeps the 10 most recently opened pages", async () => {
+    h.xcmd.mockImplementation(async (_n: string, args: { conv_id: string }) => ({ conv: conv(args.conv_id), messages: [head(1, 100, { convId: args.conv_id })], children: [], more: false }));
+    for (let i = 0; i < PAGE_CAP + 3; i++) await loadPage(`task:p${i}`);
+    await loadPage("task:p0"); // re-opened: newest again
+    const pages = Object.keys(useTranscripts.getState().pages);
+    expect(pages).toHaveLength(PAGE_CAP);
+    expect(pages).toContain("task:p0");
+    expect(pages).not.toContain("task:p1");
+    expect(pages).toContain(`task:p${PAGE_CAP + 2}`);
+  });
+
+  it("keeps the 100 most recently read bodies", async () => {
+    h.xcmd.mockImplementation(async (_n: string, args: { seq: number }) => ({ ...head(args.seq, 1), body: `body ${args.seq}` }));
+    for (let i = 0; i < BODY_CAP + 5; i++) await loadBody(i);
+    await loadBody(0); // evicted earlier: fetched again
+    const bodies = useTranscripts.getState().bodies;
+    expect(Object.keys(bodies)).toHaveLength(BODY_CAP);
+    expect(bodies[0]).toBe("body 0");
+    expect(bodies[1]).toBeUndefined();
+    expect(bodies[BODY_CAP + 4]).toBe(`body ${BODY_CAP + 4}`);
+  });
+
+  it("conversations: open pages and their nested ones always stay; the rest keep the newest 50", () => {
+    const s = empty();
+    for (let i = 0; i < CONV_CAP + 20; i++) s.convs[`task:c${i}`] = conv(`task:c${i}`, { updatedAt: i });
+    s.convs["hub:open"] = conv("hub:open", { updatedAt: -1 });
+    s.convs["task:child"] = conv("task:child", { updatedAt: -2, parentConvId: "hub:open" });
+    s.pages["hub:open"] = { messages: [], children: ["task:child"], more: false, loaded: true, loading: false };
+    const out = capTranscripts(s, ["hub:open"], []);
+    expect(Object.keys(out.convs)).toHaveLength(CONV_CAP);
+    expect(out.convs["hub:open"]).toBeDefined();
+    expect(out.convs["task:child"]).toBeDefined();
+    expect(out.convs[`task:c${CONV_CAP + 19}`]).toBeDefined();
+    expect(out.convs["task:c0"]).toBeUndefined();
+  });
+
+  it("a conversation a visible card asked for outranks newer ones (no fetch loop)", () => {
+    const s = empty();
+    for (let i = 0; i < CONV_CAP + 5; i++) s.convs[`task:c${i}`] = conv(`task:c${i}`, { updatedAt: i });
+    const out = capTranscripts(s, [], [], undefined, ["task:c0"]);
+    expect(out.convs["task:c0"]).toBeDefined();
+    expect(Object.keys(out.convs)).toHaveLength(CONV_CAP);
+  });
+
+  it("within the caps the state is returned unchanged", () => {
+    const s = empty();
+    s.convs["task:a"] = conv("task:a");
+    expect(capTranscripts(s, [], [])).toBe(s);
+  });
+
+  it("the Android app (Tauri, not desktop) skips the feed and the transcript commands", async () => {
+    h.tauri = false; // isDesktopApp() false
+    startTranscriptFeed();
+    await loadPage("task:t-1");
+    expect(h.xcmd).not.toHaveBeenCalled();
   });
 });

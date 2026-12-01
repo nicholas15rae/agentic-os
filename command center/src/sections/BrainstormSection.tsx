@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { BellPlus, CheckSquare, Clapperboard, FlaskConical, Loader2, Mic, Plus, Search, Sparkles, Square, Trash2 } from "lucide-react";
 import { Card, Input } from "@/components/ui";
 import { collections, useCollection, type Item } from "@/lib/cc-api";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { useBrainstorm, type BrainstormNote } from "@/features/brainstorm/capture";
 import { VoiceOrb } from "@/features/voice/VoiceOrb";
 import { parseWhen } from "@/features/reminders/when";
@@ -71,7 +72,7 @@ export function BrainstormSection() {
             <Plus size={15} />
           </button>
         </div>
-        {error && <p className="mb-2 fs-11 text-alert">Gateway: {error}</p>}
+        <GatewayNotice error={error} hasData={items.length > 0} label="Gateway" className="mb-2" />
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <button
             type="button"

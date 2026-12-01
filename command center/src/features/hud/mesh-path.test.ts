@@ -65,7 +65,8 @@ describe("the phone HUD's NetBird path chip", () => {
     const src = readFileSync(fileURLToPath(new URL("./MobileHud.tsx", import.meta.url)), "utf-8").replace(/\r\n/g, "\n");
     const hook = /function useMeshPath\(\)[\s\S]*?\n}\n/.exec(src)?.[0] ?? "";
     expect(hook).not.toBe("");
-    expect(hook).toContain('if (isTauri()) return;');
+    // The Android app is a phone too: only the desktop app skips it (UI redesign Phase 1 sweep).
+    expect(hook).toContain('if (isDesktopApp()) return;');
     expect(hook).toContain('"/api/net/path"');
     expect(hook).toContain("setInterval(load, MESH_PATH_POLL_MS)");
     expect(hook).toContain(".catch(() => live && setChip(null))");

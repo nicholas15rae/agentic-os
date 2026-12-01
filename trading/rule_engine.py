@@ -33,6 +33,9 @@ from zoneinfo import ZoneInfo
 import kill_switch
 import market_calendar
 import rules as rl
+# The rule itself (signal_at / signal) and the entry gates (limit_block / open_symbols) live in rule_signal.py, pure stdlib, so the gateway's read-only
+# heartbeat evaluates the exact same code. Re-exported here: backtest and the tests import it from rule_engine.
+from rule_signal import limit_block, open_symbols, signal, signal_at  # noqa: F401
 from engines.common import intent_id, ny_day
 
 log = logging.getLogger("trading.rule_engine")
@@ -46,54 +49,7 @@ ENTRY_STATUSES_EXCLUDED = ("rejected", "failed", "expired", "dismissed")
 ASSET_CLASS = {"GLD": "commodity_etf", "SLV": "commodity_etf", "USO": "commodity_etf", "UNG": "commodity_etf", "DBC": "commodity_etf"}
 
 
-# ── the rule: one definition, used live and by the backtest ────────────────
-def signal_at(bars: list[dict[str, Any]], i: int, p: dict[str, Any]) -> dict[str, Any]:
-    """Signal on the completed bar `i` of clean daily bars (oldest first). Pure; reads bars[..i] only."""
-    f, s, lb, n = p["sma_fast"], p["sma_slow"], p["breakout_lookback"], p["atr_period"]
-    need = max(s, lb + 1, n + 1)
-    if i + 1 < need:
-        return {"signal": False, "why": f"only {i + 1} bars (need {need})"}
-    close = bars[i]["close"]
-    sma_f = sum(b["close"] for b in bars[i - f + 1:i + 1]) / f
-    sma_s = sum(b["close"] for b in bars[i - s + 1:i + 1]) / s
-    prior = bars[i - lb:i]
-    prior_high = max(b["high"] for b in prior)
-    avg_vol = sum(b["volume"] for b in prior) / lb
-    rel_vol = bars[i]["volume"] / avg_vol if avg_vol > 0 else 0.0
-    trs = [max(bars[k]["high"] - bars[k]["low"], abs(bars[k]["high"] - bars[k - 1]["close"]), abs(bars[k]["low"] - bars[k - 1]["close"]))
-           for k in range(i - n + 1, i + 1)]
-    atr = sum(trs) / n
-    atr_pct = atr / close * 100
-    momentum = (close / bars[i - lb]["close"] - 1) * 100
-    conds = {"trend": close > sma_f > sma_s, "breakout": close >= prior_high * 0.999,
-             "volume": rel_vol >= p["min_rel_volume"], "volatility": atr_pct <= p["max_atr_pct"]}
-    ok = all(conds.values())
-    return {"signal": ok, "conditions": conds, "close": close, "date": bars[i].get("date"), "smaFast": sma_f, "smaSlow": sma_s,
-            "priorHigh": prior_high, "relVolume": rel_vol, "atr": atr, "atrPct": atr_pct, "momentum": momentum,
-            "why": "trend breakout" if ok else "no setup: " + ", ".join(k for k, v in conds.items() if not v)}
-
-
-def signal(bars: list[dict[str, Any]], p: dict[str, Any]) -> dict[str, Any]:
-    from backtest import prepare
-
-    b = prepare({"_": bars})["_"]
-    return signal_at(b, len(b) - 1, p) if b else {"signal": False, "why": "no usable bars"}
-
-
 # ── hard limits ────────────────────────────────────────────────────────────
-def limit_block(lim: rl.HardLimits, *, daily_pnl_base: float | None, entries_today: int, open_count: int) -> str | None:
-    """Why no NEW entry may be sent right now, or None. Unknown P&L fails closed."""
-    if daily_pnl_base is None:
-        return "daily P&L unknown (fails closed)"
-    if daily_pnl_base <= -lim.max_daily_loss_base:
-        return f"daily loss limit hit: P&L {daily_pnl_base:.2f} <= -{lim.max_daily_loss_base:.2f}"
-    if entries_today >= lim.max_trades_per_day:
-        return f"max trades per day reached ({entries_today}/{lim.max_trades_per_day})"
-    if open_count >= lim.max_open_positions:
-        return f"max open positions reached ({open_count}/{lim.max_open_positions})"
-    return None
-
-
 def size(lim: rl.HardLimits, *, risk_budget_base: float, entry: float, stop: float, fx: float) -> tuple[int, str]:
     """Shares for one entry: the risk budget, capped by max_position_shares and max_position_notional_base."""
     if entry <= 0 or stop <= 0 or entry <= stop or fx <= 0:
@@ -109,14 +65,6 @@ def size(lim: rl.HardLimits, *, risk_budget_base: float, entry: float, stop: flo
 def desk_accepted(row: dict[str, Any]) -> bool:
     """A 'submitted' scan row only counts as a trade if the desk didn't refuse it ('submitted' = handed to the desk)."""
     return (row.get("desk") or {}).get("status") not in ENTRY_STATUSES_EXCLUDED
-
-
-def open_symbols(snap: dict[str, Any]) -> set[str]:
-    """Symbols held, plus symbols with a working DAY entry order (bracket children are GTC)."""
-    held = {p.get("symbol") for p in snap.get("positions") or [] if p.get("position")}
-    working = {o.get("symbol") for o in snap.get("openOrders") or []
-               if o.get("action") == "BUY" and o.get("orderType") in ("LMT", "MKT") and o.get("tif") == "DAY"}
-    return {s for s in held | working if s}
 
 
 def ny_midnight(now: float) -> float:

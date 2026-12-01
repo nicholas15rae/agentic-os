@@ -150,6 +150,21 @@ def save_state(st: dict[str, Any], d: Path | None = None) -> None:
     _write_json((d or watch_dir()) / "watch_state.json", st)
 
 
+def push_item(kind: str, title: str, body: str, key: str, *, silent: bool = False, d: Path | None = None) -> dict[str, Any]:
+    """Put one line in the feed the apps poll, whether or not the watch is switched on (the trading
+    heartbeat's health alert, kind "health": the apps raise it in its own "Trading health" category).
+    Idempotent on `key`: the same key already in the feed is returned, not added twice."""
+    with _LOCK:
+        st = load_state(d)
+        for it in st["feed"]:
+            if it.get("key") == key:
+                return it
+        item = {"id": f"tw{secrets.token_hex(6)}", "key": key, "ts": time.time(), "kind": kind, "title": title, "body": body, "silent": silent}
+        st["feed"] = (st["feed"] + [item])[-FEED_MAX:]
+        save_state(st, d)
+        return item
+
+
 # â”€â”€ Tony's lines (fixed templates) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 

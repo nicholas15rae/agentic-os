@@ -30,33 +30,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from engines.common import clean_bars
+from engines.common import clean_bars  # noqa: F401
+from rule_signal import norm_date, prepare  # noqa: F401  (moved there unchanged; re-exported)
 
 BUILD_FRAC = 0.7
 SLIPPAGE_BPS = 5.0
 MIN_MEANINGFUL = 20
-
-
-def norm_date(s: Any) -> str:
-    """IBKR daily bars come as '2026-11-24' or '20261124'; compare them as ISO dates."""
-    s = str(s or "").strip()[:10]
-    if len(s) >= 8 and s[:8].isdigit():
-        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
-    return s
-
-
-def prepare(bars_by_symbol: dict[str, list[dict[str, Any]]], until: str | None = None) -> dict[str, list[dict[str, Any]]]:
-    out = {}
-    for sym, bars in bars_by_symbol.items():
-        b = []
-        for x in clean_bars(bars):
-            x = {**x, "date": norm_date(x["date"])}
-            if until is None or x["date"] < until:
-                b.append(x)
-        b.sort(key=lambda x: x["date"])
-        dedup = {x["date"]: x for x in b}  # a re-fetched bar replaces the cached one
-        out[sym] = [dedup[k] for k in sorted(dedup)]
-    return out
 
 
 def simulate(bars_by_symbol: dict[str, list[dict[str, Any]]], params: dict[str, Any], *, max_open: int, max_per_day: int,

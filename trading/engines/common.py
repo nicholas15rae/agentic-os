@@ -8,6 +8,8 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from rule_signal import clean_bars  # noqa: E402,F401  (moved there unchanged; re-exported)
+
 NY = ZoneInfo("America/New_York")
 
 
@@ -33,19 +35,6 @@ def atr(bars: list[dict[str, Any]], n: int = 14) -> float | None:
         h, lo, pc = bars[i]["high"], bars[i]["low"], bars[i - 1]["close"]
         trs.append(max(h - lo, abs(h - pc), abs(lo - pc)))
     return sum(trs) / n
-
-
-def clean_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    out = []
-    for b in bars:
-        try:
-            row = {k: float(b[k]) for k in ("open", "high", "low", "close", "volume")}
-        except (KeyError, TypeError, ValueError):
-            continue
-        if all(math.isfinite(v) for v in row.values()) and row["close"] > 0 and row["high"] >= row["low"] > 0:
-            row["date"] = str(b.get("date", ""))
-            out.append(row)
-    return out
 
 
 def qty_for_risk(budget_base: float, per_unit_risk: float, fx: float) -> int:

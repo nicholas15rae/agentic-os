@@ -322,6 +322,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
+| Trading heartbeat (feat/trading-heartbeat, from 3489fda) | Read-only check every 5 min in market hours (NYSE calendar, NY time): symbols checked, data fresh, signals from Engine R's own rule, why no trade. Log `data/trading/heartbeat.jsonl` (7 days), GET /api/trading/heartbeat, a Heartbeat strip under the desk on the Trading page (calm amber notice after 10 min without fresh data), one phone alert per stale spell in a new "Trading health" category. Engine R's rule moved unchanged into `trading/rule_signal.py` so the gateway runs the same code | Committed, not merged, not pushed. The gateway must restart to start the thread and serve the route; the app/APK need a rebuild for the card and the category. Delayed data (type 4) lags ~15 min, so "stale" = no bar newer than ~25 min. Reviewed on feat/trading-heartbeat-review: the line now names Engine R's real hard limits (open positions, daily loss, unknown P&L) and a blocking mode even with no setup; a single failed bar request no longer pages (one confirming GET before the alert) |
 | Fix pass item 1 (fix/trading-no-orders) | Zero orders 12-01: not a fault. In FULL_AUTO only Engine R trades, once a day at 15:45 ET, and all 7 symbols are in a downtrend. Retired-agent card fixed (it said ON, next run 12:00). Report: docs/reports/trading-zero-orders-2026-12-01.md | Not merged, not pushed, nothing rebuilt or restarted. Waiting on Nic: does he want intraday trading (Engine A auto-scan or an earlier scan time)? |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
@@ -338,6 +339,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **Trading heartbeat (feat/trading-heartbeat-review, on top of feat/trading-heartbeat):** merge the review branch, then restart the gateway (starts the 5-minute checks and the route) and rebuild the app / APK (Heartbeat strip, "Trading health" notification category). It changes no strategy, rule, limit, mode or kill-switch setting.
 - **Phone kill switch (mobile/killswitch, review in mobile/killswitch-review):** at 360 px the top bar couldn't hold status pill + kill switch + connection dot + clock + Widgets (Tony's status pill fell to ~16-20 px on Command). The review picked the reversible option: below sm the calm Online dot hides while the connection is fine (it comes back for Slow / Reconnecting / Local cache / Blocked / Pair), giving the status pill ~48 px back (estimate ~65-70 px on Command, ~110 px elsewhere). It still gets squeezed while the connection pill shows. Say if you'd rather drop the clock temperature or show Widgets only while editing instead. Needs a look on the S22.
 - **Section pass wave 2 reports ready to read:** `docs/reports/startup-audit-2026-11-30.md` and `docs/reports/dev-drive-report-2026-11-30.md`. Read-only; nothing was removed. Every delete waits for your OK. The monthly dev-drive reminder starts only after a gateway restart.
 - **Stray relative `security/` folders from cargo tests** (e.g. `command center/src-tauri/security/`, untracked, never committed): tests create them because of the startup order; the fix is parked. Safe to delete by hand.
@@ -475,6 +477,8 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| feat/trading-heartbeat-review | test_trading_heartbeat 30/30 + test_trading_watch (gateway Python); trading/.venv test_trading_rules + engines + heartbeat 189 pass (route test needs httpx there); vitest trading + notify 169/169; tsc clean. Live read-only smoke 13:47 ET: same line, no limit blocker (P&L 0, no positions) | worktree, 12-01 |
+| feat/trading-heartbeat | pytest -k trading 795 passed (27 new in test_trading_heartbeat.py); trading/.venv: rules/engines/health/desk/regressions/followups 251 pass, 1 route test needs httpx (passes with the gateway's Python); vitest src/features/trading + sections/trading + notify + settings 294/294; tsc clean. Live read-only smoke 13:32 ET: 7 symbols, data fresh (delayed feed), 0 signals, all "trend, breakout, volume" | worktree, 12-01 |
 | fix/trading-no-orders | pytest tests/test_trading*.py 744 passed, 3 skipped; 2 track-record route tests fail only in trading/.venv (no httpx), 17/17 pass with the gateway's Python; vitest src/features/trading 107/107; tsc clean | worktree, 12-01 |
 | mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
@@ -570,48 +574,22 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 13:23 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 13:47 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 71 | `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-s... | 2 files |
-| `fix/coins-review` | 46 | `1b7c611` 2026-12-01 docs(status): refresh the branch block for fix/coins-review | clean |
-| `fix/coins` | 43 | `77509eb` 2026-12-01 docs(status): refresh the branch block for fix/coins | clean |
-| `fix/duplicate-operations-mode-review` | 41 | `6679177` 2026-12-01 docs(status): duplicate Operations mode review | clean |
-| `fix/tony-trading-watch-review` | 46 | `1e3ac40` 2026-12-01 docs(status): restore STATUS.md encoding, review lines only | clean |
-| `fix/duplicate-operations-mode` | 39 | `fb9fef7` 2026-12-01 docs(status): refresh branch block (duplicate Operations mode fix) | clean |
-| `fix/tony-trading-watch` | 40 | `e2d3a8e` 2026-12-01 docs(status): trading watch (fix pass item 4) on fix/tony-trading-w... | clean |
-| `fix/chart-drawings-review` | 42 | `3406a17` 2026-12-01 docs(status): chart drawings review fixes on fix/chart-drawings-review | clean |
-| `fix/trading-no-orders` | 39 | `106d4ca` 2026-12-01 docs(trading): zero-orders report for 12-01 + STATUS | clean |
-| `fix/chart-drawings` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
-| `fix/coins-audit` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
-| `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |
-| `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
-| `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |
-| `mobile/operations-sync-review` | 4 | `e299667` 2026-12-01 fix(ops): review of the phone Operations mirror | clean |
-| `mobile/widget-dragdrop` | 2 | `5ee0163` 2026-12-01 feat(widgets): long-press lift and Android-style drag and drop on t... | clean |
-| `mobile/killswitch` | 2 | `caf3108` 2026-12-01 feat(mobile): phone kill switch engages the PC's lockdown through t... | clean |
-| `mobile/mic-pill-review` | 5 | `b21a22e` 2026-12-01 docs(status): refresh branch block after the mic pill review | clean |
-| `mobile/agents-header-review` | 5 | `b1e4413` 2026-12-01 docs(status): refresh branch block for mobile/agents-header-review | clean |
-| `mobile/settings-swipe-review` | 3 | `5a63b00` 2026-12-01 fix(settings): a swipe from far down shows the new tab from its top | clean |
-| `mobile/operations-sync` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
-| `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
-| `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
-| `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
-| `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
-| `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
-| `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
-| `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `feat/trading-heartbeat-review` | 3 | `24a4fc5` 2026-12-01 fix(trading): heartbeat review - real hard limits in the line, no p... | clean |
+| `feat/trading-heartbeat` | 2 | `4e29c9c` 2026-12-01 docs(status): trading heartbeat branch block | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
-- `81a42f1` 2026-12-01 docs(status): Phase 1 merged into main and live on the desktop and the S22
-- `7ed72ef` 2026-12-01 fix(settings): deep links land on the sub-tab that holds their card
-- `d6088ab` 2026-12-01 Merge ui-mobile-pass (UI redesign Phase 1) into claude/gabagoul-section-pass-e3ade8
-- `96fdca3` 2026-12-01 docs(status): main pushed to the fork (2aa58d8)
-- `2aa58d8` 2026-12-01 docs(status): startup pop-up fixes live (main 7915a52), no console flashes, one gateway
-- `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
+- `3489fda` 2026-12-01 docs(status): drop the BOM PowerShell added
+- `d352f4c` 2026-12-01 docs(status): fix pass 12-01 merged on the section-pass branch, all suites green
+- `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-section-pass-e3ade8
+- `f54fee6` 2026-12-01 Merge branch 'fix/duplicate-operations-mode-review' into claude/gabagoul-section-pass-e3ade8
+- `c5053af` 2026-12-01 Merge branch 'fix/chart-drawings-review' into claude/gabagoul-section-pass-e3ade8
+- `e72241b` 2026-12-01 Merge branch 'fix/coins-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

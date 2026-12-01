@@ -86,9 +86,9 @@ export function AgentThreadsBar() {
         aria-selected={thread === t}
         onClick={() => setThread(t)}
         title={why}
-        className={`flex h-9 items-center gap-2 rounded-full border px-3.5 fs-13 transition-colors ${
-          thread === t ? "border-amber/60 bg-amber/15 text-ink" : "border-white/10 bg-[rgba(11,13,17,0.45)] text-ink-2 backdrop-blur-md hover:text-ink"
-        } ${why ? "opacity-50" : ""}`}
+        className={`flex h-9 items-center gap-2 rounded-full border px-3.5 fs-13 font-semibold transition-colors ${
+          thread === t ? "border-amber/60 bg-amber/20 text-ink" : "border-white/10 bg-white/[0.05] text-ink hover:bg-white/10"
+        } ${why ? "opacity-60" : ""}`}
       >
         {Icon && <Icon size={14} />}
         {label(t)}
@@ -104,37 +104,42 @@ export function AgentThreadsBar() {
 
   return (
     <>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Conversation threads">
-        {live.map((t) => tab(t))}
-        {frozen.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowFrozen((v) => !v)}
-            aria-expanded={showFrozen}
-            className="flex h-9 items-center gap-1.5 rounded-full border border-dashed border-white/10 px-3 fs-12 text-ink-3 hover:text-ink-2"
-            title={frozen.map((f) => f.why).join("\n")}
-          >
-            <Snowflake size={12} /> Frozen ({frozen.length}) {showFrozen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          </button>
-        )}
-        {(showFrozen ? frozen : frozen.filter((f) => f.t === thread)).map((f) => tab(f.t, f.why))}
+      {/* Mobile pass 12-01, item 3: one dark frosted bar (theme tokens) so every label reads over a
+          bright wallpaper. Two groups: the thread tabs, then the switches and Clear. Below md they
+          stack, each wrapping on its own; on a wide window the switches sit at the right. */}
+      <div className="agents-controls glass-controls flex flex-wrap items-center gap-2 r-16 p-2" data-agents-controls>
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Conversation threads">
+          {live.map((t) => tab(t))}
+          {frozen.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowFrozen((v) => !v)}
+              aria-expanded={showFrozen}
+              className="flex h-9 items-center gap-1.5 rounded-full border border-dashed border-white/20 bg-white/[0.04] px-3 fs-12 font-semibold text-ink-2 hover:text-ink"
+              title={frozen.map((f) => f.why).join("\n")}
+            >
+              <Snowflake size={12} /> Frozen ({frozen.length}) {showFrozen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </button>
+          )}
+          {(showFrozen ? frozen : frozen.filter((f) => f.t === thread)).map((f) => tab(f.t, f.why))}
+        </div>
         {/* Thought-to-Product Phase 5: the routing chip + the Vocal Handoffs switch. */}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 border-t border-white/10 pt-2 md:ml-auto md:w-auto md:border-t-0 md:pt-0" data-agents-switches>
           <HandoffChip />
           <HandoffToggle />
           <AgentConversationToggle />
           <HelpDeskButton thread={thread} />
+          {isDesktopApp() && (
+            <button onClick={() => setDrawer(true)} className="flex h-9 items-center gap-1.5 rounded-full border border-white/15 px-3 fs-13 font-semibold text-ink-2 hover:text-ink" title="Skills & MCP library">
+              <Library size={13} /> Skills & MCP
+            </button>
+          )}
+          {n[thread] > 0 && (
+            <button onClick={() => clear(thread)} className="flex h-9 items-center gap-1.5 rounded-full border border-white/10 px-3 fs-13 font-semibold text-ink-2 hover:text-ink" aria-label={`Clear the ${label(thread)} thread`}>
+              <Trash2 size={13} /> Clear
+            </button>
+          )}
         </div>
-        {isDesktopApp() && (
-          <button onClick={() => setDrawer(true)} className="flex h-9 items-center gap-1.5 rounded-full border border-white/10 px-3 fs-13 text-ink-2 hover:text-ink" title="Skills & MCP library">
-            <Library size={13} /> Skills & MCP
-          </button>
-        )}
-        {n[thread] > 0 && (
-          <button onClick={() => clear(thread)} className="flex h-9 items-center gap-1.5 rounded-full px-3 fs-13 text-ink-3 hover:text-ink" aria-label={`Clear the ${label(thread)} thread`}>
-            <Trash2 size={13} /> Clear
-          </button>
-        )}
       </div>
       {drawer &&
         createPortal(
@@ -163,9 +168,17 @@ export function AgentChat() {
   const reportsPanel = useAgentsLayout((s) => panelShown(s, "ag-reports"));
   const hasReports = thread !== "auto" && !reportsPanel && inbox.some((m) => m.agent === thread);
   return (
-    <div className="glass-chat flex h-full min-h-0 flex-col r-20">
-      {/* Phone: the log scrolls only after a tap, so a thumb drag over it scrolls the page (ScrollZone). */}
-      <ScrollZone className="min-h-0 flex-1 p-5" data-no-hold label="Conversation">
+    <div className="glass-chat flex h-full min-h-0 flex-col overflow-hidden r-20" data-agents-chat>
+      {/* Mobile pass 12-01, item 3: a framed top edge, so the first message never meets the
+          controls bar above with a hard cut. */}
+      <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.07] px-4 py-2.5" data-agents-chat-head>
+        <span className="label-caps truncate text-ink-2">{label(thread)}</span>
+        {n[thread] > 0 && <span className="font-mono fs-10 text-ink-3">{n[thread]}</span>}
+      </div>
+      {/* Phone: the log scrolls only after a tap, so a thumb drag over it scrolls the page (ScrollZone).
+          Its own viewport: a sticky fade at the top so a scrolled message fades out under the edge. */}
+      <ScrollZone className="min-h-0 flex-1 px-4 pb-4 pt-0 md:px-5" data-no-hold label="Conversation">
+        <div aria-hidden className="chat-top-fade -mx-4 mb-3 md:-mx-5" data-chat-top-fade />
         {hasReports && (
           <div className="mb-4">
             <AgentInbox agent={thread} compact />

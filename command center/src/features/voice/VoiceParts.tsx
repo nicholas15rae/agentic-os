@@ -7,6 +7,7 @@ import { handleInput, runTurnAction, setMicEnabled, toggleListening } from "./vo
 import { useMic } from "./mic-gate";
 import { MicButtonView } from "./MicLockBadge";
 import { isSelfRelay } from "./route-for";
+import { scrollLogToEnd } from "./scroll-end";
 import { useFocus } from "@/features/os/focus-store";
 import { SUB_AGENTS, type AgentRole } from "@/features/dispatcher/agents";
 import { agentBadge, useOsName } from "@/features/os/os-store";
@@ -53,10 +54,9 @@ export function Transcript({ max = 50, className = "", thread }: { max?: number;
   const turns = useThreadTurns(thread).slice(-max);
   const name = useOsName();
   const end = useRef<HTMLDivElement>(null);
-  // Braces matter: newer Chromium returns a Promise from scrollIntoView, and an
-  // effect must not return anything but a cleanup function.
+  // Only the log's own viewport moves, never the page (scroll-end.ts).
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    scrollLogToEnd(end.current);
   }, [turns.length]);
   if (!turns.length) return null;
   const openThread = (t: ThreadId) => {

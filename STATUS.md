@@ -3,6 +3,12 @@
 Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
+## MOBILE UI PASS 12-01, item 3 Agents header (branch `mobile/agents-header`, from 9434f34; not merged, not pushed)
+
+- **Built:** the Agents top controls sit in one dark frosted bar (`glass-controls`, token `--cc-controls-bg`; near-solid in phone-lite) with two groups: thread tabs (+ Frozen), then Agent Chatter / Agent Log / Something's off / Skills & MCP / Clear. Below md the switches wrap on their own row under the tabs; from md up they sit at the right. Labels bold, no faint ink-3. The conversation card has a header strip (thread name + count), its own scroll viewport with a sticky top fade (`chat-top-fade`, token `--cc-chat-bg`, also used by `glass-chat` now), and clips to its rounded corners. The transcript now scrolls only its own viewport to the newest message (`features/voice/scroll-end.ts`), never the page.
+- **Tests:** tsc clean; vitest 4,348 / 4,348 (new: `scroll-end.test.ts` 4, `sections/agents/agents-header.test.tsx` 4 markup checks).
+- **Not verified:** nothing seen on the S22 or in a browser. Needs a look at 360 px over a bright wallpaper: bar contrast, wrap of the switches row, the top fade. The two new tokens are not yet sliders in Settings → Appearance.
+
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
 
 - **LIVE 12-01 08:51-08:52 (Nic's go):** release build from main f3a57c4 (`F:\cargo-target-main-release`, 11 m 24 s) copied over `target\release\command-center.exe` (old exe kept as `command-center.exe.pre-section-pass.bak`); app restarted with `scripts\restart-desktop-app.ps1` -> pid **29280**, app_start logged, no panic. The 08:37 logon had left TWO gateways on 8080/8443 (logon task 25268 + one the app spawned, 1424); both stopped (process only), one started with the handoff command -> pid **19856** (8080 + 8443 on loopback + NetBird); Tony's engine llama-server 28544 kept running. `/api/snapshots/latest` answers 200. Not checked: a spoken Tony turn, the phone.

@@ -36,6 +36,12 @@ export const OBSERVE_WINDOW_MS = 45_000;
 export const AGREEMENT = 0.75;
 export const MIN_REPEATS_FLOOR = 2;
 export const MIN_REPEATS_CEIL = 10;
+/** The "after N times" field's draft → a clamped value, or null while it isn't a number yet (empty). */
+export function parseMinRepeats(draft: string): number | null {
+  const n = Number(draft.trim());
+  if (!draft.trim() || !Number.isFinite(n)) return null;
+  return Math.min(MIN_REPEATS_CEIL, Math.max(MIN_REPEATS_FLOOR, Math.round(n)));
+}
 
 /** Only these can be learned: UI-only actions the controller can see happen. */
 export const isLearnable = (a: string): a is FastHandlerId => isFastTarget(a) && a !== "reply" && !isForbiddenCueTarget(a) && (sectionOfHandler(a) !== null || modeOfHandler(a) !== null);

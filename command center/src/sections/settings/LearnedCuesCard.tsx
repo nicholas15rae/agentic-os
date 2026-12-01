@@ -5,7 +5,8 @@ import { useCollection } from "@/lib/cc-api";
 import { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS, useSettings } from "@/stores/settings";
 import type { CueWidget } from "@/features/cues/types";
 import { acceptSuggestion, clearLearning, currentSuggestion, dismissSuggestion, readLog, readStats, resetStats, useLearnedCues } from "@/features/voice/learned-cues-live";
-import { actionLabel, cleanEntries, formatSaved, MIN_REPEATS_CEIL, MIN_REPEATS_FLOOR, pushUndo, suggestionLine } from "@/features/voice/learned-cues";
+import { actionLabel, cleanEntries, formatSaved, MIN_REPEATS_CEIL, MIN_REPEATS_FLOOR, parseMinRepeats, suggestionLine } from "@/features/voice/learned-cues";
+import { popStyleUndo, pushStyleUndo, useStyleUndoDepth } from "@/features/voice/style-undo";
 import { REPLY_STYLE_MAX } from "@/features/voice/reply-style";
 
 type Entry = { says: string; means: string };
@@ -22,22 +23,25 @@ export function LearnedCuesCard() {
   const lc = useSettings((s) => s.learnedCues) ?? LEARNED_CUES_DEFAULTS;
   const lib: Library = useSettings((s) => s.styleLibrary) ?? STYLE_LIBRARY_DEFAULTS;
   const { items } = useCollection<CueWidget>("cues");
-  const [undo, setUndo] = useState<Library[]>([]);
+  // The Undo stack lives outside the card (style-undo.ts): it survives switching Settings tabs.
+  const undoDepth = useStyleUndoDepth();
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const setLc = (p: Partial<typeof lc>) => useSettings.getState().set({ learnedCues: { ...lc, ...p } });
   const setLib = (next: Library) => {
-    setUndo((u) => pushUndo(u, lib));
+    pushStyleUndo(lib);
     useSettings.getState().set({ styleLibrary: { slang: cleanEntries(next.slang), nicknames: cleanEntries(next.nicknames), replyStyle: next.replyStyle.slice(0, REPLY_STYLE_MAX) } });
   };
   const doUndo = () => {
-    const prev = undo.at(-1);
-    if (!prev) return;
-    setUndo((u) => u.slice(0, -1));
-    useSettings.getState().set({ styleLibrary: prev });
+    const prev = popStyleUndo();
+    if (prev) useSettings.getState().set({ styleLibrary: prev });
   };
-  const doReset = () => setLib({ ...STYLE_LIBRARY_DEFAULTS, slang: [], nicknames: [] });
+  const doReset = () => {
+    const empty = !lib.slang.length && !lib.nicknames.length && !lib.replyStyle.trim();
+    if (empty || !confirm("Reset the style library? This clears your slang, nicknames and reply style (Undo can bring them back).")) return;
+    setLib({ ...STYLE_LIBRARY_DEFAULTS, slang: [], nicknames: [] });
+  };
 
   const learnedCount = items.filter((c) => c.fast?.learned).length;
   const stats = readStats();
@@ -69,19 +73,7 @@ export function LearnedCuesCard() {
           <label className="flex items-center gap-1.5">
             <input type="checkbox" className="accent-teal" checked={lc.fuzzy} onChange={(e) => setLc({ fuzzy: e.target.checked })} aria-label="Match variations" /> Match close variations
           </label>
-          <label className="flex items-center gap-1.5">
-            After
-            <input
-              type="number"
-              min={MIN_REPEATS_FLOOR}
-              max={MIN_REPEATS_CEIL}
-              value={lc.minRepeats}
-              onChange={(e) => setLc({ minRepeats: Math.min(MIN_REPEATS_CEIL, Math.max(MIN_REPEATS_FLOOR, Number(e.target.value) || LEARNED_CUES_DEFAULTS.minRepeats)) })}
-              aria-label="Times before a suggestion"
-              className="w-12 r-10 border border-white/10 bg-transparent px-1.5 py-0.5 text-ink"
-            />
-            times
-          </label>
+          <MinRepeats value={lc.minRepeats} onSave={(minRepeats) => setLc({ minRepeats })} />
           <button onClick={() => useSettings.getState().set({ learnedCues: { ...LEARNED_CUES_DEFAULTS } })} className="pill-glass ml-auto !h-7 text-xs" aria-label="Reset learned cue switches">
             <RotateCcw size={11} /> Reset
           </button>
@@ -134,7 +126,7 @@ export function LearnedCuesCard() {
       <section aria-label="Style library" className="mt-4 space-y-3">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-ink">Style library</span>
-          <button onClick={doUndo} disabled={!undo.length} className="pill-glass ml-auto !h-7 text-xs disabled:opacity-40" aria-label="Undo style library change">
+          <button onClick={doUndo} disabled={!undoDepth} className="pill-glass ml-auto !h-7 text-xs disabled:opacity-40" aria-label="Undo style library change">
             <Undo2 size={11} /> Undo
           </button>
           <button onClick={doReset} className="pill-glass !h-7 text-xs" aria-label="Reset style library">
@@ -191,6 +183,41 @@ function EntryList({ title, hint, says, means, entries, onChange }: { title: str
         </button>
       </div>
     </div>
+  );
+}
+
+/** "After N times": a draft while typing (it can be cleared), clamped on blur or Enter. */
+function MinRepeats({ value, onSave }: { value: number; onSave: (v: number) => void }) {
+  const [v, setV] = useState(String(value));
+  const [synced, setSynced] = useState(value);
+  if (synced !== value) {
+    setSynced(value);
+    setV(String(value));
+  }
+  const commit = () => {
+    const n = parseMinRepeats(v);
+    if (n === null) setV(String(value));
+    else {
+      setV(String(n));
+      if (n !== value) onSave(n);
+    }
+  };
+  return (
+    <label className="flex items-center gap-1.5">
+      After
+      <input
+        type="number"
+        min={MIN_REPEATS_FLOOR}
+        max={MIN_REPEATS_CEIL}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
+        aria-label="Times before a suggestion"
+        className="w-12 r-10 border border-white/10 bg-transparent px-1.5 py-0.5 text-ink"
+      />
+      times
+    </label>
   );
 }
 

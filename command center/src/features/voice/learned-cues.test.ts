@@ -9,6 +9,7 @@ import {
   LOG_MAX,
   LOG_MAX_AGE_MS,
   loggablePhrase,
+  parseMinRepeats,
   parseOfferAnswer,
   pushUndo,
   recordCueTurn,
@@ -132,6 +133,36 @@ describe("style library helpers", () => {
     for (let i = 0; i < UNDO_MAX + 5; i++) st = pushUndo(st, i);
     expect(st).toHaveLength(UNDO_MAX);
     expect(st[0]).toBe(5);
+  });
+
+  it("the 'after N times' draft can be empty while typing; a number is clamped", () => {
+    expect(parseMinRepeats("")).toBeNull();
+    expect(parseMinRepeats("  ")).toBeNull();
+    expect(parseMinRepeats("abc")).toBeNull();
+    expect(parseMinRepeats("1")).toBe(2);
+    expect(parseMinRepeats("5")).toBe(5);
+    expect(parseMinRepeats("99")).toBe(10);
+  });
+
+  it("the style Undo stack outlives the card: module-level, mirrored to sessionStorage, capped", async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+    vi.resetModules();
+    const u = await import("./style-undo");
+    u.clearStyleUndo();
+    const snap = (n: number) => ({ slang: [{ says: `s${n}`, means: "m" }], nicknames: [], replyStyle: "" });
+    u.pushStyleUndo(snap(1));
+    u.pushStyleUndo(snap(2));
+    expect(JSON.parse(mem.get("cc.styleLibrary.undo")!)).toHaveLength(2);
+    // A fresh module (a reload in the same session) reads the stack back.
+    vi.resetModules();
+    const again = await import("./style-undo");
+    expect(again.popStyleUndo()).toEqual(snap(2));
+    expect(again.popStyleUndo()).toEqual(snap(1));
+    expect(again.popStyleUndo()).toBeNull();
+    for (let i = 0; i < UNDO_MAX + 3; i++) again.pushStyleUndo(snap(i));
+    expect(JSON.parse(mem.get("cc.styleLibrary.undo")!)).toHaveLength(UNDO_MAX);
+    vi.unstubAllGlobals();
   });
 
   it("entries are trimmed, de-duplicated and need both sides", () => {

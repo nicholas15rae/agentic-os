@@ -8,7 +8,7 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 - **LIVE 12-01 08:51-08:52 (Nic's go):** release build from main f3a57c4 (`F:\cargo-target-main-release`, 11 m 24 s) copied over `target\release\command-center.exe` (old exe kept as `command-center.exe.pre-section-pass.bak`); app restarted with `scripts\restart-desktop-app.ps1` -> pid **29280**, app_start logged, no panic. The 08:37 logon had left TWO gateways on 8080/8443 (logon task 25268 + one the app spawned, 1424); both stopped (process only), one started with the handoff command -> pid **19856** (8080 + 8443 on loopback + NetBird); Tony's engine llama-server 28544 kept running. `/api/snapshots/latest` answers 200. Not checked: a spoken Tony turn, the phone.
 - **Startup "popping up and glitching" (Nic, 12-01):** read-only investigation, verified causes + exact fixes in `docs/reports/startup-glitch-2026-12-01.md`: (1) a console flashes every ~10 s from the app-spawned gateway's watchdog `tasklist` (services.rs DETACHED_PROCESS, engine/watchdog.py + models.py without CREATE_NO_WINDOW); (2) duplicate gateways: server.py boots the engine inside lifespan (~108 s), the logon script waits 60 s and the app probes once then spawns, SO_REUSEADDR lets both bind; (3) the logon task's PowerShell opens as a visible Windows Terminal window that never closes (Ollama `-NoNewWindow`); (4) the trading bridge's minimized Terminal window (DETACHED venv python); (5) catch-up backup + Quantgress tasks open two more windows ~7 min after logon; (6) Bionic / app / Docker / MiniTool windows at logon. **Don't close the two leftover Terminal windows from the 08:37 logon: closing one stops Ollama, the other stops the trading bridge.**
   - **Fixed outside git (Nic: "fix all of it", 12-01 ~09:10):** `G:\ai-startup\start-ai-stack.ps1`: gateway wait 60 -> 180 s; Ollama and instance 2 start `-WindowStyle Hidden` (were `-NoNewWindow`, which kept the logon window open); the app starts hidden through WMI (`Start-Detached`, opens to the tray). `register-startup-task.ps1` and `register-quantgress-refresh.ps1` now run `conhost.exe --headless powershell.exe ...` (no Windows Terminal window), and the three tasks were re-registered (AI Stack Startup, Quantgress Daily Refresh, and Agentic OS nightly backup, whose action was changed in place). `tests\cc-app-start.tests.ps1` updated; all 5 G:\ai-startup test files pass (51 tests). Backups of the old scripts and the three task XMLs: `G:\ai-startup\backup\before-popup-fix-20261201\`. Checked: `conhost --headless` runs PowerShell on this PC. Not seen yet: a real logon with these changes.
-  - **Repo fixes** (watchdog/models no-window flags, gateway boots the engine in the background, the app won't spawn a second gateway while the port is held, trading bridge flags): branch `fix/startup-popups`, in progress.
+  - **Repo fixes LIVE (main 7915a52, 09:36, not pushed):** branch `fix/startup-popups` (c27c61d, 4b088a1, 72ab4eb): no DETACHED_PROCESS on the gateway / STT / sidecar / trading bridge / desk / fw_server spawns, CREATE_NO_WINDOW on every periodic subprocess (watchdog tasklist, nvidia-smi, Get-Counter, netbird, agent CLIs); the gateway boots Tony's engine on a background thread (answers in seconds; engine routes say "still loading" with 409 until it's up; `/api/status` has `engine_booting`); the 8080/8443 binds use SO_EXCLUSIVEADDRUSE on Windows so a second gateway can't share the ports; the app's gateway_ensure won't spawn while the port is held and is serialised. `start-ai-stack.ps1` also waits for `engine_booting` to clear (up to 180 s) before instance 2, Ollama and the app. Tests: Python gate 2,220 OK, trading 749 OK, cargo lib 1,815 + taskworker::quality 70/70 serially (2 real-browser flakes under load, as before), G:\ai-startup 5/5 files. Rebuilt (09:35) and swapped: app pid **37296**, gateway pid **37276** (one process, 8080 + 8443, loopback + NetBird), Tony's engine kept (llama-server 28544). Checked: 0 new console windows in 30 s (was one every ~10 s), `engine_booting` false. Not seen yet: a real logon with all of it.
   - **Left for Nic (in-app settings):** Docker Desktop → Settings → General → untick "Open Docker Dashboard when Docker Desktop starts"; Bionic → its settings → start minimized / to tray; MiniTool Partition Wizard's updater (HKLM Run `MTPW` + its logon task, the known :8080 squatter) and AnythingLLM in the Startup folder: Task Manager → Startup apps → Disable if you don't need them.
 - **(earlier) PAUSED 12-01 (Nic went to sleep), merge done, swap not done:** main fast-forwarded to f3a57c4 on Nic's go (not pushed). A release build from main was started into `F:\cargo-target-main-release` (log `G:\agentic os\logs\section-pass-build.log`); it doesn't touch the running app. **Not done:** swapping the app onto it (running app pid 14468 = the old build) and the gateway restart (snapshot, wallpaper sync, dev-drive routes; the gateway's files on disk are already main's). To finish: stop the app, copy `F:\cargo-target-main-release\release\command-center.exe` over `G:\agentic os\command center\src-tauri\target\release\command-center.exe` (or pass `-Exe`), then `scripts\restart-desktop-app.ps1`. `ui-mobile-pass` (Phase 1) is still a separate branch, not in main.
 
@@ -552,13 +552,12 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 08:52 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 09:36 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 1 | `b2a9ef9` 2026-12-01 docs(status): paused after merge into main; build running, app swap... | 3 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 | `ui-mobile-pass` | 37 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | clean |
 | `ui-p1/topbar` | 37 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | no worktree |
@@ -570,10 +569,10 @@ _Refreshed 2026-12-01 08:52 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
+- `f99eb06` 2026-12-01 docs(status): startup pop-ups: G:\ai-startup fixes applied, tasks re-registered headless
+- `4866761` 2026-12-01 docs: app + gateway live on main f3a57c4; startup pop-up investigation report
+- `b2a9ef9` 2026-12-01 docs(status): paused after merge into main; build running, app swap + gateway restart not done
 - `f3a57c4` 2026-12-01 docs(status): puzzle factory merged + first CPU live run; known-good tag
 - `5b1802a` 2026-12-01 Merge section-pass-puzzle-factory (puzzle factory software side) into claude/gabagoul-section-pass-e3ade8
-- `bb68935` 2026-11-30 docs(status): wave 2 merged
-- `9b8de92` 2026-11-30 Merge section-pass-just-listen (section pass wave 2) into claude/gabagoul-section-pass-e3ade8
-- `4b0bd0c` 2026-11-30 Merge section-pass-never-speak (section pass wave 2) into claude/gabagoul-section-pass-e3ade8
-- `1a5b771` 2026-11-30 Merge section-pass-disk-startup-report (section pass wave 2) into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

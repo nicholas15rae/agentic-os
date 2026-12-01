@@ -51,6 +51,16 @@ const TABS: { id: Tab; label: string; icon: typeof Phone }[] = [
 ];
 
 
+/*
+ * isTauri → isDesktopApp sweep (UI Phase 1 fix 14): deliberately left as isTauri() here. Every
+ * remaining use is one of: the HUD send path that carries the kill switch and compute mode (send,
+ * and the status / mode mirror that must stay on the same side as that send: useStatus,
+ * useHudModes); a mic item (hudMicChips, deskMicOff, LOCK DESKTOP MIC); or the MESH LOCKED / OPEN
+ * privacy indicator, where the Android app counts as on the mesh. None is display-only, and a swap
+ * would split the Android app between the local and the mirrored path. The meshPath poll and the
+ * candles fetch already use isDesktopApp().
+ */
+
 /** HUD background polls pause while the app is hidden or the gateway is down. */
 export const hudPollPaused = (): boolean => (typeof document !== "undefined" && document.hidden) || isGatewayDown();
 

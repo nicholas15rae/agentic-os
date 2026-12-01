@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, Home, Image, Link2, MoreHorizontal, Plus, Power, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Droplet, Home, Image, Link2, MoreHorizontal, Palette, Plus, Power, RotateCcw, X } from "lucide-react";
 import { useLayout } from "@/core/widgets/layout-store";
-import { startupOf } from "@/core/widgets/pages";
+import { startupOf, type PageLook } from "@/core/widgets/pages";
+import { resolvedFor, useAppearance } from "@/features/appearance/appearance-store";
+import { accentReadable } from "@/features/appearance/theme";
+import { useSettings } from "@/stores/settings";
 import { useActiveSurface } from "@/core/widgets/surface-context";
 import { useModes } from "@/features/modes/modes-store";
 import { useWallpapers } from "@/features/wallpaper/wallpaper-store";
@@ -327,6 +330,7 @@ function PageMenu({ id }: { id: string }) {
               <Image size={13} /> Keep this wallpaper on this page
             </button>
           )}
+          <PageLookRows id={id} look={page.look ?? null} item={item} />
           <button className={item} disabled={startup === id} onClick={() => L.setStartupPage(id)}>
             <Power size={13} /> {startup === id ? "Opens at startup" : "Open this page at startup"}
           </button>
@@ -336,5 +340,69 @@ function PageMenu({ id }: { id: string }) {
         </div>
       )}
     </span>
+  );
+}
+
+/**
+ * Section 23.4, per-page looks: this page's own accent, card glass and ultra-glass opacity, saved with the page
+ * preset and applied while it is shown (features/appearance/install.ts, os/thread-sync.ts). Until
+ * one is picked the controls show the app-wide value; Reset puts the page back on it.
+ */
+function PageLookRows({ id, look, item }: { id: string; look: PageLook | null; item: string }) {
+  const appAccent = useAppearance((s) => resolvedFor(s, "command").accent);
+  const appCardGlass = useAppearance((s) => Math.round(resolvedFor(s, "command").glassAlpha * 100));
+  const accentOk = useAppearance((s) => !look?.accent || accentReadable(look.accent, resolvedFor(s, "command")));
+  const appGlass = useSettings((s) => s.glassOpacity);
+  const L = useLayout.getState();
+  return (
+    <>
+      <label className={`${item} cursor-default`} title={accentOk ? undefined : "Too low contrast on these cards: the page keeps the app-wide accent"}>
+        <Palette size={13} /> Page accent
+        {!accentOk && <span className="fs-10 text-amber">too low contrast</span>}
+        <input
+          type="color"
+          className="ml-auto h-6 w-9 rounded-md border border-white/10 bg-transparent"
+          value={look?.accent ?? appAccent}
+          onChange={(e) => L.setPageLook(id, { accent: e.target.value })}
+          aria-label="This page's accent colour"
+        />
+        {look?.accent && (
+          <button className="grid size-6 place-items-center rounded-full text-ink-3 hover:text-ink" onClick={() => L.setPageLook(id, { accent: undefined })} title="Use the app-wide accent" aria-label="Use the app-wide accent on this page">
+            <RotateCcw size={11} />
+          </button>
+        )}
+      </label>
+      <label className={`${item} cursor-default`} title="Glass opacity of this page's cards">
+        <Droplet size={13} /> Card glass
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          className="ml-auto w-20 accent-teal"
+          value={look?.cardGlass ?? appCardGlass}
+          onChange={(e) => L.setPageLook(id, { cardGlass: Number(e.target.value) })}
+          aria-label="This page's card glass opacity"
+        />
+        <span className="w-8 text-right font-mono fs-10 text-ink-3">{look?.cardGlass ?? appCardGlass}%</span>
+      </label>
+      <label className={`${item} cursor-default`} title="Opacity of this page's widgets framed Ultra glass">
+        <Droplet size={13} /> Ultra glass
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          className="ml-auto w-20 accent-teal"
+          value={look?.glassOpacity ?? appGlass}
+          onChange={(e) => L.setPageLook(id, { glassOpacity: Number(e.target.value) })}
+          aria-label="This page's ultra-glass opacity"
+        />
+        <span className="w-8 text-right font-mono fs-10 text-ink-3">{look?.glassOpacity ?? appGlass}%</span>
+      </label>
+      <button className={item} disabled={!look} onClick={() => L.setPageLook(id, null)} title="This page goes back to the app-wide accent, card glass and ultra glass">
+        <RotateCcw size={13} /> {look ? "Reset this page's look to default" : "Page look: app-wide"}
+      </button>
+    </>
   );
 }

@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { MAPS_WIDGET_ID, TRAVEL_SLOT, activeItems, addTravelPage, findSlot, migrateLayout, moveToPage, nextPageName, placePushing, placeWidget, removePage, sanitizePages, withUniqueIds, type PagesState } from "./pages";
+import {
+  MAPS_WIDGET_ID,
+  TRAVEL_SLOT,
+  activeItems,
+  activeLook,
+  addTravelPage,
+  duplicatePage,
+  findSlot,
+  lookTokens,
+  migrateLayout,
+  moveToPage,
+  nextPageName,
+  placePushing,
+  placeWidget,
+  removePage,
+  sanitizePageLook,
+  sanitizePages,
+  setPageLook,
+  shownPageLook,
+  ultraGlassVars,
+  withUniqueIds,
+  type PagesState,
+} from "./pages";
 import type { WidgetInstance } from "./types";
 
 const inst = (instanceId: string, col: number, row: number, w: number, h: number, widgetId = "x"): WidgetInstance => ({ instanceId, widgetId, col, row, w, h, config: {} });
@@ -221,6 +243,58 @@ describe("page presets (section pass)", () => {
     const s = sanitizePages({ pages: [{ id: "a", name: "A", items: [], wallpaper: "wp1", mode: "builder" }], activePage: "a", startupPage: "a" }, []);
     expect(s.pages[0]).toMatchObject({ wallpaper: "wp1", mode: "builder" });
     expect(s.startupPage).toBe("a");
+  });
+});
+
+describe("Section 23.4: per-page looks", () => {
+  const two: PagesState = { pages: [{ id: "a", name: "A", items: [] }, { id: "b", name: "B", items: [] }], activePage: "a" };
+
+  it("a page carries its own accent and glass opacity; fields merge and clear one at a time", () => {
+    let s = setPageLook(two, "a", { accent: "#22C55E" });
+    s = setPageLook(s, "a", { glassOpacity: 40 });
+    expect(s.pages[0].look).toEqual({ accent: "#22c55e", glassOpacity: 40 });
+    expect(s.pages[1].look).toBeUndefined();
+    expect(activeLook(s)).toEqual({ accent: "#22c55e", glassOpacity: 40 });
+    s = setPageLook(s, "a", { accent: undefined });
+    expect(s.pages[0].look).toEqual({ glassOpacity: 40 });
+  });
+
+  it("Reset to default drops the look; bad values never stick", () => {
+    const s = setPageLook(setPageLook(two, "a", { accent: "#123456", glassOpacity: 10 }), "a", null);
+    expect("look" in s.pages[0]).toBe(false);
+    expect(setPageLook(two, "a", { accent: "red", glassOpacity: 250 }).pages[0].look).toEqual({ glassOpacity: 100 });
+    expect(sanitizePageLook({ accent: "#zzzzzz", glassOpacity: Number.NaN })).toBeNull();
+  });
+
+  it("is saved with the page preset (reload, duplicate)", () => {
+    const s = sanitizePages({ pages: [{ id: "a", name: "A", items: [], look: { accent: "#abcdef", glassOpacity: 55, evil: 1 } }], activePage: "a" }, []);
+    expect(s.pages[0].look).toEqual({ accent: "#abcdef", glassOpacity: 55 });
+    const d = duplicatePage(s, "a", ids());
+    expect(d.pages[1].look).toEqual({ accent: "#abcdef", glassOpacity: 55 });
+  });
+
+  it("applies only while the named pages' section is on screen; accent and card glass are tokens", () => {
+    const look = { accent: "#abcdef", glassOpacity: 55 };
+    expect(shownPageLook("command", look)).toBe(look);
+    expect(shownPageLook("trading", look)).toBeNull();
+    expect(lookTokens(look)).toEqual({ accent: "#abcdef" });
+    expect(lookTokens({ glassOpacity: 3 })).toBeUndefined();
+    expect(lookTokens({ cardGlass: 30, glassOpacity: 3 })).toEqual({ glassAlpha: 0.3 });
+  });
+
+  it("card glass is kept and clamped like the ultra glass", () => {
+    expect(sanitizePageLook({ cardGlass: 140 })).toEqual({ cardGlass: 100 });
+    expect(setPageLook(two, "a", { cardGlass: 12.4 }).pages[0].look).toEqual({ cardGlass: 12 });
+  });
+
+  it("a page accent the cards can't show is left out of the token layer", () => {
+    expect(lookTokens({ accent: "#111111", cardGlass: 50 }, (hex) => hex !== "#111111")).toEqual({ glassAlpha: 0.5 });
+    expect(lookTokens({ accent: "#111111" }, () => false)).toBeUndefined();
+  });
+
+  it("ultra-glass variables are exactly the ones Settings → Ultra glass always wrote", () => {
+    expect(ultraGlassVars(8)).toEqual({ "--ultra-alpha": "0.080", "--ultra-border": "0.051", "--ultra-blur": "1.4px" });
+    expect(ultraGlassVars(150)["--ultra-alpha"]).toBe("1.000");
   });
 });
 

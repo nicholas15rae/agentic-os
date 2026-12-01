@@ -40,6 +40,12 @@ export interface ThemeTokens {
   font: FontChoice;
   /** Text size (1 = 100 %). */
   fontScale: number;
+  /** Section 23.1: body text weight (400 = the shipped regular; text with its own weight keeps it). */
+  fontWeight: number;
+  /** Section 23.1: text-shadow strength behind body text (0 = none, the shipped look; 1 = strong). */
+  textShadow: number;
+  /** Section 23.3: scrollbar thickness (px); the thumb is never shorter than 40 px. */
+  scrollbar: number;
   /** Spacing and density (1 = default; lower is tighter). */
   density: number;
   /** Icon line weight. */
@@ -69,6 +75,9 @@ export const DEFAULT_TOKENS: ThemeTokens = {
   shadow: 1,
   font: "jakarta",
   fontScale: 1,
+  fontWeight: 400,
+  textShadow: 0,
+  scrollbar: 12,
   density: 1,
   iconStroke: 2,
   widgetFrame: "glass",
@@ -88,6 +97,9 @@ const RANGES: Partial<Record<TokenKey, [number, number]>> = {
   radius: [0, 32],
   shadow: [0, 2],
   fontScale: [0.8, 1.4],
+  fontWeight: [300, 700],
+  textShadow: [0, 1],
+  scrollbar: [6, 20],
   density: [0.75, 1.3],
   iconStroke: [1, 3],
 };
@@ -146,6 +158,9 @@ export function cardColor(t: Pick<ThemeTokens, "cardStyle" | "canvas">): string 
 }
 const CARD_HEX = "#181c26";
 
+/** Would resolveTokens keep `accent` on these cards (instead of swapping in the shipped one)? Pure. */
+export const accentReadable = (accent: string, t: Pick<ThemeTokens, "cardStyle" | "canvas">): boolean => contrast(accent, cardColor(t)) >= MIN_SOFT_CONTRAST;
+
 /**
  * DEFAULT_TOKENS with each layer laid on top (later wins), validated, and never unreadable: each
  * text / accent colour that loses contrast with the cards (and, for body text, the background)
@@ -158,7 +173,7 @@ export function resolveTokens(...layers: (TokenPatch | null | undefined)[]): The
   if (!ok(t.ink, MIN_TEXT_CONTRAST)) t.ink = DEFAULT_TOKENS.ink;
   if (!ok(t.ink2, MIN_SOFT_CONTRAST)) t.ink2 = DEFAULT_TOKENS.ink2;
   if (!ok(t.ink3, MIN_FAINT_CONTRAST)) t.ink3 = DEFAULT_TOKENS.ink3;
-  for (const k of ["accent", "accentLight", "accent2"] as const) if (contrast(t[k], on) < MIN_SOFT_CONTRAST) t[k] = DEFAULT_TOKENS[k];
+  for (const k of ["accent", "accentLight", "accent2"] as const) if (!accentReadable(t[k], t)) t[k] = DEFAULT_TOKENS[k];
   // A default text colour on a background picked for other text: keep the shipped background.
   if (contrast(t.ink, t.canvas) < MIN_SOFT_CONTRAST) t.canvas = DEFAULT_TOKENS.canvas;
   return t;
@@ -215,8 +230,39 @@ export function tokensToCss(t: ThemeTokens): Record<string, string> {
     "--cc-radius-scale": String(r3(t.radius / DEFAULT_TOKENS.radius)),
     "--cc-font-scale": String(r3(t.fontScale)),
     "--cc-icon-stroke": String(r3(t.iconStroke)),
+    "--cc-font-weight": String(Math.round(t.fontWeight)),
+    "--cc-text-shadow": textShadowCss(t.textShadow),
+    "--cc-scrollbar": `${Math.round(t.scrollbar)}px`,
   };
 }
+
+/** Section 23.1: the text-shadow a strength (0-1) becomes; 0 is "none" (the shipped look, no extra paint). Pure. */
+export function textShadowCss(strength: number): string {
+  const s = Math.min(1, Math.max(0, strength));
+  if (s <= 0) return "none";
+  return `0 1px 2px rgba(0, 0, 0, ${r3(0.9 * s)}), 0 0 ${Math.round(4 + 10 * s)}px rgba(0, 0, 0, ${r3(0.55 * s)})`;
+}
+
+/**
+ * Section 23.2: the accent tokens every widget, chart, status pill and system view should read, so
+ * one accent pick (or a preset theme) recolours them all. Hex values for canvas / SVG drawing come
+ * from `getComputedStyle(document.documentElement).getPropertyValue(name)`; the `*Rgb` variables
+ * are "r, g, b" for `rgba(var(--cc-accent-rgb), a)`. Safety controls keep the shipped values
+ * (`[data-safety]` in styles/index.css).
+ */
+export const ACCENT_CSS_VARS = {
+  /** Energy / action (hex). */
+  accent: "--color-amber",
+  accentLight: "--color-amber-light",
+  /** Sync / healthy (hex). */
+  accent2: "--color-teal",
+  accentRgb: "--cc-accent-rgb",
+  accentLightRgb: "--cc-accent-light-rgb",
+  accent2Rgb: "--cc-accent2-rgb",
+  accent2LightRgb: "--cc-accent2-light-rgb",
+  /** The primary button's gradient end (hex). */
+  accentEnd: "--cc-accent-end",
+} as const;
 
 export interface Theme {
   id: string;
@@ -231,6 +277,11 @@ export const BUILTIN_THEMES: Theme[] = [
   { id: "midnight", name: "Midnight solid", tokens: { cardStyle: "solid", glassAlpha: 0.96, accent: "#7c9cff", accentLight: "#a9bcff", accent2: "#4ade80", shadow: 1.4 }, builtin: true },
   { id: "outline", name: "Clean outline", tokens: { cardStyle: "outline", borderWidth: 1.5, borderAlpha: 0.4, shadow: 0, radius: 12, font: "system" }, builtin: true },
   { id: "large", name: "Large and roomy", tokens: { fontScale: 1.15, density: 1.15, radius: 24, iconStroke: 2.25 }, builtin: true },
+  // Section 23.2 accent presets, named like the waveform presets (Settings → Voice waveform & orb).
+  { id: "stitch", name: "Stitch default", tokens: { accent: "#a855f7", accentLight: "#c4a1ff", accent2: "#00f0ff" }, builtin: true },
+  { id: "teal-amber", name: "Teal / amber", tokens: { accent: "#00e5c3", accentLight: "#75ffe0", accent2: "#ff7a2f" }, builtin: true },
+  // Section 23.1 / 6 readability: bolder, shadowed text and thicker scrollbars.
+  { id: "readable", name: "Bold and readable", tokens: { fontScale: 1.1, fontWeight: 500, textShadow: 0.6, scrollbar: 16 }, builtin: true },
 ];
 
 /**

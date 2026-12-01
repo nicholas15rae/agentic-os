@@ -5,7 +5,7 @@ import { isTauri } from "@/lib/platform";
 import { PHONE_LITE } from "@/lib/phone-lite";
 import type { WidgetInstance } from "./types";
 import { mergeLook, type DisplayMode, type WidgetLook } from "./look";
-import { activeItems, addHomeView, addTravelPage, allIds, duplicatePage, linkMode, migrateLayout, movePage, moveToPage, nextPageName, placePushing, placeWidget, removePage, sanitizePages, startupOf, type PagesState } from "./pages";
+import { activeItems, addHomeView, addTravelPage, allIds, duplicatePage, linkMode, migrateLayout, movePage, moveToPage, nextPageName, placePushing, placeWidget, removePage, sanitizePages, setPageLook, startupOf, type PageLook, type PagesState } from "./pages";
 import { anyLocked, canClickThrough, canHide, canRemovePage, ensureLocked, lockedIn, resetItems, safeLook, uniqueIds, withoutLockedOnPage } from "./locks";
 import { clampFloat, floatFromGrid, gridItems, sanitizeFloats, withoutFloats, type FloatRect } from "./floating";
 import { SHARED, backToShared, customize, sanitizeVariants, switchTo, type VariantState } from "./variants";
@@ -111,6 +111,8 @@ export interface LayoutState extends PagesState, VariantState {
   duplicatePage: (id: string) => void;
   setPageMode: (id: string, mode: string | null) => void;
   setPageWallpaper: (id: string, wallpaper: string | null) => void;
+  /** Section 23.4: a page's own accent / glass opacity (undefined field = app-wide; null = Reset to default). */
+  setPageLook: (id: string, patch: { [K in keyof PageLook]?: PageLook[K] | undefined } | null) => void;
   setStartupPage: (id: string | null) => void;
   addHomeView: () => void;
   /** Take matching items off every page of every layout (live and per-mode); returns where each was. */
@@ -349,6 +351,7 @@ export function createLayoutStore(spec: SurfaceSpec) {
             }),
           setPageMode: (id, mode) => set((s) => linkMode(s, id, mode)),
           setPageWallpaper: (id, wallpaper) => set((s) => ({ pages: s.pages.map((p) => (p.id === id ? { ...p, wallpaper } : p)) })),
+          setPageLook: (id, patch) => set((s) => ({ pages: setPageLook(s, id, patch).pages })),
           setStartupPage: (startupPage) => set({ startupPage }),
           addHomeView: () => set((s) => addHomeView(s, shortId)),
           removeWhere: (pred) => {

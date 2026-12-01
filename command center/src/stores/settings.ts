@@ -5,6 +5,7 @@ import { DEFAULT_MANTRA_SETS, DEFAULT_MODE_MANTRAS, type MantraLines, type Mantr
 import { TOP_BAR_CHIP_DEFAULTS, type TopBarChips } from "@/shell/top-bar-chips";
 import { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS, type LearnedCuesSettings, type StyleLibrary } from "@/features/voice/learned-cues-defaults";
 import { DEFAULT_PLAYLISTS, DEFAULT_TABLE_PRESETS, type WorkspaceSettings } from "@/features/trading/workspace";
+import { JUST_LISTEN_DEFAULTS, type JustListenSettings } from "@/features/voice/just-listen";
 
 export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "autumn" | "midnight" | "fog";
 
@@ -184,6 +185,12 @@ export interface SettingsState {
    */
   learnedCues: LearnedCuesSettings;
   /**
+   * "Just listen" mode (fix list 3b): a trigger phrase opens an uncapped listen that runs until an
+   * end cue, then Tony answers the whole thing. `maxMinutes` is the safety cap on one session.
+   * Settings → Voice & Triggers → Just listen. Backfilled by `merge` for older installs.
+   */
+  justListen: JustListenSettings;
+  /**
    * Nic's style library (Settings → Voice & Triggers): slang and nicknames (what he says → the plain
    * words, applied before cue matching) and the reply style he prefers from Tony (one short line,
    * added to the TS-side Tony prompt when set). Undo + Reset in the card.
@@ -279,6 +286,7 @@ const defaults: Omit<SettingsState, "set"> = {
   integrations: { instagramRemindDays: 7, showAppsScriptCalendar: false },
   systemReports: { ...SYSTEM_REPORTS_DEFAULTS },
   learnedCues: { ...LEARNED_CUES_DEFAULTS },
+  justListen: { ...JUST_LISTEN_DEFAULTS, triggers: [...JUST_LISTEN_DEFAULTS.triggers], endCues: [...JUST_LISTEN_DEFAULTS.endCues] },
   styleLibrary: { ...STYLE_LIBRARY_DEFAULTS, slang: [], nicknames: [] },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,

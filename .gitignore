@@ -78,3 +78,6 @@ data/engine/
 
 # Rolling system snapshots + what-happened reports (local runtime state)
 data/snapshots/
+
+# Dev drive cleanup report (dev_drive_api.py): the gateway's last run (local paths)
+data/dev-drive/

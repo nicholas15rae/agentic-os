@@ -315,6 +315,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
+| Coins audit (fix/coins-audit) | Fix pass item 5 part 1: report only, docs/reports/coins-audit-2026-12-01.md | Done (report). Coins earn only from a regex on Nic's chat lines; no auto payouts, no award_coins tool, no gym hook, no nightly wrap-up. Next: build item 5 after Nic picks amounts. Not merged, not pushed |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
@@ -467,6 +468,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| fix/coins-audit (report only) | vitest coins 31/31 (coins 24, levels 7); no code changed | worktree, 12-01 |
 | mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
 | claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |
@@ -561,13 +563,18 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:30 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:38 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 35 | `259d971` 2026-12-01 Merge branch 'mobile/mic-orb' into claude/gabagoul-section-pass-e3ade8 | 2 files |
+| `claude/gabagoul-section-pass-e3ade8` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
+| `fix/chart-drawings` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 3 files |
+| `fix/coins-audit` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
+| `fix/duplicate-operations-mode` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | clean |
+| `fix/tony-trading-watch` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | clean |
+| `fix/trading-no-orders` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 4 files |
 | `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |
 | `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
 | `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |

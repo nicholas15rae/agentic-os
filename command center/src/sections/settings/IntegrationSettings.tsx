@@ -787,6 +787,16 @@ export function InstagramCard() {
   const integrations = useSettings((s) => s.integrations);
   const setIntegrations = (integrations: SettingsState["integrations"]) => useSettings.getState().set({ integrations });
   const remindDays = igRemindDays(integrations.instagramRemindDays);
+  // A draft while typing (clamping per keystroke turned "backspace 7, type 4" into 14); clamped
+  // and saved on blur or Enter.
+  const [remindDraft, setRemindDraft] = useState<string | null>(null);
+  const commitRemind = () => {
+    if (remindDraft === null) return;
+    // An emptied field keeps the saved value.
+    const n = remindDraft.trim() === "" ? remindDays : igRemindDays(Number(remindDraft));
+    setRemindDraft(null);
+    if (n !== remindDays) setIntegrations({ ...integrations, instagramRemindDays: n });
+  };
   const run = async (what: "test" | "renew", fn: () => Promise<string>) => {
     setBusy(what);
     try {
@@ -843,8 +853,12 @@ export function InstagramCard() {
           type="number"
           min={1}
           max={30}
-          value={remindDays}
-          onChange={(e) => setIntegrations({ ...integrations, instagramRemindDays: igRemindDays(Number(e.target.value)) })}
+          value={remindDraft ?? String(remindDays)}
+          onChange={(e) => setRemindDraft(e.target.value)}
+          onBlur={commitRemind}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commitRemind();
+          }}
           className="!h-8 !w-16 font-mono !fs-12"
           aria-label="Days before the Instagram token lapses to remind you"
         />

@@ -11,6 +11,12 @@ Decisions made by the orchestrating session are under **Decisions**; they win wh
   any state. While Tony is busy (listening / thinking / speaking / confirming), a single tap is still the stop,
   at once, never delayed by double-tap detection. Long-press still opens Settings → Voice & Triggers.
   Clearing the "Mic is locked off" toast state comes with the unlock.
+- **Closed orb (Nic's addition to item 1, 12-01).** If the floating Tony orb (bubble) has been closed, a tap
+  on the MIC pill brings it back, snapped to the edge it was last on, and arms the mic. A double-tap mutes.
+  Only a direct, trusted user tap on the pill can do this: never Tony (an intent or tool), a widget, a
+  keyboard shortcut from another surface, or any programmatic call. Make the restore-and-arm function
+  require the pill's own gesture (e.g. not exported for other callers, or taking a token only the pill holds),
+  and pin that with a test.
 - **Kill switch on the phone (extra item 0).** It must show on the phone at every width (today it is inside
   `hidden md:flex` in `shell/TopBar.tsx`), and it must never be hideable (layout lock). On the phone it acts on
   the **PC**: engaging (same 3-press ARM → CONFIRM → EXECUTE) goes through the gateway with the phone's token

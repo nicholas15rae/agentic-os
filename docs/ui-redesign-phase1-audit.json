@@ -1,0 +1,737 @@
+[
+ {
+  "key": "status-pill",
+  "item": "Top-left status pill works on every page: tap to talk/stop and bring Tony's orb back if closed; long-press for voice settings; shows Mic off / Standby / Listening / Thinking. A locked mic still needs the normal unlock. (Find the existing orb, mic lock, Tony stop button and any top-left pill; note Tony's stop is a safety control.)",
+  "status": "partial",
+  "existing": [
+   "Top-left pill: command center/src/shell/TopBar.tsx, TopBar(). It is a glass-thin rounded-full div (not a button) with a state dot, callsign, a subtitle and a state chip. It is mounted once in App.tsx MainApp above <main>, so it shows on every section on desktop and in the Android main app. It is NOT in the HudApp / MobileHud view (?view=hud).",
+   "Status text: features/voice/voice-status.ts headerSubtitle() turns 'TONY ACTIVE' into ACTIVE / STANDBY / HOLDING. features/voice/voice-store.ts STATE_LABEL maps idle='Standby', listening='Listening', thinking='Dispatching' (not 'Thinking'), transcribing, confirming, speaking, holding, error='Fault'. The dot colours come from STATE_DOT in features/voice/VoiceParts.tsx.",
+   "Mic off on the pill: TopBar swaps the dot for <MicLockBadge variant=\"dot\"> when isMicOff(useMicIndicator()). See features/voice/MicLockBadge.tsx (MicLockBadgeView, useMicIndicator, flashMicLock, MicButtonView) and features/voice/mic-indicator.ts (micIndicator, isMicOff: locked/leak/live/armed).",
+   "Mic lock gate: features/voice/mic-gate.ts (useMic, micEnabled, requestMicEnabled, hydrateMic, MIC_LOCKED_MSG). On desktop, unlocking waits for Rust's mic_set_enabled ack. The phone uses phoneCommand. It fails closed.",
+   "Locked-mic launch rule already exists: VoiceHUD.tsx launchToggle() plus voice-status.ts lockedToggleStops(). With the mic locked, a launcher can only STOP Tony (speaking, thinking, holding). From rest it only shows micLockedToast() and runs flashMicLock(), so it never opens a listen.",
+   "Talk/stop: features/voice/voice-controller.ts toggleListening(), stopVoice(), startListening(). toggleAction() in voice-status.ts decides between submit, hard-stop, stop-voice and start.",
+   "Tony's orb: features/voice/VoiceHUD.tsx VoiceHUD() and FloatingOrb(). The orb sits bottom-centre and carries safety(\"tony-stop\"). Expanded state is useVoice.expanded / setExpanded. The panel's X calls stopVoice()+setExpanded(false), which only collapses back to the orb. The orb is hidden only when consoleVisible && state==='idle' (the Voice Console widget is on screen). There is no user 'close orb' state today. The canvas is in features/voice/VoiceOrb.tsx.",
+   "Tony's stop is a safety control: lib/safety.ts SAFETY_CONTROLS 'tony-stop' is applied to the FloatingOrb button and to MicButtonView. styles/index.css [data-safety] forces visibility and pointer-events.",
+   "Voice settings deep link: sections/settings/settings-tab-store.ts (TAB_IDS includes 'voice', useSettingsTab). features/memmap/parts.tsx openSettings(go, 'voice') calls requestSettingsTab(tab) and then go('settings'). The voice settings UI is in sections/SettingsSection.tsx plus sections/settings/VadSettings.tsx.",
+   "Long-press precedent: shell/QuickSwitcher.tsx (~lines 249-263) cancels touchstart so Android's native long-press text selection does not fire. AgentsSection.tsx and finance/panels.tsx also have long-press code."
+  ],
+  "missing": [
+   "The pill is not interactive. TopBar's left div has no onClick or pointer handlers, role or aria-label. Tap-to-talk/stop needs to call the same launchToggle() logic VoiceHUD uses (keep the locked-mic rule). VoiceHUD.tsx does not export launchToggle or micLockedToast yet.",
+   "Bringing the orb back from a tap is missing. A tap should run setExpanded(false)/clear any hidden state so FloatingOrb renders. Today the only 'closed' case is the consoleVisible+idle hide. If the Phase 1 floating bubble adds a swipe-to-close, voice-store needs an orbHidden flag (persisted per platform) that the pill tap clears.",
+   "Long-press opening voice settings is missing. It needs a pointer-down timer (~500 ms) with movement cancel, touch-action / -webkit-touch-callout:none / user-select:none and touchstart preventDefault so Android text selection does not trigger. On fire it calls requestSettingsTab('voice') then useNav.go('settings'). A short tap must not also fire after a long press.",
+   "The status text is hidden on phones. Both the subtitle and the chip are 'hidden sm:block', so below 640 px (Galaxy S22) only the dot and callsign show. The pill must show a short state word at every width.",
+   "The wording does not match the spec. Spec states: Mic off / Standby / Listening / Thinking. Code uses 'Dispatching' for thinking and has no 'Mic off' text, only an icon or aria-label. A compact pill-label mapping is needed: mic locked→'Mic off'; idle/error→'Standby'; listening/transcribing→'Listening'; thinking/confirming→'Thinking'; speaking/holding as chosen. Do not change STATE_LABEL globally, because other views use it.",
+   "The pill does not appear in the HudApp / MobileHud view (features/hud/MobileHud.tsx StatusBar), which has no top-left voice pill. Decide whether that legacy PWA view also gets it ('every page').",
+   "There are no tests yet for the pill's tap/long-press/locked behaviour. Add something like shell/TopBarStatusPill.test.tsx, plus a pure pillLabel() test in voice-status.test.ts."
+  ],
+  "needs_apk_or_phone": [
+   "Checking long-press on a real Android WebView (Galaxy S22): native text selection, the callout and haptics. A desktop browser cannot reproduce this reliably.",
+   "Phone mic lock/unlock through the pill. requestMicEnabled on the phone path (phoneCommand) and the RECORD_AUDIO permission prompt can only be checked in the APK.",
+   "Bringing back an orb dismissed from the Android native floating bubble. No overlay/bubble Kotlin code or SYSTEM_ALERT_WINDOW permission exists in src-tauri/gen/android yet. That is part of the separate 'Floating Tony bubble' Phase 1 item and needs an APK build.",
+   "Safe-area / notch placement of the top-left pill in the installed app (env(safe-area-inset-top) is already used)."
+  ],
+  "safety_notes": [
+   "Tony's stop: if the pill becomes a talk/stop control, give it {...safety('tony-stop')} (lib/safety.ts) so styles/index.css [data-safety] keeps it visible and clickable and no theme can restyle it. Add it to lib/safety.test.ts's checked list. The orb (FloatingOrb) must keep its own tony-stop mark. The pill is an extra way to stop, not a replacement.",
+   "Mic lock: the pill tap must go through the same gate as launchToggle(). With the mic locked it may only stop speaking/thinking/holding; from rest it only toasts and flashes (flashMicLock). It must never call requestMicEnabled(true) or startListening() directly. Unlocking stays on the existing Mic switch (MicLockBadge button variant / Rust ack). The long-press must not unlock either.",
+   "A voice state must never make a locked mic look live. The pill must derive 'Mic off' from useMicIndicator()/isMicOff (gate plus capture count), not from useVoice.state, and 'Mic off' takes priority over every other label.",
+   "Existing problem found: in TopBar the <KillSwitch /> sits inside 'hidden md:flex', so below 768 px the outbound kill switch is not rendered in the Android main app (a display:none parent overrides [data-safety] visibility:visible). It is the only <KillSwitch> usage in shell. This breaks the override that customization/layout can never hide the kill switch. Flag it for the Phase 1 plan; a phone-visible kill switch is needed (MobileHud has its own, but MainApp on the phone does not).",
+   "Confirmation cards: a pill tap while a plan is pending (state 'confirming') must not silently reject it. stopVoice() calls reject('stopped') when pending, so decide on, and test, whether the pill tap on a pending ConfirmCard is a no-op or a clear 'cancel'.",
+   "No vault/finance data is involved. The long-press target is the Voice settings tab only."
+  ],
+  "files_to_change": [
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\shell\\TopBar.tsx",
+    "change": "Replace the static left div with a <StatusPill> button (or extract it to shell/StatusPill.tsx). Tap: setExpanded(false)/clear the orb-hidden flag, then launchToggle(). Long-press (~500 ms, cancels on move, touch-action/user-select/-webkit-touch-callout none, touchstart preventDefault as in QuickSwitcher): requestSettingsTab('voice') plus useNav go('settings'), and swallow the following click. Show a short state word at every width (drop 'hidden sm:block' for the state word; keep the custom subtitle sm+ only). Add {...safety('tony-stop')}, an aria-label with the state and 'tap to talk or stop, hold for voice settings', and min 44px height. Separately move <KillSwitch /> out of the 'hidden md:flex' group so it renders on phones."
+   },
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\features\\voice\\VoiceHUD.tsx",
+    "change": "Export launchToggle() and micLockedToast() (or move them to a small voice-launch.ts) so the pill reuses the exact locked-mic gate. Make FloatingOrb respect the new orbHidden flag (shown again by a pill tap or any voice activity)."
+   },
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\features\\voice\\voice-store.ts",
+    "change": "Add orbHidden: boolean plus setOrbHidden. The Phase 1 floating-bubble swipe-to-close sets it and the pill clears it. Keep it per platform and do not sync it desktop↔phone."
+   },
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\features\\voice\\voice-status.ts",
+    "change": "Add a pure pillLabel(state: VoiceState, micOff: boolean) returning 'Mic off' | 'Standby' | 'Listening' | 'Thinking' | 'Speaking' | 'Holding', with Mic off first. Leave STATE_LABEL untouched."
+   },
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\features\\voice\\voice-status.test.ts",
+    "change": "Add pillLabel cases. A locked mic always gives 'Mic off', even while listening or speaking; error gives Standby; thinking and confirming give Thinking."
+   },
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\shell\\StatusPill.test.tsx",
+    "change": "New test file. Tap with the mic unlocked calls toggleListening; tap with the mic locked at rest toasts and never starts listening; tap with the mic locked while speaking stops; long-press opens the Settings voice tab and does not toggle; tap clears orbHidden; the pill carries data-safety='tony-stop'."
+   },
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\lib\\safety.test.ts",
+    "change": "Include the new status pill in the controls checked for the tony-stop mark. Add a check that the kill switch is not inside a breakpoint-hidden wrapper in TopBar."
+   },
+   {
+    "path": "G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\features\\hud\\MobileHud.tsx",
+    "change": "Optional, if 'every page' includes the legacy ?view=hud PWA: add the same StatusPill top-left in StatusBar, reusing MicLockBadge and the gate."
+   }
+  ]
+ },
+ {
+  "key": "scroll-touch",
+  "item": "No scroll hijacking on the phone: chat logs and text boxes don't grab thumb scrolling (especially the right edge). Tap to activate inner scrolling, clear border, tap outside to return. Fix misaligned cards, overlapping popups, small touch targets. (Find nested scroll containers in phone layouts, chat logs, textareas, popover z-index clashes, targets under 44px.)",
+  "status": "not started",
+  "existing": [
+   "Phone layout = single scrolling column: core/widgets/WidgetGrid.tsx WidgetGrid `compact = useMediaQuery(\"(max-width: 767px)\")` branch (~line 102) renders WidgetCell list inside LayoutSurface's page scroller (core/widgets/LayoutSurface.tsx line 46: `min-h-0 flex-1 overflow-y-auto md:overflow-visible`).",
+   "Every widget body is its own scroller: WidgetGrid.tsx WidgetBody outer div `h-full w-full overflow-auto` with `scrollbarGutter: stable` (~line 479); panels (`def.panel`) scroll instead of shrink-to-fit. This is the nested-scroll trap on the phone.",
+   "Chat panels are given near-full-screen fixed heights on the phone via `compactHeight`: sections/agents/panels.tsx ag-chat `calc(100dvh - 15rem)`, sections/comms/panels.tsx cm-chat `calc(100dvh - 15rem)`, sections/memorymap/panels.tsx sm-trace `max(300px, 60dvh)`; applied in WidgetCell style (WidgetGrid.tsx ~line 392). Their inner logs scroll freely: sections/AgentsSection.tsx AgentChat transcript `min-h-0 flex-1 overflow-y-auto p-5` (data-no-hold); sections/CommsSection.tsx CommsChat section `h-full min-h-[320px]` + scrollIntoView autoscroll.",
+   "Textareas: components/PromptBox.tsx PromptBox auto-grows via fit() up to maxHeight then sets overflowY auto (inner scroll); ExpandedEditor textarea `size-full overflow-y-auto` in a z-[80] overlay. 28 <textarea> sites total in src.",
+   "Scrollbars: styles/index.css lines 105-110 set 12px webkit scrollbars app-wide (the right-edge grab strip); no phone override.",
+   "Only existing overscroll guard: shell/QuickSwitcher.tsx line 396 `overscroll-contain`. No tap-to-activate / armed-scroll mechanism anywhere (grep for data-scroll/overscroll-behavior/tapToScroll finds nothing).",
+   "Swipe-between-pages guard already exists: core/widgets/subpages.ts SWIPE_IGNORE + scrollsSideways(), used by LayoutSurface onTouchStart; WidgetGrid press-and-hold edit (holdProps) and `data-no-hold` opt-out.",
+   "Layer ladder documented in App.tsx comment (~line 69) and enforced by src/lib/layers.test.ts (only scans `fixed inset-0` overlays): VoiceHUD z-50, characters z-60, modals z-75..88, ConfirmCard z-90 (features/orchestrator/ConfirmCard.tsx), Toasts z-95.",
+   "Phone bottom nav shell/Navigation.tsx already uses min-h-14 (56px) buttons; VoiceHUD Tony orb/stop size-16 (64px); phone widget windows go full screen z-80 (WidgetWindowFrame).",
+   "Phone perf mode lib/phone-lite.ts PHONE_LITE / `.phone-lite` class in index.css (Android-only hook point for phone CSS).",
+   "STATUS.md / CURATOR_REPORT.md mention only scrollbar size (23.3); nothing claims scroll-hijack work was done."
+  ],
+  "missing": [
+   "Tap-to-activate inner scrolling: no shared component/hook. Need e.g. core/widgets/ScrollZone.tsx (or useArmedScroll) that on compact/coarse-pointer renders inner scrollers with `overflow-y: hidden; touch-action: pan-y` passthrough to the page until tapped, then sets overflow auto + `overscroll-behavior: contain` + visible teal border ring, and disarms on pointerdown outside (document listener) or on page scroll / section change.",
+   "WidgetBody outer `overflow-auto` should not scroll on the phone column unless armed (or for non-panel widgets use `overflow-hidden` since fit-to-size already shrinks them).",
+   "Chat panel heights `calc(100dvh - 15rem)` make the chat log almost a full screen of scroll trap; need a smaller phone default (e.g. max(320px, 55dvh)) or the armed-scroll wrapper on AgentChat/CommsChat transcripts, keeping autoscroll-to-end working while unarmed.",
+   "PromptBox textarea: when content exceeds maxHeight it becomes an inner scroller; on phone cap lower and only scroll when focused (focus = armed), otherwise overflow hidden so a thumb drag passes through.",
+   "Right-edge grab: phone CSS should make scrollbars thin/overlay (e.g. under `.phone-lite` or `@media (pointer: coarse)` set scrollbar-width thin / ::-webkit-scrollbar width 0-4px) and drop `scrollbarGutter: stable` in compact mode, so the 12px strip doesn't capture thumbs.",
+   "No `overscroll-behavior` anywhere except QuickSwitcher; armed scrollers need `overscroll-contain`, unarmed ones must chain to the page.",
+   "Popover clash: features/lifecycle/GatewayPopover.tsx uses `fixed z-[9999]` w-[300px], above ConfirmCard z-90 and Toasts z-95, breaking the App.tsx ladder; layers.test.ts doesn't catch it because it only scans `fixed inset-0`. ModePill (features/modes/ModePill.tsx), TopBarClock popovers (shell/TopBarClock.tsx 328/340) and Navigation More sheet all at z-40, same as bottom nav and PageSwitcher (shell/PageSwitcher.tsx 82/192) -> possible overlap on phone.",
+   "Small touch targets (<44px) on phone: PromptBox send button `!h-7` (28px); GatewayPopover close `size-6`; WidgetWindowFrame phone close/tab buttons; MobileHud alarms close `size-8` (32px); many `size-6/size-7/h-7` icon buttons in shell, AgentsSection, CommsSection, voice. No test/lint guarding a 44px minimum on coarse pointers. Suggest a `@media (pointer: coarse)` rule or a `.tap-44` utility (min-h/min-w 44px via padding/::before hit area) rather than visually enlarging.",
+   "Misaligned cards: compact column gives non-frameless cells `min-h-40` plus fixed compactHeight on some, mixed padding (`p-4 xl:p-5`, `-mx-3` scroll rows in MobileHud) — needs a visual pass on the phone to list concrete misalignments; not determinable from code alone.",
+   "No test for scroll behaviour on compact layout (needs a Playwright mobile-viewport check: drag starting on a chat log scrolls the page until tapped)."
+  ],
+  "needs_apk_or_phone": [
+   "Real thumb-scroll feel in Android WebView (touch-action/overscroll chaining differs from desktop Chrome emulation) must be verified on the Galaxy S22 with a new APK build (ask Nic before rebuilding).",
+   "Right-edge grab: Android WebView scrollbar rendering (overlay vs 12px gutter) only verifiable on device.",
+   "Misaligned cards and overlapping popups need screenshots from the phone at real dvh/safe-area insets and with the soft keyboard open (textarea + PromptBox under keyboard).",
+   "Android long-press text selection interplay with tap-to-arm (Kotlin side not needed, but behaviour must be checked on device).",
+   "No native Kotlin plugin change is needed for this item; it is all frontend CSS/TS."
+  ],
+  "safety_notes": [
+   "ConfirmCard (z-90, safety('confirm-card')) must stay above everything: GatewayPopover z-[9999] currently paints above it and above Toasts; lower it to the popover band (<=z-85) and extend src/lib/layers.test.ts to scan all `fixed` z values, not just `fixed inset-0`.",
+   "Tony's stop (safety('tony-stop') in features/voice/VoiceHUD.tsx line 136 and MicLockBadge.tsx line 165) sits at z-50, so any z-80 modal/full-screen widget window on the phone covers it; do not lower it further with the scroll work, and the armed-scroll outside-tap listener must not swallow taps on tony-stop, kill-switch (MobileHud.tsx 238, OsControls.tsx 78), trading-estop (KillButton.tsx) or confirm cards: exclude `[data-safety]` from disarm handling and never preventDefault on them.",
+   "Do not touch mic-gate/MicLockBadge logic; a locked mic stays locked (tap-to-arm must not be wired to voice).",
+   "Touch-target enlargement must keep safety controls at least their current size and never be overridable by Appearance density settings (core/widgets/locks.ts locked controls).",
+   "Vault scrollers (sections/settings/IdVaultCard.tsx, IdVaultPhone.tsx, VaultSection.tsx) can use the same ScrollZone; no data caching changes involved, nothing goes to Tony."
+  ],
+  "files_to_change": [
+   {
+    "path": "command center/src/core/widgets/ScrollZone.tsx (new)",
+    "change": "Shared armed-scroll wrapper/hook: on compact or coarse pointer, unarmed = overflow hidden + touch-action pan-y (drags scroll the page); tap arms it (overflow auto, overscroll-contain, teal ring border, aria hint 'Tap to scroll'); pointerdown outside, page scroll, Escape or section change disarms; ignores [data-safety] targets; desktop renders a normal scroller. Plus a unit test."
+   },
+   {
+    "path": "command center/src/core/widgets/WidgetGrid.tsx",
+    "change": "WidgetBody (~479): in compact mode use ScrollZone for def.panel widgets and overflow-hidden (fit-to-size) for others; drop scrollbarGutter stable when compact. WidgetCell (~392): cap compactHeight on phone. WidgetWindowFrame phone header buttons to 44px."
+   },
+   {
+    "path": "command center/src/sections/agents/panels.tsx, sections/comms/panels.tsx, sections/memorymap/panels.tsx",
+    "change": "Lower phone compactHeight (e.g. max(320px, 55dvh)) so a chat/trace panel never fills the screen."
+   },
+   {
+    "path": "command center/src/sections/AgentsSection.tsx",
+    "change": "AgentChat transcript div (overflow-y-auto p-5) -> ScrollZone; keep autoscroll to newest when unarmed; 44px targets on mic/send row."
+   },
+   {
+    "path": "command center/src/sections/CommsSection.tsx",
+    "change": "CommsChat message list -> ScrollZone; keep end.scrollIntoView behaviour; 44px targets."
+   },
+   {
+    "path": "command center/src/components/PromptBox.tsx",
+    "change": "fit(): on coarse pointer only allow inner overflow while focused (focus = armed), lower max height on phone; send button min 44px tap area on coarse pointer; ExpandedEditor textarea overscroll-contain."
+   },
+   {
+    "path": "command center/src/styles/index.css",
+    "change": "Under @media (pointer: coarse) / .phone-lite: thin or zero-width scrollbars (fixes right-edge grab), .scroll-armed ring style, a .tap-44 hit-area utility; add any infinite animation for the armed border to the [data-motion] pause list."
+   },
+   {
+    "path": "command center/src/features/lifecycle/GatewayPopover.tsx",
+    "change": "z-[9999] -> popover band below ConfirmCard (e.g. z-[85]); width min(300px, 100vw-24px); close button size-11 on touch."
+   },
+   {
+    "path": "command center/src/lib/layers.test.ts",
+    "change": "Also scan every `fixed` element's z value (not only inset-0) and fail anything >= the ConfirmCard z-90 except Toasts."
+   },
+   {
+    "path": "command center/src/App.tsx",
+    "change": "Update the layer-stack comment to add the popover band (z-40 popovers vs z-40 bottom nav) and the armed-scroll rule."
+   },
+   {
+    "path": "command center/src/shell/TopBarClock.tsx, features/modes/ModePill.tsx, shell/PageSwitcher.tsx, shell/Navigation.tsx",
+    "change": "Move anchored popovers above the bottom nav band (e.g. z-45) so they don't clash with nav/PageSwitcher at z-40; 44px targets on phone."
+   },
+   {
+    "path": "command center/src/features/hud/MobileHud.tsx",
+    "change": "main scroller (line 155) and alarms sheet (329): overscroll-contain on the sheet; close button size-8 -> 44px; inner horizontal rows keep data-no-swipe."
+   },
+   {
+    "path": "command center/e2e (Playwright, new mobile-viewport spec)",
+    "change": "375x812 check: drag starting on the Agents/Comms chat log scrolls the page; tap arms inner scroll with visible border; tap outside disarms; ConfirmCard paints above GatewayPopover."
+   }
+  ]
+ },
+ {
+  "key": "connection",
+  "item": "Calm connection status: replace red \"Gateway unreachable\" banners with a small Online / Local cache / Reconnecting indicator; smooth reconnects; no freezes; cap agent log memory on the phone. (Find every place that shows gateway-unreachable/offline errors, the health store, reconnect logic, agent log arrays that grow unbounded.)",
+  "status": "partial",
+  "existing": [
+   "Heartbeat store: command center/src/features/lifecycle/health-store.ts (useHealth zustand store, startHealth, reconnectGateway, noteWebviewReach, gatewayUpPerHeartbeat). Desktop listens to Rust `gateway-health` events; phone/PWA and the Android app (isDesktopApp() is false there) run a Web Worker probe.",
+   "Phone probe worker: features/lifecycle/health-worker.ts. It probes /api/ping (falls back to /api/status) every 10 s, and every 5 s after a failure, with a 3 s timeout, off the UI thread. It posts a Probe.",
+   "Pure state model: features/lifecycle/health.ts (HealthState unknown|online|slow|timed_out|offline, HealthSnapshot with consecutiveFailures/needsReset/reconnecting, foldProbe, SLOW_MS=1500, RESET_AFTER=2, healthView(): Online · N ms / Slow / Timed out / Offline / Reconnecting… / Checking… / 'Blocked here'). Rust mirror: src-tauri/src/commands/lifecycle.rs (health_loop, fold, SLOW_MS, RESET_AFTER).",
+   "A small indicator already exists, on desktop only: features/lifecycle/LifecycleRail.tsx HealthButton (an Activity icon with a coloured dot, plus a GatewayPopover.tsx details popover with Reconnect/Master reset). It is mounted in shell/Navigation.tsx SideRail, which is `hidden md:flex`. On phones it stays mounted, so the worker still starts, but nobody can see it.",
+   "Reconnect: reconnectGateway() (desktop calls xcmd gateway_reconnect; phone sends worker 'now'), and LifecycleRail reset() then runs softRefresh().",
+   "Gateway error text source: lib/gateway.ts gateway() throws GatewayError('Gateway unreachable'), or 'Gateway blocked for this window…' when the heartbeat says up, and 'Gateway timed out' on abort (15 s default timeout).",
+   "Service health: features/services/use-health.ts (useHealthStore, useServicesHealth polls every 15 s and skips while document.hidden; describeGatewayFailure gives 401/403 wording).",
+   "Last-known data is kept in memory on failure: lib/cc-api.ts useCollection/sync keeps s.items and sets s.error. Polls every 6 s (SYNC_MS) and skips while hidden. Nothing is persisted, so no Finance/vault data is written to phone storage this way.",
+   "Caps already present: features/voice/voice-store.ts cap() with PER_THREAD=120 turns per thread (persisted as 'cc.voice.threads', 10 HUD threads, up to about 1,200 turns). features/os/thread-sync.ts mirrorThreads() keeps the newest 60 per thread. The gateway command_center_api.py os_threads_put merges and keeps 60. features/os/pipeline-store.ts RECENT_CAP=20 in hydrateRuns. features/memmap/dev-queue.ts PROGRESS_MAX. features/language/store.ts feed is capped at 200.",
+   "Mesh path chip on the phone HUD: features/hud/MobileHud.tsx useMeshPath (pauses while hidden)."
+  ],
+  "missing": [
+   "There is no 'Local cache' state. HealthState has no state meaning 'gateway down, showing last-known data', and healthView() never returns 'Local cache'. Needed: a tri-state connection view (Online / Local cache / Reconnecting) derived from health plus cc-api data having loaded once.",
+   "There is no connection indicator on phones. The HealthButton sits inside SideRail (hidden below md). The phone top bar (MobileHud header, MobileHud.tsx ~line 198, and the shell's mobile top bar) has no connection pill.",
+   "Red 'unreachable' messages are still shown inline instead of a calm state. sections/FinanceSection.tsx:122 says 'Gateway unreachable — finance data lives there'. features/trading/TradingAgentStatusCard.tsx:19 says 'Gateway unreachable — …'. features/reminders/RemindersPanel.tsx:61, sections/BrainstormSection.tsx:74 and sections/finance/ReceiptsTable.tsx:131 say 'Gateway: {error}'. widgets/agent-nodes/AgentNodes.tsx:55 shows the red gateway.detail on phone. features/trading/AgentPanel.tsx:53 says 'Agent history unreachable'. features/trading/TradingDesk.tsx:108 says 'Desk unreachable' (keep its kill-switch sentence). features/trading/EngineRPanel.tsx:562 says 'Log unavailable'. sections/settings/DesktopMirror.tsx:52 and widgets/map/SavedRoutes.tsx:62 are similar. Each one prints the raw GatewayError message in text-alert, even when cached data is on screen. About 55 `text-alert {error}` sites exist. Only the ones that show the network/GatewayError case need to change; validation errors stay red.",
+   "Reconnects are not smooth. health-worker.ts retries on a fixed 5 s with no exponential backoff or jitter, keeps probing while the page is hidden, and ignores navigator.onLine and the online/offline events. A single failed probe flips the dot straight to red 'Offline' (no grace period or hysteresis before saying Reconnecting). There is no automatic softRefresh/resync when the state goes from down back to online; only the manual reset does it.",
+   "Pollers don't stop when the gateway is down, so failed fetches stack up. pipeline-store.ts pollMirror runs every 5 s with no hidden check (line 538, and the interval is never cleared). MobileHud useStatus runs /api/os/state every 10 s with no hidden check. thread-sync pull runs every 30 s with no hidden check. cc-api sync runs every 6 s per collection. Each failing call waits up to the 15 s gateway() timeout. Needed: a shared 'gateway down → back off / skip' gate (health store) consulted by gateway() callers or the pollers, so a phone on a bad network doesn't keep dozens of hung fetches and re-renders going.",
+   "Small leak: lib/cc-api.ts startPolling adds a window 'focus' listener on every start and never removes it (line 312), so listeners pile up after each subscribe/unsubscribe cycle.",
+   "Agent log memory on the phone is not capped. features/transcript/transcript-store.ts useTranscripts never evicts convs, pages[convId].messages or bodies[seq]. startTranscriptFeed runs when isTauri(), which is true in the Android app too. pipeline-store.ts pollMirror adds to `recent` (line 493) without applying RECENT_CAP. voice-store's 120 per thread across 10+ threads is persisted to localStorage and could get a lower cap on the phone (for example 60, matching the mirror). features/coins/coins.ts log is already sliced. Needed: a phone-specific cap (isAndroidApp() or !isDesktopApp()) on turns, transcript pages/bodies (LRU) and pipeline recent.",
+   "Probable Android bug, related: features/os/thread-sync.ts branches on isTauri(). The Android app is Tauri, so it takes the desktop PUSH path and never PULLS /api/os/threads every 30 s, while its own comment says 'phone pulls'. The branch should use isDesktopApp(). This needs checking on the phone before changing it."
+  ],
+  "needs_apk_or_phone": [
+   "Confirm on the installed APK that the Android app (isDesktopApp()=false) uses the worker heartbeat path and that the Web Worker module loads from the Tauri asset protocol.",
+   "Real flaky-network check on the phone (NetBird down, airplane mode, Wi-Fi to LTE switch): the indicator should go Online → Reconnecting → Local cache → Online with no UI freeze or stacked hung fetches. Use Chrome remote devtools on the Android WebView for memory (heap growth of voice/transcript stores over a long session).",
+   "The thread-sync isTauri vs isDesktopApp branch on Android has to be checked on the device: does the phone app currently receive desktop threads at all?",
+   "Whether Android WebView fires online/offline and visibilitychange reliably when the app is backgrounded or the screen is off (Doze). A native Kotlin ConnectivityManager callback may be needed if it doesn't; that would need an APK build."
+  ],
+  "safety_notes": [
+   "sections/FinanceSection.tsx and sections/finance/ReceiptsTable.tsx: the calmer 'Local cache' state must not add any persistence. Finance data is in-memory only today (cc-api useCollection). Do not persist cc-api collections or the 'last-known data' to localStorage/IndexedDB on the phone unless the encrypted 'Keep on this phone' option is on (override). This applies to any Vault/ID-vault collection too (sections/VaultSection.tsx, settings/IdVaultCard.tsx, IdVaultPhone.tsx).",
+   "features/trading/TradingDesk.tsx:108: if this banner is softened, keep the sentence that the kill switch still works and never hide or move the kill switch (MobileHud.tsx ~line 242 kill button, which is red by design and is not a connection error). It must stay visible and usable while Offline / Local cache.",
+   "MobileHud mic chips (MobileHud.tsx ~207, red MicOff 'role=status') are mic-lock status, not connection errors. Do not restyle them as part of this change. A locked mic still needs the normal unlock.",
+   "Confirmation cards and Tony's stop: any new 'gateway down' gating of pollers or of gateway() must not block or delay the stop/cancel path or confirmation-card approve/deny calls. Exempt them from backoff and let them fail fast with a clear message rather than queueing silently.",
+   "Capping voice turns on the phone: cap() must never drop a pending/unanswered confirmation card or memory card (settleAnsweredCard/withCardExpiry). Cap only settled turns, or exempt card turns.",
+   "Security errors (401 token, 403 mesh, 423 STEP_UP/HARD_LOCKED from lib/gateway.ts onLocked, LockScreen/SecurityGate errors) are not connectivity problems. Keep them explicit; don't fold them into 'Reconnecting'.",
+   "The new connection indicator must be placed so customization can't hide the kill switch, Tony's stop or confirmation cards. Mark it, or at least the safety controls next to it, as locked in the layout system."
+  ],
+  "files_to_change": [
+   {
+    "path": "command center/src/features/lifecycle/health.ts",
+    "change": "Add a ConnectionView type ('online' | 'local-cache' | 'reconnecting' | 'checking') and a pure connectionView(h, {hasCachedData, browserOnline}) function: 1 failure means Reconnecting (amber, no red); 2 or more failures, or browser offline, with data on screen means 'Local cache'; success means Online. Keep healthView for the desktop popover details. Add unit tests in health.test.ts."
+   },
+   {
+    "path": "command center/src/features/lifecycle/health-worker.ts",
+    "change": "Exponential backoff with jitter on failures (5 s, 10 s, 20 s, capped at 60 s), reset on success. Accept 'pause'/'resume' messages, plus 'online' to probe immediately."
+   },
+   {
+    "path": "command center/src/features/lifecycle/health-store.ts",
+    "change": "Forward visibilitychange (pause while hidden, probe on show) and window online/offline to the worker. Track browserOnline. On a down→online transition, call softRefresh()/resyncCollections once (debounced). Export isGatewayDown() for pollers."
+   },
+   {
+    "path": "command center/src/features/lifecycle/ConnectionPill.tsx (new)",
+    "change": "A small Online / Local cache / Reconnecting pill (dot plus short label, theme tokens, no red). Tap opens GatewayPopover or runs reconnectGateway. Used in the phone header and optionally the desktop top bar."
+   },
+   {
+    "path": "command center/src/features/hud/MobileHud.tsx",
+    "change": "Mount ConnectionPill in the header (~line 198) next to ClockChip. Gate useStatus's 10 s poll on !document.hidden and !isGatewayDown(). Leave the kill switch and mic chips untouched."
+   },
+   {
+    "path": "command center/src/shell/TopBar.tsx (and/or App.tsx mobile shell)",
+    "change": "Show ConnectionPill on phone widths (md:hidden), since SideRail's HealthButton isn't visible there. Call startHealth() from the shell rather than relying on the hidden LifecycleRail mount."
+   },
+   {
+    "path": "command center/src/lib/gateway.ts",
+    "change": "Classify network failures (export isNetworkError(e) / GatewayError.kind 'network' | 'timeout' | 'blocked' | 'http'). Optionally fail fast (no 15 s wait) while the heartbeat says offline, except for safety endpoints (stop, kill switch, confirmation decisions)."
+   },
+   {
+    "path": "command center/src/components/ (new GatewayNotice or reuse)",
+    "change": "A shared inline notice: for a network-kind GatewayError, show a muted 'Showing local copy · reconnecting' (or nothing when cached data is present); for other errors, keep the red message."
+   },
+   {
+    "path": "command center/src/sections/FinanceSection.tsx",
+    "change": "Line 122: replace the red 'Gateway unreachable — finance data lives there' with the calm notice. No persistence added."
+   },
+   {
+    "path": "command center/src/features/trading/TradingAgentStatusCard.tsx",
+    "change": "Line 19: calm notice instead of 'Gateway unreachable — …'."
+   },
+   {
+    "path": "command center/src/features/trading/TradingDesk.tsx",
+    "change": "Line 108: calm notice, but keep the 'kill switch still works' line."
+   },
+   {
+    "path": "command center/src/features/trading/AgentPanel.tsx, EngineRPanel.tsx",
+    "change": "Use the calm notice for the network case only (AgentPanel:53, EngineRPanel:562)."
+   },
+   {
+    "path": "command center/src/features/reminders/RemindersPanel.tsx, sections/BrainstormSection.tsx, sections/finance/ReceiptsTable.tsx, widgets/agent-nodes/AgentNodes.tsx, widgets/map/SavedRoutes.tsx, sections/settings/DesktopMirror.tsx",
+    "change": "Replace the red 'Gateway: {error}' / gateway.detail with the calm notice when the error is network-kind."
+   },
+   {
+    "path": "command center/src/lib/cc-api.ts",
+    "change": "startPolling: skip sync while isGatewayDown() (resume on reconnect via resyncCollections). Register the 'focus' listener once per collection and remove it in stopPolling (it currently leaks). Expose a hasCachedData() helper for connectionView. Keep everything in memory only."
+   },
+   {
+    "path": "command center/src/features/os/pipeline-store.ts",
+    "change": "pollMirror loop: skip while hidden or gateway down, and keep the interval handle. Apply the RECENT_CAP pruning (line 133 helper) when adding to `recent` at line 493."
+   },
+   {
+    "path": "command center/src/features/os/thread-sync.ts",
+    "change": "Skip the pull while hidden or down. Verify on the phone, then switch the branch from isTauri() to isDesktopApp() so the Android app pulls instead of pushing."
+   },
+   {
+    "path": "command center/src/features/voice/voice-store.ts",
+    "change": "Phone-specific lower PER_THREAD (for example 60, matching the gateway mirror) when !isDesktopApp(). Never evict unsettled confirmation or memory card turns."
+   },
+   {
+    "path": "command center/src/features/transcript/transcript-store.ts",
+    "change": "Bound memory: LRU-evict pages and bodies (for example 10 open pages, 100 bodies), and cap convs to the newest 50 (the hydrate limit). Stricter on the phone, or skip startTranscriptFeed when !isDesktopApp(), as the comment intends ('Phone: nothing')."
+   }
+  ]
+ },
+ {
+  "key": "back-button",
+  "item": "Android back button stays in the app: previous screen (sub-page → section → home), \"press back again to exit\" only on home (or a setting to never exit). (Find any back handling, history/navigation store, Tauri Android back plugin, MainActivity.)",
+  "status": "not started",
+  "existing": [
+   "No Android back handling anywhere in the app. A search for onBackButtonPress, popstate, history.back, onBackPressed, KEYCODE_BACK and 'press back again' finds nothing in command center/src or src-tauri/gen/android.",
+   "Navigation store: command center/src/stores/nav.ts, useNav { section, appId, go(), openApp() } plus parseHash(). It is hash-based (#/<section>, #/app/<id>), but go() and openApp() call history.replaceState, so section changes never add history entries. The webview's canGoBack therefore stays false, and Android back closes the app straight away.",
+   "Sub-pages: core/widgets/SubPageTabs.tsx, core/widgets/subpages.ts (neighbourPage, swipeStep, showTabs) and core/widgets/layout-store.ts (per-surface pages, activePage, setActivePage, startupPage). The store comes from core/widgets/surface-context.ts (useSurface). Sub-page changes are also not recorded in history. Home's named pages use useLayout.activePage and shell/PageSwitcher.tsx.",
+   "Overlays that back should close first: shell/QuickSwitcher.tsx (Escape closes), shell/PageSwitcher.tsx, SubPageTabs (Escape), shell/useAnchoredPopover.ts and TopBarClock (popoverTakesEscape(key, pendingConfirm) already leaves Escape to a pending confirmation card).",
+   "Confirmation gate: features/orchestrator/ConfirmCard.tsx shows while useVoice.pending is set. It is mounted globally in App.tsx (MainApp and HudApp).",
+   "Platform checks: isAndroidApp() in stores/settings.ts (line 179, Tauri plus an Android user agent). isTauri() is in lib/platform.ts. App.tsx renders MainApp on the phone (HudApp only with ?view=hud, where features/hud/MobileHud.tsx tabs are local useState that back also doesn't see).",
+   "Native side: src-tauri/gen/android/.../MainActivity.kt extends TauriActivity and only handles edge-to-edge, PiP onUserLeaveHint and onNewIntent, with no back override. The tauri crate is 2.12.6 and wry 0.57.2. Tauri's AppPlugin.kt adds an OnBackPressedCallback: with no JS listener it does webView.goBack() or else activity.onBackPressed() (exit); when a JS listener for 'back-button' is registered, it hands every press to JS.",
+   "JS API is available: @tauri-apps/api/app exports onBackButtonPress(({canGoBack}) => ...) (since 2.9.0) and exit(). The capability file src-tauri/capabilities/default.json has core:default, which includes core:app:allow-register-listener and allow-remove-listener. core:app:allow-exit is NOT in the default set."
+  ],
+  "missing": [
+   "A back handler module (e.g. src/lib/android-back.ts) that calls onBackButtonPress once on isAndroidApp() and runs this order: (1) a pending confirmation card counts as Cancel/deny only (never approve), or back is ignored while it shows; (2) close the topmost open overlay (quick switcher, page switcher, popover, More sheet, sub-page rename, widget drawer, edit-layout mode); (3) a non-first sub-page goes to the section's previous/startup sub-page; (4) a non-command section or a mounted app goes to the previous section from an in-app back stack, falling back to 'command'; (5) a non-start page of the home (command) section goes to the startup page; (6) on home, show a 'Press back again to exit' toast and exit only on a second press within about 2 s.",
+   "An in-app back stack. useNav.go/openApp keep replaceState (so no webview history builds up), but they push the previous {section, appId} onto a capped stack in the nav store. Sub-page changes per surface either go on the same stack or use the simpler 'sub-page goes to the startup page' rule.",
+   "An overlay registry (e.g. a small stack in stores/overlays.ts where open sheets register a close callback), so back can close the topmost one. Today each overlay only listens for the Escape key on its own.",
+   "A setting 'Back on home: press twice to exit / never exit' in nav-prefs.ts (NavPrefs.backExit: 'twice' | 'never', default 'twice'), shown in Settings next to the existing nav prefs.",
+   "An exit path. Either add core:app:allow-exit to capabilities/default.json and call exit(0), or better, move the task to the back (moveTaskToBack via a tiny Kotlin command) so the floating Tony bubble and the foreground voice service keep running instead of the process being killed.",
+   "The HUD view (MobileHud tabs) is not covered. Optionally map back to tab → 'tony'.",
+   "Unit tests for the pure decision function (e.g. decideBack(state) → 'cancel-confirm' | 'close-overlay' | 'subpage' | 'section' | 'arm-exit' | 'exit' | 'noop'), plus a test that it never returns an approve action."
+  ],
+  "needs_apk_or_phone": [
+   "Checking the real hardware back and gesture back on the Galaxy S22 needs a new APK (tauri android build). onBackButtonPress only fires on Android, and desktop and the browser never call it.",
+   "Checking that registering the JS listener overrides Tauri's default (AppPlugin) and also the WryActivity callback, without double-handling. Both add OnBackPressedCallbacks. AppPlugin's is registered later, so it should win, but this must be confirmed on the device.",
+   "If we choose moveTaskToBack over exit(): a small Kotlin @Command (e.g. in a new BackPlugin.kt, or added to an existing plugin under gen/android/app/src/main/java/os/agentic/commandcenter/) and registering it in Rust. That native code needs an APK build.",
+   "Checking back behaviour in PiP (floating map), over the lock screen (QuickMode, where back should not unlock or navigate into the app), and with the predictive-back gesture on Android 14+ (android:enableOnBackInvokedCallback isn't set in the manifest)."
+  ],
+  "safety_notes": [
+   "Confirmation cards: back must never approve a pending action. Either treat back as Cancel/deny (the same path as the card's Cancel button) or ignore it while useVoice.pending is set. It must also never close a popover in a way that bypasses the card. This matches the existing popoverTakesEscape rule.",
+   "Tony's stop and mic lock: back must not stop or start Tony, toggle the mic lock, or end a call or voice session. Leaving the app with back should not kill the voice service. Prefer moveTaskToBack over exit(0) or finishAffinity so the floating bubble and the stop control stay reachable.",
+   "Kill switch: back must not trigger or dismiss the trading kill switch or its confirmation. Overlays that hold locked safety controls are not 'closed' by back if that would hide them. The kill switch lives in a widget, not an overlay, so it is low risk, but the overlay stack must exclude safety cards.",
+   "Lock screen / QuickMode: while quickOverLock() is true, back must not navigate into the main app. Keep the system default there (do not register, or pass through).",
+   "Vault/Finance: back navigation stores only section ids and page ids in memory (no content), so no vault data is cached. Do not persist the back stack with any page content."
+  ],
+  "files_to_change": [
+   {
+    "path": "command center/src/lib/android-back.ts (new)",
+    "change": "A pure decideBack(state) function plus installAndroidBack(), which calls onBackButtonPress from @tauri-apps/api/app when isAndroidApp() and not quickOverLock(). It runs the order: pending confirm → cancel/ignore, topmost overlay → close, sub-page → startup or previous, section → previous or command, home page → startup page, home → arm a toast 'Press back again to exit' (2 s) then exit or move to back. Respects NavPrefs.backExit === 'never'."
+   },
+   {
+    "path": "command center/src/lib/android-back.test.ts (new)",
+    "change": "Tests decideBack for every rung, including that a pending ConfirmCard never yields approve, 'never exit' mode and the double-press window."
+   },
+   {
+    "path": "command center/src/stores/nav.ts",
+    "change": "Add back: Array<{section, appId}> (capped at about 20) and a goBack() action. go()/openApp() push the current entry before replaceState (skip if same). goBack() pops, or else returns to 'command'."
+   },
+   {
+    "path": "command center/src/stores/overlays.ts (new)",
+    "change": "A tiny zustand stack: register(id, close) / unregister(id) / closeTop(). Used by back (and optionally Escape)."
+   },
+   {
+    "path": "command center/src/shell/QuickSwitcher.tsx, shell/PageSwitcher.tsx, shell/useAnchoredPopover.ts, shell/Navigation.tsx (More sheet), core/widgets/SubPageTabs.tsx, core/widgets/WidgetDrawer.tsx",
+    "change": "Register or unregister their open state in the overlay stack so back closes them first. Edit-layout mode registers 'exit edit mode'."
+   },
+   {
+    "path": "command center/src/core/widgets/layout-store.ts (or subpages.ts)",
+    "change": "Expose a helper to step a surface back to its previous or startup sub-page (track the last activePage, or use startupOf). Register the active section's surface store so android-back can reach it (e.g. a module-level 'current surface' ref set by LayoutSurface)."
+   },
+   {
+    "path": "command center/src/stores/nav-prefs.ts",
+    "change": "Add backExit: 'twice' | 'never' to NavPrefs and DEFAULT_NAV_PREFS (default 'twice'), plus a setter."
+   },
+   {
+    "path": "command center/src/sections/settings/* (nav prefs panel)",
+    "change": "Add a toggle 'Back button on home: press twice to exit / never exit' (phone-only hint)."
+   },
+   {
+    "path": "command center/src/App.tsx",
+    "change": "Call installAndroidBack() once in MainApp (and HudApp, mapping back to MobileHud tab → 'tony') in a useEffect with unregister on cleanup."
+   },
+   {
+    "path": "command center/src-tauri/capabilities/default.json",
+    "change": "Only if using exit(): add core:app:allow-exit (scoped to the Android build if possible)."
+   },
+   {
+    "path": "command center/src-tauri/gen/android/app/src/main/java/os/agentic/commandcenter/BackPlugin.kt (new, optional) plus its registration in src-tauri/src (mobile plugin init)",
+    "change": "A moveTaskToBack command so 'exit' leaves Tony's bubble and the voice service running instead of finishAffinity. Needs an APK build."
+   }
+  ]
+ },
+ {
+  "key": "floating-bubble",
+  "item": "Floating Tony bubble (orb plus live transcript line), draggable, snaps to edges, pinch to shrink, swipe away / X to close, position remembered; keeps floating over other apps (overlay permission, ON). (Find the existing orb/voice UI, floating windows in core/widgets/floating.ts, any Android overlay service. Separate in-app bubble from the native over-other-apps part, which needs an APK build.)",
+  "status": "partial",
+  "existing": [
+   "In-app floating orb: `FloatingOrb()` in G:\\agentic os\\.claude\\worktrees\\ui-mobile-pass\\command center\\src\\features\\voice\\VoiceHUD.tsx (lines ~109-165). It is rendered by `VoiceHUD` (mounted once in src/App.tsx) through createPortal to document.body whenever the HUD is collapsed (`expanded=false`). It hides only when the docked Voice Console widget is on screen and state is idle (`consoleVisible && state === 'idle'`).",
+   "Orb visual: `VoiceOrb` (features/voice/VoiceOrb.tsx, 120 lines), state-driven, size prop (64 px in the bubble).",
+   "Live transcript line already exists above the orb: the `caption` in FloatingOrb shows the error, the live STT partial (`useVoice.partial`), held words (`held`), the last agent reply while speaking, or STATE_LABEL. It is a single truncated glass-thin pill with aria-live=polite.",
+   "The orb button is a safety control: `{...safety('tony-stop')}` with onClick `launchToggle()`. It respects the mic lock: a locked mic only toasts (`micLockedToast`) unless `lockedToggleStops(state)` (stopping Tony still works). There is also a `MicLockBadge variant='dot'` on the orb, a chevron to open the panel (`setExpanded(true)`) and a Resume/Send button for hold mode.",
+   "The expanded panel has X 'Close voice' (`stopVoice(); setExpanded(false)`). That only collapses back to the orb. There is no state where the orb itself is closed or hidden.",
+   "Position is fixed: `fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)]`, centred, with md:bottom tweaked by `useNav.section === 'command'` (hasDock). It cannot be dragged, has no edge snap, no pinch and no stored position.",
+   "voice-store (features/voice/voice-store.ts) uses zustand persist but persists only the conversation. `expanded` and `consoleVisible` are runtime only, and there is no orb position or hidden flag.",
+   "Safety CSS: `[data-safety]` in src/styles/index.css (~line 456) forces visibility:visible, pointer-events:auto, no filter or clip-path, and default tokens. lib/safety.ts SAFETY_CONTROLS includes 'tony-stop'. lib/safety.test.ts checks that the marks are present.",
+   "Shared float maths: core/widgets/floating.ts `FloatRect`, `clampFloat(r, locked)`. A locked (safety) rect is clamped wholly on the board, and clickThrough is stripped for locked items in `sanitizeFloats`. This works on board fractions for grid widgets, not viewport-level overlays, but `clampFloat(..., true)` can be reused for the bubble.",
+   "Gesture precedent: core/widgets/LayoutSurface.tsx (page-swipe touch handling with SWIPE_IGNORE) and shell/PageSwitcher.tsx. features/characters/CharacterLayer.tsx + logic.ts (`placeCharacter`, `bubbleSpot`) already pick screen corners that avoid `[data-safety]`, nav and dock, so they can serve as a pattern for edge snapping that never covers other safety controls. lib/haptics.ts can give a snap tick.",
+   "Other always-visible stop: `MicButtonView` in features/voice/MicLockBadge.tsx carries safety('tony-stop'), but it only appears inside the expanded HUD or VoiceConsole. TopBar (shell/TopBar.tsx) shows a state dot or MicLockBadge dot only, which is not a stop button.",
+   "Native Android: no over-other-apps overlay. The closest are PipPlugin.kt ('Floating map' picture-in-picture of the whole activity, auto-enter on Android 12+; Rust side src-tauri/src/commands/pip.rs) and QuickLaunch.kt (lock-screen quick launch activity). AndroidManifest.xml has no SYSTEM_ALERT_WINDOW, no FOREGROUND_SERVICE / FOREGROUND_SERVICE_MICROPHONE, no POST_NOTIFICATIONS and no <service> element.",
+   "STATUS.md and CURATOR_REPORT.md: nothing records a floating Tony bubble or overlay being built. The only overlay entry is the unrelated pop-up characters layer (STATUS.md line ~123)."
+  ],
+  "missing": [
+   "Dragging: FloatingOrb has no pointer-drag handling. It needs pointerdown/move/up on a drag handle (or the orb with a movement threshold of about 8 px, so a tap still runs launchToggle), with `touch-action: none` on the bubble and exclusion from the page-swipe in LayoutSurface/PageSwitcher. The bubble is portaled to body, but its touch events should be checked to confirm they don't reach the swipe listeners.",
+   "Edge snap: on release, snap x to the nearest left or right edge (keeping y), clamp inside the safe-area insets, and avoid the bottom nav/dock, the TopBar and other `[data-safety]` rects (reuse the obstacle approach from characters/logic.ts). Spring or ease animation through motion tokens, a haptic tick on snap, and reduced motion honoured.",
+   "Pinch to shrink: there is no two-pointer scale handling. It needs a size scale (for example 0.6 to 1.25 of 64 px) with the stop target never below 44 px (touch-target rule), stored with the position.",
+   "Swipe away / X to close: there is no orb 'closed' state. It needs a `bubbleHidden` (or `orbClosed`) flag, persisted. Swiping off an edge past a threshold, or a small X, sets it. Closing must not stop a live turn silently: either stop Tony first (`stopVoice()`) or refuse to hide while state is not idle.",
+   "Bring back: the Phase 1 status-pill item needs a way to reopen a closed bubble. TopBar's callsign pill currently has no tap-to-talk/stop and no 'show orb' action. This overlaps the separate status-pill audit item, but the bubble needs some reopen path to ship.",
+   "Position remembered: add persisted bubble prefs (fractional x/y, edge side, scale, hidden) to voice-store's partialize, or a small dedicated store. Keep them per platform (desktop vs mobile keys) under the Core rule that desktop and mobile settings never affect each other, and clamp on rehydrate (reuse `clampFloat(..., true)`, since the bubble is locked).",
+   "Live transcript line: the caption exists, but it is pinned centred above the orb. With a movable bubble it must follow the orb, flip side near the left or right edge, and stay readable at the smaller scale. Optionally show the user's partial and Tony's streaming reply as one line, as now.",
+   "Settings: there is no Settings toggle for the bubble (show, over-other-apps ON/OFF, reset position) and no Reset to default. The Appearance or voice settings card needs these.",
+   "Tests: none exist for the bubble. Add pure tests (snap/clamp maths, persisted rehydrate clamp, hidden-while-busy rule) next to floating.test.ts or a new features/voice/bubble.test.ts, plus a check that the bubble keeps data-safety='tony-stop'.",
+   "Native over-other-apps bubble: entirely missing. There is no SYSTEM_ALERT_WINDOW permission, no overlay Service with a WindowManager TYPE_APPLICATION_OVERLAY view, no foreground service (microphone type) keeping capture alive while the WebView is backgrounded, no Tauri plugin bridge (for example OverlayPlugin.kt + src-tauri/src/commands/overlay.rs) to start/stop it and to pass state and transcript, and no 'display over other apps' permission flow (Settings.ACTION_MANAGE_OVERLAY_PERMISSION)."
+  ],
+  "needs_apk_or_phone": [
+   "The over-other-apps bubble is native only. It needs SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE and POST_NOTIFICATIONS in AndroidManifest.xml, a <service android:foregroundServiceType='microphone'> declaration, and a Kotlin overlay service (TYPE_APPLICATION_OVERLAY view with orb + one-line text, drag/snap, swipe or X close, tap = toggle/stop). This requires an APK build and install on the phone.",
+   "Mic while backgrounded: the WebView's getUserMedia capture and the gateway STT stream pause or die when the activity leaves the foreground. Hands-free voice behind other apps needs either native capture in the foreground service (streaming to the gateway) or keeping the WebView alive, which has to be proven on the phone (Samsung/One UI battery killers). Without that, the overlay can only show state and act as tap-to-open/stop.",
+   "The overlay permission grant is a user action in Android settings ('Display over other apps'). The app can open the screen, but Nic must flip it. Granting permissions is not something to do on his behalf.",
+   "Gesture feel (drag vs page swipe vs Android back-edge gesture, pinch with the WebView's own zoom, safe-area insets, keyboard open) can only be verified on the real phone. Desktop browser preview covers the logic only.",
+   "Interaction with the existing PiP 'Floating map' (PipPlugin auto-enter) needs checking on the phone: leaving the app with both on should not produce a PiP window and an overlay bubble fighting each other. Pick one, for example suppress the overlay while in PiP."
+  ],
+  "safety_notes": [
+   "The orb button is `data-safety='tony-stop'`. The override says customization can never hide or move Tony's stop off-screen. 'Swipe away / X to close' therefore conflicts unless another Tony stop is guaranteed visible. Proposed rule: (a) closing is refused, or the bubble auto-returns, while state is listening, thinking or speaking (or closing calls stopVoice() first), and (b) when the bubble is closed, the always-visible TopBar status pill becomes the tony-stop (tap = stop/talk), carrying safety('tony-stop'). The [data-safety] CSS forces visibility, so a 'hidden' bubble must be unmounted, not CSS-hidden. Make sure the stop really exists elsewhere before unmounting it.",
+   "Clamping: drag, snap, pinch and rehydrate must keep the bubble wholly on-screen inside safe-area insets (use clampFloat locked=true semantics, never FLOAT_KEEP partial off-screen), with a minimum 44 px hit target when pinched small. It must never be click-through (sanitizeFloats rule), and it must not cover the outbound kill switch (TopBar), the trading E-stop or confirmation cards. Snap targets should avoid `[data-safety]` rects (as CharacterLayer does), and confirm cards and modals must stack above the bubble (it is z-50 now; check confirm-card z-order).",
+   "Mic lock: drag/tap disambiguation must keep `launchToggle()` semantics. A locked mic only toasts and never opens capture, while stopping Tony still works (lockedToggleStops). A native overlay tap must route through the same gate (Rust `mic-locked` vs `voice-toggle` events), never start native capture directly while locked. A foreground mic service must not start while the mic is locked off.",
+   "Vault, secrets and finance: the live transcript line in the in-app bubble and especially the native overlay (which shows over other apps and possibly over the lock screen) must not render vault, ID, card or password text. Tony never receives these, but on-screen-only vault content and Finance replies could still pass through the caption. Filter or suppress the caption when the active turn involves Vault/Finance, and never persist transcript text in the overlay service or its notification. Do not let the overlay show over the keyguard (no showWhenLocked on the overlay), or require the QuickLaunch unlock path.",
+   "Voice override: the bubble only displays and controls state. It must not introduce its own TTS path. ElevenLabs stays primary and Kokoro is fallback only (tts-fallback.ts unchanged).",
+   "Process: tests before every commit, STATUS.md update, and no merge, push, restart or APK rebuild without asking Nic. The native part needs his OK for an APK build."
+  ],
+  "files_to_change": [
+   {
+    "path": "command center/src/features/voice/VoiceHUD.tsx",
+    "change": "Replace the fixed-centre `FloatingOrb` with a positioned bubble: absolute left/top from persisted prefs. Pointer handling distinguishes tap (launchToggle, unchanged) from drag (move threshold). Release snaps to the nearest edge with haptic + motion. Two-pointer pinch scales within [min that keeps 44 px stop, max]. Add a swipe-off-edge / small X close that is refused (or stops Tony first) while not idle. The caption follows the orb and flips side near edges. Add touch-action:none, keep `safety('tony-stop')` on the orb, and unmount (not CSS-hide) when closed."
+   },
+   {
+    "path": "command center/src/features/voice/bubble.ts (new)",
+    "change": "Pure helpers: `snapToEdge(pos, size, viewport, insets, obstacles)`, `clampBubble(...)` (wholly on-screen, reusing clampFloat(locked=true) logic), `canCloseBubble(state)` (only idle/error), and `isDragNotTap(dx, dy)`. Use per-platform storage keys (desktop vs mobile)."
+   },
+   {
+    "path": "command center/src/features/voice/bubble.test.ts (new)",
+    "change": "Unit tests for snap, clamp (including off-screen rehydrate and tiny pinch), close refusal while listening/thinking/speaking, per-platform key separation, and the tony-stop mark staying present."
+   },
+   {
+    "path": "command center/src/features/voice/voice-store.ts",
+    "change": "Add persisted bubble prefs `{ x, y, side, scale, hidden }` per platform (in partialize, or a separate persisted slice) plus setters. Clamp on rehydrate. Live voice state still boots idle."
+   },
+   {
+    "path": "command center/src/shell/TopBar.tsx",
+    "change": "Make the status pill a real tony-stop/talk control (safety('tony-stop')) that also clears `hidden` to bring the bubble back, so a stop is always on screen when the bubble is closed. Coordinate with the separate status-pill Phase 1 item (long-press for voice settings, Mic off/Standby/Listening/Thinking labels)."
+   },
+   {
+    "path": "command center/src/core/widgets/LayoutSurface.tsx and command center/src/shell/PageSwitcher.tsx",
+    "change": "Add the bubble's selector (e.g. `[data-voice-bubble]`) to the swipe-ignore list so dragging or pinching the bubble never flips pages."
+   },
+   {
+    "path": "command center/src/sections/SettingsSection.tsx (voice/appearance card)",
+    "change": "Bubble options: show bubble, 'Keep floating over other apps' (native, default ON per the doc, which opens the Android overlay-permission screen), Reset position/size. Desktop and mobile settings stay separate."
+   },
+   {
+    "path": "command center/src/features/voice/caption-guard.ts (new, or inside bubble.ts)",
+    "change": "Suppress or redact the bubble caption (and anything sent to the native overlay) for Vault/ID/Finance turns, so secrets are never shown over other apps."
+   },
+   {
+    "path": "command center/src-tauri/gen/android/app/src/main/AndroidManifest.xml",
+    "change": "Add SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE and POST_NOTIFICATIONS, plus `<service android:name='.TonyBubbleService' android:foregroundServiceType='microphone' android:exported='false'/>` (APK build needed)."
+   },
+   {
+    "path": "command center/src-tauri/gen/android/app/src/main/java/os/agentic/commandcenter/TonyBubbleService.kt + OverlayPlugin.kt (new)",
+    "change": "Foreground service with a TYPE_APPLICATION_OVERLAY orb + one-line text view: drag, edge snap, pinch, swipe/X close, position in SharedPreferences, and a tap that sends `voice-toggle` (or `mic-locked`) back to the WebView or brings MainActivity forward. The plugin offers commands `start`, `stop`, `update{state, caption}`, `hasPermission`, `requestPermission` (opens ACTION_MANAGE_OVERLAY_PERMISSION). Start only when the app goes to the background with the option on and the permission granted, and never while in PiP."
+   },
+   {
+    "path": "command center/src-tauri/src/commands/overlay.rs (new) + command registration (lib.rs / commands/mod.rs)",
+    "change": "Register OverlayPlugin via `register_android_plugin('os.agentic.commandcenter', 'OverlayPlugin')` (same pattern as pip.rs) and expose start/stop/update/permission commands. These are no-ops on desktop."
+   },
+   {
+    "path": "command center/src/lib/platform.ts (or lib/native-ext.ts)",
+    "change": "TS wrappers for the overlay commands, guarded by isTauri() + Android, and a visibilitychange hook that starts or updates the native bubble when the app backgrounds and stops it on return."
+   },
+   {
+    "path": "STATUS.md",
+    "change": "Record the in-app bubble work and test results. List the native overlay as 'Waiting on you' (APK build + overlay permission grant + phone test)."
+   }
+  ]
+ },
+ {
+  "key": "subpages-buried",
+  "item": "Sub-pages for every section, nothing buried: e.g. the ID and security cards sit at the bottom of Business settings. (Sub-pages exist: core/widgets/subpages.ts. Find long pages where important cards are buried, especially Settings → Business with IdVaultCard and security cards, and on the phone.)",
+  "status": "partial",
+  "existing": [
+   "Generic sub-pages are built and merged (STATUS.md line 122, branch claude/ui-fixes-round-4f8159 at 2eccbda, on main as daabcf8). Pure helpers are in command center/src/core/widgets/subpages.ts: showTabs, swipeStep, SWIPE_MIN_PX, neighbourPage, SWIPE_IGNORE, scrollsSideways and drawerExclude (drawerExclude never offers a second locked safety panel). Tests are in core/widgets/subpages.test.ts.",
+   "The UI for them: command center/src/core/widgets/SubPageTabs.tsx (SubPageTabs) and core/widgets/LayoutSurface.tsx (LayoutSurface renders SubPageTabs, handles the touch swipe that turns the page, and has SurfaceEditBar with Add panel). shell/PageSwitcher.tsx line ~164 sends Ctrl+Alt+arrows to the section's own pages.",
+   "Phone layout: core/widgets/WidgetGrid.tsx uses a compact single column at max-width 767px, ordered by WidgetDefinition.compactOrder. The scroll container is LayoutSurface's `overflow-y-auto md:overflow-visible` div.",
+   "Settings runs on the shared layout but has only two panels (command center/src/sections/settings/panels.tsx): SETTINGS_PANELS st-tabs and st-content, and SETTINGS_DEFAULT. The file comment records Nic's choice: 'no per-card panels'. useSettingsLayout = surfaceStore({surface:'settings'}).",
+   "In command center/src/sections/SettingsSection.tsx, Tab and TABS list 9 tabs and SettingsTabBar uses SubTabs. SettingsContent stacks every card of the open tab in one `space-y-4` column, with no in-tab navigation.",
+   "The Business tab (SettingsContent, tab === 'business') renders, in order: BusinessProfilesSettings, then CoinsCard, then IdVaultCard last.",
+   "sections/settings/BusinessProfilesSettings.tsx (BusinessProfilesSettings, ProfileEditor, HstField, LogoField) is a privacy notice plus a SubTabs over the 4 PROFILE_IDS (features/business/profiles.ts), followed by the full editor card(s). It is long.",
+   "sections/settings/CoinsSettings.tsx (CoinsCard, 68 lines) sits between the profiles and the vault.",
+   "sections/settings/IdVaultCard.tsx (IdVaultCard, 533 lines) is the desktop vault: PIN or Windows Hello, a 2-minute idle lock, a 5 s status poll, screenshot blocking while an image shows, and PhoneAccessBox. On Android it returns PhoneVaultCard from sections/settings/IdVaultPhone.tsx (opt-in 'keep on this phone', wipe order).",
+   "The Security tab holds only features/security/SecurityCard.tsx (SecurityCard). ConfirmGateCard (SettingsSection.tsx ~line 257, cannot be turned off) is at the bottom of the Services tab, below 9 desktop cards.",
+   "Deep links to a Settings tab exist: sections/settings/settings-tab.ts has requestSettingsTab and SETTINGS_TAB_EVENT, and settings-tab-store.ts has useSettingsTab with TAB_IDS. They switch the top-level tab only; nothing can target a card inside a tab.",
+   "Vault section: sections/VaultSection.tsx plus sections/vault/panels.tsx (useVaultLayout) cover search, backups and the vault password banner. There is no ID or signature vault there and no link to it."
+  ],
+  "missing": [
+   "Nothing is buried anymore at the section level, because sub-pages exist. But the cards the doc names are still buried inside one Settings tab. Settings → Business is one scroll: the 4-profile editor (details, HST, logo, currency, invoice style), then Coins, then 'Signatures and IDs' (IdVaultCard) last. On the phone (compact column, single st-content panel), reaching the ID vault means scrolling past the whole profile editor.",
+   "Settings tabs have no second level. Business needs sub-tabs or sub-pages such as 'Profiles' | 'Coins' | 'Signatures and IDs', with the open one stored in useSettingsTab (for example a `sub` field per tab), so the ID vault is one tap from the tab bar.",
+   "requestSettingsTab cannot deep-link to a sub-tab. Add a form like requestSettingsTab('business', 'ids') or 'business/ids' so the ID vault and other buried cards can be opened directly (and later from the Phase 4 wallet).",
+   "The Vault section has no route to the ID vault. Add at least a link card or button (requestSettingsTab('business','ids') plus nav go('settings')) in sections/vault/panels.tsx, so IDs are found where a user would look. Do not move the vault itself: Phase 4 owns the wallet page.",
+   "Other long tabs have the same problem and should get the same sub-tab treatment. Integrations on desktop stacks about 20 cards (OsIdentity … MarketData, LocalLlm, Pipelines, Bridge, Google). Appearance stacks about 15 (AppearanceStudio, Navigation, Saver, QuickLaunch, Calm, Wave, Clock, Effects, Location, Identity…). Services on desktop puts ConfirmGateCard under 9 cards. A suggested split: Integrations as 'OS & privacy' | 'AI & models' | 'Accounts' | 'Pipelines'; Appearance as 'Look' | 'Navigation' | 'Ambient' | 'Identity'.",
+   "On the phone the 9-tab SubTabs bar (flex-wrap) wraps onto several rows. It needs a horizontal scroller or select at compact width, marked data-no-swipe so the sideways scroll does not turn sub-pages. If Settings gets sub-pages, the existing scrollsSideways check already covers an overflow-x:auto strip.",
+   "No test asserts the order or reachability of Settings cards. Add a vitest that checks (a) the Business sub-tabs list includes 'ids' and (b) requestSettingsTab('business','ids') sets both tab and sub."
+  ],
+  "needs_apk_or_phone": [
+   "The change is TS/React only: no Kotlin or Rust change is needed. PhoneVaultCard keeps using the existing phoneVault plugin calls unchanged.",
+   "Checking it on the phone (the compact column, the tab strip scrolling sideways without turning pages, the vault reachable in one tap, PhoneVaultCard still locking and wiping correctly after the sub-tab unmounts it) needs a new APK build and install, plus a run on the paired phone. Desktop behaviour can be checked in the browser preview or the Tauri dev build.",
+   "Check that the Android back button (separate Phase 1 item) steps back from a Settings sub-tab to the tab and does not leave the app. That can only be confirmed on the device."
+  ],
+  "safety_notes": [
+   "Vault data: IdVaultCard and PhoneVaultCard must keep their current behaviour when moved into a sub-tab. Switching sub-tabs unmounts them, so check that the unmount clears in-memory images and that the desktop idle-lock and poll interval are cleaned up (the useEffect clearInterval exists). Nothing from the vault may be put into the settings-tab store or sessionStorage beyond the sub-tab id.",
+   "Do not cache any vault or Finance data on the phone because of this change. The 'Keep on this phone' opt-in path in IdVaultPhone.tsx stays the only one. The sub-tab state holds only a string id.",
+   "Tony must not gain any path to the vault. A deep link to 'business/ids' should only switch the UI. Do not expose vault contents to voice or agent tools, and do not add a Tony command that reads it.",
+   "ConfirmGateCard (the confirmation timeout, which cannot be turned off) should stay visible and reachable: if Services is split, give it a fixed spot, not a hideable sub-tab. The confirmation cards themselves, the trading kill switch and Tony's stop are separate locked widgets (registry isLockedWidget, drawerExclude). This item does not touch them, and Settings sub-tabs must not be built on page logic that could hide a locked panel.",
+   "Do not make SettingsContent cards into individual layout panels to fix the burying: that goes against Nic's recorded 'no per-card panels' choice in sections/settings/panels.tsx. Use sub-tabs inside the content panel instead."
+  ],
+  "files_to_change": [
+   {
+    "path": "command center/src/sections/settings/settings-tab-store.ts",
+    "change": "Add per-tab sub-tab state (e.g. `sub: Record<string,string>` plus `setSub(tab, sub)`), saved in sessionStorage next to the tab. Accept 'tab/sub' in the SETTINGS_TAB_EVENT listener."
+   },
+   {
+    "path": "command center/src/sections/settings/settings-tab.ts",
+    "change": "Extend requestSettingsTab(tab, sub?) to send the sub-tab in the event detail, keeping the current one-argument calls working."
+   },
+   {
+    "path": "command center/src/sections/SettingsSection.tsx",
+    "change": "Add a SUBTABS map. Business: profiles | coins | ids ('Signatures and IDs'). Integrations and Appearance: grouped as listed under missing. Render a second SubTabs row in SettingsContent for tabs that have sub-tabs, and show only that group's cards. Keep ConfirmGateCard always shown in Services (and SecurityCard in Security). Make both tab rows scroll sideways (overflow-x-auto, data-no-swipe) at compact width instead of wrapping."
+   },
+   {
+    "path": "command center/src/components/ui (SubTabs)",
+    "change": "Optional `scroll` prop: one nowrap row with overflow-x-auto and data-no-swipe for phone widths, and touch targets of at least 44px."
+   },
+   {
+    "path": "command center/src/sections/vault/panels.tsx (or sections/VaultSection.tsx)",
+    "change": "Add a small 'Signatures and IDs' link card that calls requestSettingsTab('business','ids') and navigates to Settings. Link only: no vault data, no wallet (Phase 4)."
+   },
+   {
+    "path": "command center/src/sections/settings/IdVaultCard.tsx",
+    "change": "Update the doc comment path to Settings → Business → Signatures and IDs (sub-tab). Check the cleanup on unmount (viewing and editing state dropped, interval cleared) now that switching sub-tabs unmounts it. No logic change expected."
+   },
+   {
+    "path": "command center/src/sections/settings/settings-tab-store.test.ts (new)",
+    "change": "Tests: the business sub-tabs include 'ids'; requestSettingsTab('business','ids') sets tab and sub; unknown tabs or sub-tabs are ignored; the old one-argument calls still work."
+   },
+   {
+    "path": "STATUS.md",
+    "change": "After the work is committed, record the Phase 1 'nothing buried' item (Settings sub-tabs, ID vault one tap away) and its test results, then run scripts/update_status.py."
+   }
+  ]
+ },
+ {
+  "key": "localhost-sweep",
+  "item": "Point and Ask on the phone called 127.0.0.1:8081 (fixed in df2f364). Route all phone and remote calls through the gateway over NetBird with pairing auth; keep 8081 localhost-only; sweep for other hardcoded localhost / 127.0.0.1 / 8081 / direct ports reachable from phone code paths (isTauri() is true on Android too). The stats card fix is in too: confirm. List every remaining offender with file:line and whether it can run on the phone.",
+  "status": "partial",
+  "existing": [
+   "Point and Ask fix (df2f364) is in the ui-mobile-pass worktree. command center/src/features/vision/vision-api.ts visionLook(): only isDesktopApp() uses engineApi -> Rust engine_call (gateway, then SIDECAR 127.0.0.1:8081). The Android app, the PWA and remote devices POST /api/vision/look through gateway() using the paired gatewayUrl and token. lookErrorMessage() never shows a raw URL ('Can't reach Mortadella. Check NetBird.'). Covered by vision-api.test.ts.",
+   "The 8081 sidecar is localhost-only: engine/serve.py:52 binds uvicorn host=\"127.0.0.1\" (PORT 8081). src-tauri/src/commands/engine_route.rs:339 SIDECAR const. engine_request(loopback_only) is used by vision_look.rs look(). server.py:115 /api/engine/* is desktop/loopback-only. server.py:124 /api/vision/look is the phone route and is token-gated. server.py:182-215 network lock: loopback is trusted, mesh 100.64/10 needs the bearer token, everything else is refused. server.py:2128 binds loopback plus the NetBird address, never 0.0.0.0.",
+   "Stats card fix confirmed. widgets/system-stats/SystemStats.tsx:13: isDesktopApp() -> DesktopStats (Rust system_stats). Otherwise GatewayStats/remote stats from GET /api/system/stats (server.py:449 -> system_stats.py, commit 240cb74), labelled with the PC's name, plus an optional 'This phone' line (PhoneLine, cmd system_stats on the phone's own Rust, on purpose). Tony's turn context, features/os/context.ts:59-64: isAndroidApp() reads Mortadella's /api/system/stats through the gateway (df2f364). The desktop uses fastpath_stats then system_stats (fc11508).",
+   "Phone gateway resolution, stores/settings.ts:166-184: defaultGateway() uses the /cc origin for the PWA. isAndroidApp() -> PHONE_GATEWAY (VITE_PHONE_GATEWAY_URL or https://100.84.91.149:8443). isAndroidApp() and isDesktopApp() helpers exist.",
+   "Already routed through the gateway on Android: voice TTS/STT (features/voice/engines.ts synthBytes/transcribeWav -> langApi /api/cc/lang/tts, /stt, and the stt-stream WebSocket built from gatewayUrl), Language Hub (features/language/api.ts: isDesktopApp ? cmd : gateway), chat dispatch (features/dispatcher/dispatch.ts queues to the desktop through the gateway), OS config read (features/os/os-store.ts load -> /api/os/desktop-config; patch refuses with PHONE_READ_ONLY), providers/models (sections/settings/use-providers.ts), Tony modes (features/modes/modes-store.ts isDesktopApp vs /api/os/state + /api/os/inbox), gateway health (features/lifecycle/health-store.ts isDesktopApp), the AgentNodes gateway start (isDesktopApp), the Engine/Vision/FastPath settings tab (SettingsSection.tsx:91 desktop=isDesktopApp, so engineApi calls in EngineCard, EngineSwitchCard and VisionCard never render on the phone), ID vault (IdVaultCard.tsx: isAndroidApp -> PhoneVaultCard), trips (trips-store.ts desktopPath), comms WebSocket (CommsSection.tsx:56-61 from gatewayUrl + token).",
+   "Every direct webview fetch/WebSocket builds on gatewayUrl: lib/gateway.ts:37, lib/cc-api.ts:107, language/api.ts:47, lifecycle/health-worker.ts:21, voice/stt-stream.ts streamUrl, CommsSection.tsx:61. None hardcodes a port."
+  ],
+  "missing": [
+   "Kill switch on the Android app (SAFETY). features/os/OsControls.tsx:72 KillSwitch: isTauri() -> securityApi.lockdownEngage(...).then(c => useOs.setState({cfg: c})). On Android this engages the PHONE's own Rust lockdown and replaces the shown cfg with the phone's config, so the UI says 'Lockdown' while Mortadella keeps cloud routing. Disengage (line 66) calls useOs.patch, which throws PHONE_READ_ONLY on Android. Rendered in shell/TopBar.tsx:80 inside 'hidden md:flex', so it shows on the phone in landscape or at >=768px. Runs on phone: YES.",
+   "Kill switch voice intent (SAFETY). features/os/os-intents.ts:202-210 killSwitchAction: isTauri() -> useOs.patch, which throws on Android, so 'kill switch on' said on the phone app fails with 'Couldn't change the kill switch: Read-only on the phone' and never reaches the PC. The PWA path replies 'needs the desktop app'. Neither queues it through /api/os/inbox, which the PWA HUD already uses. Same for computeAction at :192 (read-only error on the phone). Runs on phone: YES.",
+   "Mobile HUD on the Android app (if opened with ?view=hud). features/hud/MobileHud.tsx:57/66/99: the isTauri() guards skip the /api/os/state poll, the mode mirror and the mesh-path chip. :71 send() on Android calls useOs.patch for killSwitch/computeMode (throws read-only) and requestMicEnabled -> the phone's Rust. :394 hides the 'Lock the desktop's mic' button. :187 hudMicChips(..., isTauri()) treats the phone as the desktop. :191 mesh=isTauri() is always true. :425 market_candles runs in the phone's Rust (internet, not localhost; acceptable). Runs on phone: YES, when the HUD view is opened in the APK.",
+   "Mic lock (SAFETY, mic lock). features/voice/mic-gate.ts:136 requestMicEnabled and :165 hydrateMic use p.isTauri() -> cmd mic_set_enabled / mic_get / the 'mic-state' event on the PHONE's Rust. On the Android app the lock is phone-local only. The desktop's mic state is never read (no /api/os/state voice.micEnabled poll like the PWA has) and can't be locked from the phone app. Locking the phone's own capture still works (fails closed). Runs on phone: YES.",
+   "Security step-up/companion on Android. features/security/SecurityGate.tsx:23 and :86, features/security/store.ts:38 and :91 elevationHeader, lib/gateway.ts:72 and :81 onLocked: all gated by isTauri(), so the phone's Rust security module runs. Its companion approval uses cfg.companion.gateway_url, default http://127.0.0.1:8080 (src-tauri/src/security/config.rs:333; used at security/commands.rs:404, :522, :534 and security/alerts.rs:135), which is the phone's own loopback. Elevation tokens are minted with the phone's own elevation.key, which the PC's security_api.py won't verify. A gateway 423 STEP_UP_REQUIRED on the phone triggers a phone-local step-up that can't succeed against the PC. Runs on phone: YES (likely; needs on-device confirmation).",
+   "Spoken model switch. os-intents.ts:172-189 modelAction: isTauri() -> cmd provider_models {id:'lmstudio'} and model_use in the phone's Rust. The provider defaults (dispatch.rs:383, http://127.0.0.1:1235/v1) mean it probes the phone's loopback. use-providers.ts modelsFor already blocks this on Android, but the intent path doesn't. Runs on phone: YES.",
+   "Agent status intent. os-intents.ts:239 agentStatusAction: isTauri() -> cmd task_status (the phone's empty tasks.db) instead of the gateway task mirror its own doc comment promises. Same pattern in the dev-queue/claude-fix intents at :88, :104, :122. Runs on phone: YES (wrong data, no localhost network).",
+   "WhatsApp tab. sections/CommsSection.tsx:113 shows the WhatsApp tab when isTauri(). :508 and :511 cmd('comms_whatsapp') run the phone's Rust MCP client against a WhatsApp MCP that only exists on the PC (localhost). Runs on phone: YES.",
+   "Pipelines/agent events. features/os/pipeline-store.ts:424 runPipeline and :530 startPipelineFeed use isTauri(), so Android runs idea_pipeline_run in the phone's Rust and listens to phone-local 'agent-event' instead of queueDesktopItem plus the gateway task mirror. :255 refreshTask and :390 replayMissed are the same. sections/CommandSection.tsx:97 needsPipeline is gated by isTauri. Runs on phone: YES.",
+   "Other isTauri()-only paths that run on Android against the phone's own Rust (desktop services reached over the phone's 127.0.0.1, or empty local stores). sysmap/diagnostics-store.ts:129, :158, :173, :207, :221, :229, :238 (probes and the Live Observer, live.rs 127.0.0.1:<port>). memmap/dev-queue.ts:60, :65, :74, :174, :186, :207, :264. sections/PlayPlaceSection.tsx:130, :177, :182, :342, :591 (runner controls; taskworker.rs:3643 127.0.0.1:1235). os/spotify-intents.ts:29, :49, :75 (spotify.rs redirect 127.0.0.1:1420 on the phone). transcript/transcript-store.ts:151, :165, :179, :192, :217. ops/ops-store.ts:33, :42, :64. lifecycle/GatewayPopover.tsx:91 (the phone's own net telemetry, acceptable). sections/VaultSection.tsx:60 VaultPasswordBanner, :129, :159, :308 OffsitePanel (Vault on the phone uses the desktop layout and the phone-local pipelines_settings; check against the vault-cache override). sections/vault/panels.tsx:54 VAULT_DEFAULT. sections/finance/InvoicesPanel.tsx:397 and MoneyPanels.tsx:378 (desktop=isTauri: Gmail draft and maps distance through the phone's Rust). TradingSection.tsx:184 market_candles through Rust, with a cc.candles fallback (OK). lib/platform.ts:24 platform = isTauri() ? 'desktop' : 'pwa' labels Android 'desktop'. Runs on phone: YES for all.",
+   "Hardcoded addresses still in phone-reachable code. stores/settings.ts:177: the compiled-in NetBird IP fallback https://100.84.91.149:8443. It should come only from pairing or settings, with no hardcoded mesh IP. sections/SettingsSection.tsx:238 Gateway hint tells phone users to open :8080/cc/, while the phone gateway is 8443 HTTPS (stale copy). Neither is the 8081 bug.",
+   "Not offenders (text or loopback-correct): engine-api.ts:5 comment; platform.ts:342 comment; vision-api.ts:22 regex and :31 comment; trading 127.0.0.1:7497 labels (IbkrHud.tsx:62, health-live.ts:25, SchematicFlowchart.tsx:136, model.ts:176, AgentPanel.contract.ts:65); DiagnosticPanel.tsx:153 and :162 (desktop-only feature); settings placeholders (OperationsSection.tsx:433, LibrarySettings.tsx:420, PipelineSettings.tsx:70, ServicesSettings.tsx:204, IntegrationSettings.tsx:536); director/api.ts:112 asset.localhost (the Tauri asset protocol, not a port); stores/settings.ts:169 desktop default 127.0.0.1:8080. Rust 127.0.0.1 defaults (dispatch.rs:172, :369-400; os_core.rs:91; scene_reader.rs:30; comfy.rs:799; n8n.rs:164; language_hub.rs:578; comfy_live.rs:56) are correct on the desktop. They only bite when the frontend invokes them on Android, which is covered by the items above."
+  ],
+  "needs_apk_or_phone": [
+   "Rebuild the APK (npx tauri android build) and install it on the S22 to confirm that Point and Ask reaches /api/vision/look over NetBird 8443 with the pairing token. STATUS says the installed APK predates parts of S33.",
+   "On the phone, confirm that the KillSwitch in TopBar (landscape width) and the voice 'kill switch on' reach Mortadella after the fix (check os.json privacy.killSwitch on the PC).",
+   "On the phone app, confirm that the mic lock shows and can lock the desktop's mic, and that locking the phone's capture still fails closed.",
+   "On the phone, confirm whether the Android Rust security module (SecurityGate/DesktopGate, companion approval at 127.0.0.1:8080) is active and what happens on a gateway 423 STEP_UP_REQUIRED.",
+   "Check that the WhatsApp tab, PlayPlace runner controls, the dev queue and pipelines on the APK either route to the PC or are hidden.",
+   "Check the System widget on the phone after a gateway restart: Mortadella's numbers, and the 'This phone' line only on tap."
+  ],
+  "safety_notes": [
+   "Kill switch: OsControls.tsx:72 on Android engages a PHONE-local lockdown and shows 'Lockdown' while the PC stays on cloud routing, which gives a false sense of safety. Phone kill-switch requests (TopBar KillSwitch, the voice intent at os-intents.ts:202, MobileHud send) must go to the PC through /api/os/inbox (or a dedicated gateway lockdown route). The UI must show the PC's state from /api/os/state, never a local cfg. Keep the 3-press arm, and never hide or move the control (it is safety('kill-switch'), locked in the layout system). Note it is currently inside 'hidden md:flex' in TopBar, so it is invisible in phone portrait. Under the override (customization can never hide the kill switch), the phone needs an always-visible kill switch.",
+   "Mic lock: on the Android app the lock is phone-local only (mic-gate.ts:136 and :165). Any change must stay fail-closed: lock locally first, never unlock remotely by poll, and only add a desktop-lock path plus a read of the desktop state.",
+   "Tony's stop: no network offender found. Cue stop (stopAllAudio) is local, and dispatch cancellations go through the gateway. Don't touch it in this item.",
+   "Confirmation cards: ConfirmCard renders in both HudApp and MainApp. Nothing here changes them. Any rerouted send/action from the phone must still go through the confirmation card.",
+   "Vault/ID data: IdVaultCard already uses PhoneVaultCard on Android. VaultSection still renders the desktop panels (VaultPasswordBanner, OffsitePanel) on Android through isTauri(). Review these against the override 'no Finance or vault data cached on the phone unless encrypted Keep on this phone is on' before switching them to gateway calls, and don't add any gateway response caching for /api/vault/* or Finance.",
+   "Security elevation: don't 'fix' the phone step-up by sending phone-minted X-CC-Elevation tokens. The PC must verify against its own elevation.key, so the phone has to use pairing auth or companion approval on the PC.",
+   "Keep 8081 and the /api/engine/* routes loopback-only. Phone fixes must never expose the sidecar or add a mesh route to it. Phone calls go through the token-gated gateway routes."
+  ],
+  "files_to_change": [
+   {
+    "path": "command center/src/lib/platform.ts",
+    "change": "Add a single isDesktopApp()-style guard and stop using isTauri() for 'PC-only' decisions. Re-export isDesktopApp/isAndroidApp from here, or move them here from stores/settings.ts. Change line 24 to platform = isAndroidApp() ? 'android' : isTauri() ? 'desktop' : 'pwa' (or keep it 'pwa' for Android) so layouts like VAULT_DEFAULT and COMMS_DEFAULT don't pick desktop defaults on the phone. Optional: a dev-only warning in cmd() when an Android build invokes a desktop-only command (allowlist: system_stats, mic_*, notifications, market_candles)."
+   },
+   {
+    "path": "command center/src/features/os/OsControls.tsx",
+    "change": "KillSwitch :64-73: on isAndroidApp(), engage and release through the gateway (POST /api/os/inbox {kind:'command', payload:{killSwitch:true|false}}, or a dedicated lockdown route), then refresh from /api/os/state. Use securityApi.lockdownEngage only when isDesktopApp(). Show the PC's state, not the phone's cfg. ComputeModeSwitch :32 gets the same routing on Android."
+   },
+   {
+    "path": "command center/src/shell/TopBar.tsx",
+    "change": "Line 71-80: KillSwitch sits inside 'hidden md:flex'. Give the phone an always-visible kill switch (locked control) per the override, e.g. move KillSwitch out of the md-only group or render a compact variant at phone widths."
+   },
+   {
+    "path": "command center/src/features/os/os-intents.ts",
+    "change": "killSwitchAction :202 and computeAction :192: on isAndroidApp() (and the PWA) queue the command to the desktop through /api/os/inbox, the same payload MobileHud uses, instead of useOs.patch. modelAction :172: return 'Model switching is on the desktop' (or queue it) when !isDesktopApp(). agentStatusAction :239: use isDesktopApp() so Android reads the gateway task mirror. The dev-queue and claude-fix intents :88, :104, :122: use !isDesktopApp()."
+   },
+   {
+    "path": "command center/src/features/hud/MobileHud.tsx",
+    "change": "Replace isTauri() with isDesktopApp() at :57, :66, :71, :99, :122, :187, :352 and :394 so the Android app polls /api/os/state, mirrors modes, shows the mesh-path chip, sends commands through /api/os/inbox and shows the 'Lock the desktop's mic' button. :191 mesh: test the gateway host for 100.x, not isTauri()."
+   },
+   {
+    "path": "command center/src/features/voice/mic-gate.ts",
+    "change": "requestMicEnabled :136 and hydrateMic :165: on isAndroidApp(), lock the phone's capture locally (fail closed) and use the phone path (phoneCommand plus a 10 s lock-only /api/os/state poll) for the desktop's mic. Only the desktop app talks to the local Rust mic_set_enabled/mic_get as the authority."
+   },
+   {
+    "path": "command center/src/features/security/SecurityGate.tsx, features/security/store.ts, lib/gateway.ts",
+    "change": "Use isDesktopApp() instead of isTauri() for DesktopGate, refresh, elevationHeader and the onLocked step-up/HARD_LOCKED handling. On the phone, a 423 shows the gateway's message (read-only on this device) and never tries a phone-local step-up or companion call to 127.0.0.1:8080."
+   },
+   {
+    "path": "command center/src/sections/CommsSection.tsx",
+    "change": ":113: show the WhatsApp tab only when isDesktopApp(), or route :508/:511 comms_whatsapp through a gateway endpoint."
+   },
+   {
+    "path": "command center/src/features/os/pipeline-store.ts, sections/CommandSection.tsx",
+    "change": "runPipeline :424, startPipelineFeed :530, refreshTask :255, replayMissed :390 and CommandSection :97: use isDesktopApp(), so Android queues through queueDesktopItem and polls the gateway task mirror like the PWA."
+   },
+   {
+    "path": "command center/src/features/sysmap/diagnostics-store.ts, features/memmap/dev-queue.ts, sections/PlayPlaceSection.tsx, features/os/spotify-intents.ts, features/transcript/transcript-store.ts, features/ops/ops-store.ts, features/transcript/AgentConversationCard.tsx",
+    "change": "Replace the isTauri() desktop-only gates with isDesktopApp() (the listed lines) so the Android app shows the existing 'desktop only' message or the gateway path instead of invoking phone-local Rust that probes 127.0.0.1."
+   },
+   {
+    "path": "command center/src/sections/VaultSection.tsx, sections/vault/panels.tsx, sections/finance/InvoicesPanel.tsx, sections/finance/MoneyPanels.tsx",
+    "change": "Use isDesktopApp() for VaultPasswordBanner/OffsitePanel/BackupCard drive settings (:60, :129, :159, :308), VAULT_DEFAULT (:54), InvoicesPanel desktop (:397) and the MoneyPanels maps button (:378). No vault or Finance responses cached on the phone unless the encrypted 'Keep on this phone' option is on."
+   },
+   {
+    "path": "command center/src/stores/settings.ts",
+    "change": ":177: drop the compiled-in 100.84.91.149:8443 fallback. Use the paired gateway from the pairing flow or settings (or VITE_PHONE_GATEWAY_URL only), and show 'Pair this phone' when none is set."
+   },
+   {
+    "path": "command center/src/sections/SettingsSection.tsx",
+    "change": ":238: fix the Gateway hint, since the phone uses https://<NetBird IP>:8443 with the pairing token, not :8080/cc/."
+   },
+   {
+    "path": "command center/src/features/vision/vision-api.test.ts (and new tests next to each changed module)",
+    "change": "Add Android-branch tests (mock __TAURI_INTERNALS__ plus an Android UA) asserting the gateway is called and cmd() is not, for KillSwitch, killSwitchAction, requestMicEnabled, MobileHud send and the pipeline feed."
+   }
+  ]
+ },
+ {
+  "key": "core-rule",
+  "item": "Core rule: desktop and mobile keep separate layout, style, widget and page settings; changing one never changes the other. Shared feature registry: a new core feature on desktop automatically becomes available on mobile; each platform decides where it shows. (Check layout-store / variants.ts / appearance-store / ui-sync phone sync and \"Follow the desktop\": does phone sync currently overwrite phone layouts/themes with the desktop's? Is there a feature registry both platforms read?) Phase 1 only needs what the Phase 1 items depend on; report the gap.",
+  "status": "partial",
+  "existing": [
+   "Per-surface layout stores: command center/src/core/widgets/layout-store.ts, createLayoutStore() persists to localStorage `cc.layout.<surface>` (home uses `cc.layout`), with importLayout(raw, {keepView}), allSurfaceStores() and onSurfaceCreated(). Storage is per device/origin, so phone and desktop are separate *until sync runs*.",
+   "Per-mode layouts: core/widgets/variants.ts (SHARED, VariantState, switchTo, customize, backToShared, sanitizeVariants). These are per Tony mode, not per platform.",
+   "Themes: features/appearance/appearance-store.ts useAppearance persisted as the single key `cc.appearance` (themes, activeTheme, app, pages per-page overrides). There is no per-platform split.",
+   "Phone sync: features/appearance/ui-sync.ts. pushUi() and installUiPush() run on the desktop. pullUi() and installUiPull() run on the phone, polling every 60 s and on visibilitychange. FollowDesktop defaults to ON (followDesktop() returns true unless `cc.ui.follow` is \"off\"). The sync is one-way through gateway kv `ui.shared`. Wired in App.tsx:127 as `isDesktopApp() ? installUiPush() : installUiPull()`.",
+   "pullUi() calls applyUiFile(file, {themes:true, layouts:true}, backup=false, keepView=true) (features/appearance/ui-file.ts:82). That REPLACES the phone's useAppearance state and every surface layout with the desktop's, and keeps no backup. So yes: with the default setting, phone sync overwrites the phone's layouts AND themes with the desktop's every minute. The only exceptions are a page in Edit layout mode and the phone switching 'Follow the desktop' off.",
+   "Settings UI: sections/settings/AppearanceStudio.tsx FollowDesktopCard (line ~280), shown when !isDesktopApp(). Its copy says 'Follow the desktop's layouts and themes', on by default.",
+   "forPlatform() in ui-sync.ts drops widgets whose `platforms` exclude the current platform. Only widgets/google-drive, widgets/n8n-pipelines and widgets/staged-build declare platforms:[\"desktop\"].",
+   "Widget registry shared by both platforms: core/widgets/registry.ts. Its import.meta.glob auto-discovery covers src/widgets/*/index.ts, and registerWidget() covers page panels. It also has availableWidgets(surface), which filters by WidgetDefinition.platforms (core/widgets/types.ts:34), plus isLockedWidget and surfacesOf.",
+   "Section registry shared by both platforms: stores/nav.ts SECTIONS (id, label, icon, mobile:boolean). The phone's MobileTabs (shell/Navigation.tsx:59) shows `mobile:true` sections as bottom tabs and puts every other section under More, so every section is already reachable on mobile. Per-device order and hidden settings live in stores/nav-prefs.ts (`cc.nav-prefs`, NEVER_HIDDEN=[settings]). This store is not synced, so it is already separate per platform.",
+   "Safety locks: core/widgets/locks.ts (canHide, canClickThrough, canRemovePage, resetItems keep locked panels), plus importLayout -> cleanLayout(..., true). No locked widget (trading kill switch in sections/trading/panels.tsx, features/trading/ibkr.ts, features/notify/smart.ts) declares `platforms`, so forPlatform() cannot strip one.",
+   "Platform detection: lib/platform.ts exports `platform: \"desktop\"|\"pwa\"` = isTauri(). stores/settings.ts has isAndroidApp() (Tauri + Android UA) and isDesktopApp() (Tauri and not Android)."
+  ],
+  "missing": [
+   "Core rule is violated today. Phone sync defaults to following the desktop and overwrites the phone's layouts and its whole appearance (themes, activeTheme, per-page overrides) every minute. Nothing stores the phone's own layouts and themes separately from what sync delivers. Turning Follow on again (setFollowDesktop(true) clears `cc.ui.sync.rev`) also wipes the phone's own setup with no backup, because pullUi passes backup=false.",
+   "No per-platform namespace. Layout keys (`cc.layout.*`) and `cc.appearance` have no platform dimension. A desktop browser window narrowed to phone width shares one layout with the wide view. The gateway copy is a single `ui.shared` blob that holds only the desktop's settings, with no phone counterpart.",
+   "Bug: on the Android APK, lib/platform.ts `platform` evaluates to \"desktop\" because isTauri() is true. As a result, (a) forPlatform() in pullUi strips nothing on the APK, so desktop-only panels (staged-build, n8n-pipelines, google-drive) arrive on the phone, and (b) registry.availableWidgets() offers desktop-only widgets in the APK's Add-widget tray. The phone/desktop split needs a UI-platform value such as `uiPlatform(): \"desktop\"|\"mobile\"`, derived from isAndroidApp() or the PWA, not from isTauri().",
+   "Feature registry: no single registry joins sections, widgets and promoted pages with a per-platform placement. SECTIONS hard-codes `mobile:boolean` (primary tab or not), which is a fixed placement, not a per-platform user choice. New sections do reach mobile automatically, under More. There is no per-platform 'where it shows' setting for the phone tabs beyond hidden/order, and nav-prefs has no `tabs` list. Widgets reach both platforms automatically through the glob registry, which is fine as it is.",
+   "Phase 1 dependency gap: the Phase 1 items (status pill on every page, floating Tony bubble placement, sub-pages for every section, calm connection indicator) put phone-specific layout and panels on the phone. Under the current sync, the next pull erases phone-only layout edits unless Follow is off. So the minimum Phase 1 needs is: make sync stop overwriting phone layouts and themes by default (opt-in one-shot 'Copy desktop layout' instead of continuous follow, or follow only feature availability), and fix the APK platform value."
+  ],
+  "needs_apk_or_phone": [
+   "Verifying that the APK no longer gets desktop-only panels (the uiPlatform fix) and that a phone layout or theme edit survives a desktop change needs an APK rebuild plus a test on the phone. No Kotlin or native Android change is required for this item; it is all TS in the webview.",
+   "The PWA path can be checked in a phone browser or a narrow emulated viewport against the gateway kv `ui.shared`, but a real check of the 60 s pull and visibilitychange behaviour needs the phone.",
+   "Existing phones already hold desktop-synced layouts in localStorage. A migration (or a one-time 'Keep this phone's layout' choice) has to run on the device after the update."
+  ],
+  "safety_notes": [
+   "Sync-applied layouts go through importLayout -> cleanLayout(…, true), which keeps locked safety panels (trading kill switch, Tony's stop, confirmation cards). Any new per-platform store, migration or 'copy from desktop' path must keep using importLayout/cleanLayout or ensureLocked and never write raw JSON past them. applyUiFile's fallback (writeStorage for surfaces not yet opened) skips validation until the store loads; its merge() sanitizes on load, so keep that path.",
+   "No locked widget may ever get a `platforms` restriction. Otherwise forPlatform() or availableWidgets() would strip the kill switch or Tony's stop on one platform. Add a test that asserts every isLockedWidget id has no platforms filter.",
+   "The overrides say customization can never hide or move off-screen the kill switch, Tony's stop or confirmation cards. Per-platform appearance overrides (Phase 2) must use the same locks. nav-prefs `hidden` must never be able to hide the section that hosts a locked control without that control still being reachable.",
+   "Vault/Finance: the `ui.shared` blob carries only layouts and themes, with no record data, so this item does not cache Finance or vault data on the phone. Keep it that way. A widget's per-instance config in a synced layout must not carry vault, ID or card values.",
+   "Untouched by this item: Tony's stop/mic lock (features/voice/mic-gate, native() gate) and the trading kill switch logic."
+  ],
+  "files_to_change": [
+   {
+    "path": "command center/src/lib/platform.ts",
+    "change": "Add `export type UiPlatform = \"desktop\" | \"mobile\"` and `uiPlatform()` (mobile when isAndroidApp() or not Tauri; desktop only for desktop Tauri). Keep `platform` for native-capability checks, or fix it so the APK is not \"desktop\" for UI purposes. Import isAndroidApp lazily or duplicate the UA check to avoid a stores cycle."
+   },
+   {
+    "path": "command center/src/core/widgets/types.ts",
+    "change": "Change `platforms?: Platform[]` to `UiPlatform[]`, using \"mobile\" in place of \"pwa\". Update widgets/google-drive, widgets/n8n-pipelines and widgets/staged-build index.ts if needed."
+   },
+   {
+    "path": "command center/src/core/widgets/registry.ts",
+    "change": "Make availableWidgets() filter on uiPlatform() instead of `platform`, so the APK stops offering desktop-only widgets. Add `availableOn(def, p)` as the single shared-registry predicate for both platforms."
+   },
+   {
+    "path": "command center/src/features/appearance/ui-sync.ts",
+    "change": "Stop overwriting the phone by default: followDesktop() defaults to off, or replace continuous follow with an explicit one-shot `copyDesktopUi()`, which takes a backup (applyUiFile backup=true) and applies layouts and themes as separate choices. Pass uiPlatform() to forPlatform(). Optionally keep a light 'feature availability' pull that never touches layout or theme. Make setFollowDesktop(true) ask before replacing, and save a backup first."
+   },
+   {
+    "path": "command center/src/features/appearance/ui-file.ts",
+    "change": "In applyUiFile, fix the fallback key for the home surface, which is stored as `cc.layout`, not `cc.layout.home`. Allow backup=true on the sync path so the phone's own layout can be restored."
+   },
+   {
+    "path": "command center/src/sections/settings/AppearanceStudio.tsx",
+    "change": "Rewrite FollowDesktopCard: off by default; offer a 'Copy the desktop's layout' and 'Copy the desktop's theme' button pair plus 'Restore this phone's previous layout'. State plainly that phone and desktop settings are separate."
+   },
+   {
+    "path": "command center/src/stores/nav.ts",
+    "change": "Treat SECTIONS as the shared feature registry. Rename `mobile` to `mobileTabDefault` (a default placement only) so every section is documented as available on both platforms."
+   },
+   {
+    "path": "command center/src/stores/nav-prefs.ts",
+    "change": "Add a per-device `tabs` list (which sections sit on the phone bottom bar; default from mobileTabDefault). Store it per device and never sync it, so each platform decides where a feature shows."
+   },
+   {
+    "path": "command center/src/shell/Navigation.tsx",
+    "change": "MobileTabs: take the primary tabs from nav-prefs `tabs` instead of `s.mobile`. Everything else stays under More, so a new section shows up on mobile automatically."
+   },
+   {
+    "path": "command center/src/features/appearance/ui-sync.test.ts",
+    "change": "Add tests: default follow is off; a pull never replaces a phone layout or theme unless the user asked; on the mobile platform forPlatform strips desktop-only widgets; locked widgets have no platforms filter and survive the copy."
+   },
+   {
+    "path": "command center/src/core/widgets/surface.test.ts (or a new registry.test.ts)",
+    "change": "Test that availableWidgets on 'mobile' excludes desktop-only widgets, and that every isLockedWidget id has no platforms restriction."
+   },
+   {
+    "path": "STATUS.md",
+    "change": "Correct the line 259 entry for layout step 6: phone sync is now opt-in (separate phone and desktop settings), plus the APK platform fix."
+   }
+  ]
+ }
+]

@@ -15,7 +15,7 @@ export function SessionModeSwitch({ mode, value, disabled, liveElsewhere, onSwit
   const current = mode === "idle" ? value : mode;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div role="radiogroup" aria-label="Brainstorm mode" className="inline-flex rounded-full border border-white/10 bg-[rgba(11,13,17,0.45)] p-0.5 backdrop-blur-md">
+      <div role="radiogroup" aria-label="Brainstorm mode" className="glass-thin inline-flex rounded-full p-0.5">
         {MODES.map(({ id, label, hint, Icon }) => (
           <button
             key={id}

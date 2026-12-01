@@ -197,4 +197,27 @@ describe("switchboard helpers", () => {
     expect(toggleOwner(["director", "trader"], "coder", all)).toEqual(["coder", "director", "trader"]);
     expect(toggleOwner(["director"], "director", all)).toEqual(["director"]);
   });
+
+  it("a server Nic added with no list grants nobody until he ticks an agent (Rust McpServer::grants)", () => {
+    for (const a of ["general", "tony", "coder", "designer"]) expect(ownsServer(null, a, false)).toBe(false);
+    expect(ownsServer(undefined, "coder", false)).toBe(false);
+    // Explicit lists read the same for an added server; built-ins without a list are unchanged.
+    expect(ownsServer(["all"], "coder", false)).toBe(true);
+    expect(ownsServer(["coder"], "coder", false)).toBe(true);
+    expect(ownsServer(null, "coder", true)).toBe(true);
+    // Ticking one agent makes the server that agent's alone (not "everyone but").
+    const all = ["general", "coder", "director"];
+    expect(toggleOwner(null, "coder", all, false)).toEqual(["coder"]);
+    expect(toggleOwner(null, "general", all, true)).toEqual(["coder", "director"]);
+  });
+
+  it("the Switchboard shows an added server with no list as owned by nobody", () => {
+    const added = { ...server("my-tool", "My tool", null), transport: "stdio", builtin: false } as unknown as McpServer;
+    const onMcps = vi.fn();
+    const p = props({ cfg: { ...cfg, mcps: [...MCPS, added] }, onMcps });
+    const h = renderToStaticMarkup(createElement(SwitchboardView, p));
+    expect(block(h, "data-server", "my-tool")).not.toContain('aria-pressed="true"');
+    byTitle(p, "Give My tool to Coder").onClick!();
+    expect(onMcps.mock.calls[0][0].find((s: McpServer) => s.id === "my-tool").agents).toEqual(["coder"]);
+  });
 });

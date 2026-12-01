@@ -55,10 +55,12 @@ export function toggleFrozen(list: readonly string[], id: string): string[] {
 const SELF = ["general", "tony", "os", "dispatcher", "orchestrator", "jarvis"];
 const canon = (a: string) => (SELF.includes(a.trim().toLowerCase()) ? "general" : a.trim().toLowerCase());
 
-/** Does a grant list cover `agent` (Rust `McpServer::grants`: missing / empty / "all" = every
- * agent; Tony's aliases count as `general`)? Tony respects grants like everyone else now. */
-export function ownsServer(grants: readonly string[] | null | undefined, agent: string): boolean {
-  if (!grants || grants.length === 0) return true;
+/** Does a grant list cover `agent` (Rust `McpServer::grants`: empty / "all" = every agent; a
+ * missing list = every agent on a built-in, nobody on a server Nic added (`builtin` false);
+ * Tony's aliases count as `general`)? Tony respects grants like everyone else now. */
+export function ownsServer(grants: readonly string[] | null | undefined, agent: string, builtin = true): boolean {
+  if (!grants) return builtin;
+  if (grants.length === 0) return true;
   const a = canon(agent);
   return grants.some((g) => g === "all" || canon(g) === a);
 }
@@ -66,11 +68,12 @@ export function ownsServer(grants: readonly string[] | null | undefined, agent: 
 /**
  * Flip `agent`'s ownership of a server. `allIds` is every agent "all" stands for (Tony's
  * `general` included). A missing / empty list means "all", so it is spelled out first: unticking
- * one agent of an unrestricted server keeps everyone else.
+ * one agent of an unrestricted server keeps everyone else. A server Nic added with no list
+ * (`builtin` false) has no owners yet: ticking an agent makes it that agent's alone.
  */
-export function toggleOwner(grants: readonly string[] | null | undefined, agent: string, allIds: readonly string[]): string[] {
+export function toggleOwner(grants: readonly string[] | null | undefined, agent: string, allIds: readonly string[], builtin = true): string[] {
   const a = canon(agent);
-  const cur = !grants || grants.length === 0 || grants.includes("all") ? [...allIds] : grants.map(canon);
+  const cur = !grants && !builtin ? [] : !grants || grants.length === 0 || grants.includes("all") ? [...allIds] : grants.map(canon);
   const next = cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a];
   // An empty list means EVERY agent to Rust: the last owner can't be removed (switch the server
   // off in the MCP registry instead).

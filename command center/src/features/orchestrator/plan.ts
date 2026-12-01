@@ -277,7 +277,7 @@ export function actionBlockedReply(server: string, label: string, role: AgentRol
   // Tony: his base and the mode's extras answer only to the master switchboard; a server he
   // doesn't have falls through to the ownership line below.
   const cfg0 = useOs.getState().cfg;
-  const tonyHas = role === "general" && !!cfg0 && (cfg0.mcps?.some((m) => m.id === server && ownsServer(m.agents, "general")) || (tonyModeTools(cfg0)[useModes.getState().effective.mode_id] ?? []).includes(server));
+  const tonyHas = role === "general" && !!cfg0 && (cfg0.mcps?.some((m) => m.id === server && ownsServer(m.agents, "general", m.builtin)) || (tonyModeTools(cfg0)[useModes.getState().effective.mode_id] ?? []).includes(server));
   if (role === "general" ? tonyHas && !isTonyToolLiveNow(server) : !isToolLiveNow(server)) {
     const freeze = currentFreeze();
     const reason = frozenToolReason(useModes.getState().effective, server, freeze, label) ?? `${label} is frozen`;
@@ -285,7 +285,7 @@ export function actionBlockedReply(server: string, label: string, role: AgentRol
     return `${reason}, so I left it alone. ${thaw}`;
   }
   const entry = useOs.getState().cfg?.mcps?.find((m) => m.id === server);
-  if (!entry || ownsServer(entry.agents, role) || tonyHas) return null;
+  if (!entry || ownsServer(entry.agents, role, entry.builtin) || tonyHas) return null;
   const owner = entry.agents?.find((a) => a !== "all");
   if (!owner) return null;
   const who = roleLabel(owner);

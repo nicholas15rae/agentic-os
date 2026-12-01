@@ -208,7 +208,7 @@ export function isTonyToolLiveNow(server: string): boolean {
   if (!cfg) return isToolLiveNow(server);
   if (isAlwaysLiveServer(server)) return true;
   if (toolGloballyFrozen(server, currentFreeze())) return false;
-  const own = cfg.mcps?.some((m) => m.id === server && ownsServer(m.agents, "general"));
+  const own = cfg.mcps?.some((m) => m.id === server && ownsServer(m.agents, "general", m.builtin));
   return !!own || (tonyModeTools(cfg)[useModes.getState().effective.mode_id] ?? []).includes(server);
 }
 

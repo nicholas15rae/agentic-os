@@ -947,8 +947,8 @@ export interface McpServer {
   enabled: boolean;
   builtin: boolean;
   description: string;
-  /** Part 2 per-agent grants: `null`/missing/containing `"all"` = every agent.
-   * Tony (general/tony) always has every enabled server regardless of this. */
+  /** Part 2 per-agent grants: empty / containing `"all"` = every agent; `null`/missing = every
+   * agent on a built-in, nobody on a server Nic added (`builtin` false). Tony respects it too. */
   agents?: string[] | null;
   /** stdio: seconds to wait for `initialize` (5–600). Unset = 120 s for npx/uvx/uv/pnpm/pnpx/bunx/pipx/serena, else 45 s. A value above 60 also raises the tool-call timeout (default 60 s; never lowered). */
   timeoutSecs?: number | null;

@@ -4335,7 +4335,7 @@ mod suite_tests {
     fn spotify_tool_refuses_a_frozen_server() {
         use super::super::os_core::McpServer;
         let mut cfg = OsConfig::default();
-        cfg.mcps = vec![McpServer { id: "spotify".into(), name: "Spotify".into(), transport: "builtin".into(), enabled: true, ..Default::default() }];
+        cfg.mcps = vec![McpServer { id: "spotify".into(), name: "Spotify".into(), transport: "builtin".into(), enabled: true, builtin: true, ..Default::default() }];
         // Spotify is in Tony's always-on base (section pass): live in every mode, even one whose
         // overlay doesn't list it (Operations) and Learning.
         for m in ["builder", "operations", "learning"] {
@@ -4385,7 +4385,7 @@ mod suite_tests {
         use super::super::os_core::McpServer;
         let mut cfg = OsConfig::default();
         assert!(!duck_allowed(&cfg), "no spotify server configured");
-        cfg.mcps = vec![McpServer { id: "spotify".into(), name: "Spotify".into(), transport: "builtin".into(), enabled: true, ..Default::default() }];
+        cfg.mcps = vec![McpServer { id: "spotify".into(), name: "Spotify".into(), transport: "builtin".into(), enabled: true, builtin: true, ..Default::default() }];
         cfg.permissions.mcp = Tier::Allow;
         assert!(duck_allowed(&cfg));
         cfg.permissions.mcp = Tier::Ask;

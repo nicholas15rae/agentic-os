@@ -283,9 +283,10 @@ pub struct McpServer {
     #[serde(default)]
     pub description: String,
     /// Part 2 per-agent grant list: which sub-agents (plus Tony's own fallback
-    /// tool router) may use this server's tools. `None`, an empty list, or a
-    /// list containing `"all"` all mean "every agent". Missing on disk for any
-    /// config saved before this field existed — `load_or_init` backfills it
+    /// tool router) may use this server's tools. An empty list or a list
+    /// containing `"all"` mean "every agent"; `None` means every agent for a
+    /// built-in and nobody for a server Nic added (`grants`). Missing on disk for
+    /// a built-in saved before this field existed — `load_or_init` backfills it
     /// per id from `default_mcp_grants`. Tony (`general`/`tony`) respects this
     /// list like every other agent (the tool-owner split; `mcp::servers_for`).
     #[serde(default)]
@@ -308,9 +309,12 @@ pub struct McpServer {
 impl McpServer {
     /// Does this server's grant list cover `agent`? Tony is `general` here like
     /// any other id (`"tony"` and the other self aliases match it).
+    /// No list at all (`None`): a built-in before `load_or_init` back-fills its by-id defaults
+    /// (every agent, as before); a server Nic adds (Settings → Library, `builtin: false`) grants
+    /// nobody until he ticks agents for it — new servers default to no grants, not "all".
     pub fn grants(&self, agent: &str) -> bool {
         match &self.agents {
-            None => true,
+            None => self.builtin,
             Some(v) if v.is_empty() => true,
             Some(v) => agent_matches(v, agent),
         }
@@ -1627,9 +1631,10 @@ impl OsState {
         // Per-agent MCP grants (Part 2): back-fill ids saved before this field
         // existed (agents == None on disk) from the same by-id defaults used
         // for fresh installs. A server the user has already edited keeps
-        // whatever list they set, "all" included.
+        // whatever list they set, "all" included. Built-ins only: a server Nic added with no
+        // list keeps none, which grants nobody (`McpServer::grants`) — never a silent "all".
         for m in cfg.mcps.iter_mut() {
-            if m.agents.is_none() {
+            if m.agents.is_none() && m.builtin {
                 m.agents = Some(default_mcp_grants(&m.id));
             }
         }
@@ -2935,6 +2940,50 @@ mod tests {
         assert!(!scoped.grants("general") && !scoped.grants("tony"));
         let tony = McpServer { agents: Some(vec!["general".into()]), ..blank_mcp() };
         assert!(tony.grants("general") && tony.grants("tony") && tony.grants("Tony") && !tony.grants("coder"));
+    }
+
+    /// The bottle (a): a server Nic adds (Settings → Library sends `builtin: false`, `agents: null`)
+    /// grants nobody, Tony included, and `load_or_init` does not back-fill it to "all". Built-ins
+    /// and every existing explicit list are unchanged.
+    #[test]
+    fn new_mcp_servers_default_to_no_grants() {
+        let added = McpServer { id: "my-tool".into(), name: "My tool".into(), transport: "stdio".into(), command: "npx".into(), enabled: true, builtin: false, agents: None, ..Default::default() };
+        for a in ["coder", "tony", "general", "designer", "librarian", "anyone"] {
+            assert!(!added.grants(a), "{a}");
+        }
+        // Once Nic ticks an agent it is that agent's; "all" and [] keep meaning everyone.
+        assert!(McpServer { agents: Some(vec!["coder".into()]), ..added.clone() }.grants("coder"));
+        assert!(McpServer { agents: Some(vec!["all".into()]), ..added.clone() }.grants("tony"));
+        assert!(McpServer { agents: Some(vec![]), ..added.clone() }.grants("coder"));
+        // A built-in with no list yet (an os.json from before the field) is still everyone's.
+        assert!(McpServer { agents: None, ..blank_mcp() }.grants("coder"));
+        // default_mcps() is unchanged: every built-in carries its by-id list.
+        for m in default_mcps() {
+            assert!(m.builtin, "{}", m.id);
+            assert_eq!(m.agents, Some(default_mcp_grants(&m.id)), "{}", m.id);
+        }
+
+        // Through load_or_init: an added server keeps no list; a built-in saved without one is
+        // back-filled from its by-id defaults; an explicit list is kept.
+        let _mic = super::super::voice::mic_gate_tests::lock();
+        let root = tmp("new-mcp-grants");
+        let (dir, repo) = (root.join("cfg"), root.join("repo"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let raw = r#"{"mcps":[
+            {"id":"my-tool","name":"My tool","transport":"stdio","command":"npx","args":[],"env":{},"url":"","enabled":true,"builtin":false,"description":"","agents":null},
+            {"id":"git","name":"Git","transport":"builtin","command":"","args":[],"env":{},"url":"","enabled":true,"builtin":true,"description":""},
+            {"id":"fetch","name":"Fetch","transport":"builtin","command":"","args":[],"env":{},"url":"","enabled":true,"builtin":true,"description":"","agents":["coder","prompter"]}
+        ]}"#;
+        std::fs::write(dir.join("os.json"), raw).unwrap();
+        let os = OsState::default();
+        os.load_or_init(&dir, &repo);
+        let cfg = os.snapshot();
+        let get = |id: &str| cfg.mcps.iter().find(|m| m.id == id).unwrap().clone();
+        assert_eq!(get("my-tool").agents, None);
+        assert!(!get("my-tool").grants("coder") && !get("my-tool").grants("tony"));
+        assert!(get("git").agents.is_some() && get("git").grants("coder") && !get("git").grants("tony"));
+        assert_eq!(get("fetch").agents, Some(vec!["coder".to_string(), "prompter".to_string()]));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn blank_mcp() -> McpServer {

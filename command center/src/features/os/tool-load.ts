@@ -82,8 +82,8 @@ export function agentServers(cfg: LoadCfg, agent: string, o: { modeId: string; m
       if (s.id === VAULT_SERVER && !VAULT_READERS.includes(agent)) return false;
       const always = ALWAYS_LIVE.includes(s.id);
       if (!always && o.frozenTools.includes(s.id)) return false;
-      if (tony) return ownsServer(s.agents, "general") || extra.includes(s.id);
-      return ownsServer(s.agents, agent) && (always || !o.modeTools || o.modeTools.includes(s.id));
+      if (tony) return ownsServer(s.agents, "general", s.builtin) || extra.includes(s.id);
+      return ownsServer(s.agents, agent, s.builtin) && (always || !o.modeTools || o.modeTools.includes(s.id));
     })
     .map((s) => s.id);
 }
@@ -132,7 +132,7 @@ const intended = (server: string, owners: readonly string[]) => !!INTENDED_SHARE
 export function sharedServers(mcps: readonly McpServer[], active: readonly string[]): { server: string; owners: string[] }[] {
   return mcps
     .filter((s) => s.enabled && !ALWAYS_LIVE.includes(s.id))
-    .map((s) => ({ server: s.id, owners: active.filter((a) => ownsServer(s.agents, a)) }))
+    .map((s) => ({ server: s.id, owners: active.filter((a) => ownsServer(s.agents, a, s.builtin)) }))
     .filter((x) => x.owners.length > 1 && !intended(x.server, x.owners));
 }
 

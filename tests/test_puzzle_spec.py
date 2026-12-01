@@ -64,6 +64,15 @@ class SpecTests(unittest.TestCase):
         self.assertFalse(validate(spec(allow=["STATUS.md"]), always_locked=config.ALWAYS_LOCKED).ok)
         self.assertFalse(validate(spec(allow=["puzzle/runner.py"]), always_locked=config.ALWAYS_LOCKED).ok)
 
+    def test_locked_may_be_patterns(self):
+        # Docs: `locked` takes files / patterns. A pattern lock used to be refused as "not repo-relative".
+        v = validate(spec(locked=["engine/*", "scripts/*.ps1", "command center/*", "tests/test_x?.py"]))
+        self.assertTrue(v.ok, v.errors)
+        self.assertTrue(matches("engine/sub/x.py", spec(locked=["engine/*"]).locked_patterns()))
+        for bad in ("../x/*", "/etc/*", "C:/x/*", "a:b/*", "x/<y>*"):
+            self.assertFalse(validate(spec(locked=[bad])).ok, bad)
+        self.assertFalse(validate(spec(contract={"signatures": [], "files": ["checks/*.py"]})).ok)
+
     def test_editable_test_file_warns(self):
         v = validate(spec(allow=["mod/calc.py", "tests/test_calc.py"]))
         self.assertTrue(any("looks like a test" in w for w in v.warnings))

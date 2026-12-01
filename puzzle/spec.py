@@ -157,6 +157,18 @@ def _safe_rel(p: str) -> bool:
     return bool(parts) and ".." not in parts and all(_part_ok(x) for x in parts)
 
 
+def _safe_pattern(p: str) -> bool:
+    """A `locked` entry: an exact path or an fnmatch pattern (`*`, `?`, `[...]`). Same rules as a
+    path (relative, no '..', no drive, no ':' or other characters Windows refuses), except that the
+    glob characters are allowed and a part may name `.git` (locking more is always safe)."""
+    s = norm(p)
+    if not s or s.startswith("/") or re.match(r"^[A-Za-z]:", s):
+        return False
+    parts = PurePosixPath(s).parts
+    bad = BAD_CHARS - {"*", "?"}
+    return bool(parts) and ".." not in parts and not any(ch in bad for x in parts for ch in x)
+
+
 def _path_like(a: str) -> bool:
     if not a or a.startswith("-") or a == "{python}" or "://" in a or any(c in a for c in " \t'\";=()*?["):
         return False
@@ -230,9 +242,12 @@ def validate(spec: Spec, limits: Limits | None = None, always_locked: list[str] 
             errs.append(f"allow entries are exact paths, not patterns: {a!r}")
         elif not _safe_rel(a):
             errs.append(f"allow path must be repo-relative without '..': {a!r}")
-    for p in [*spec.locked, *spec.contract_files]:
+    for p in spec.locked:  # a lock may be a pattern (`*` crosses folders); it only ever narrows the fence
+        if not _safe_pattern(p):
+            errs.append(f"locked path / pattern must be repo-relative without '..': {p!r}")
+    for p in spec.contract_files:
         if not _safe_rel(p):
-            errs.append(f"locked / contract path must be repo-relative without '..': {p!r}")
+            errs.append(f"contract path must be repo-relative without '..': {p!r}")
     if len(set(spec.allow)) != len(spec.allow):
         errs.append("allow lists a file twice")
     locks = spec.locked_patterns(always_locked or [], include_tests=False)

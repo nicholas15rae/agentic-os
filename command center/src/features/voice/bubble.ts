@@ -87,6 +87,12 @@ export const isDragNotTap = (dx: number, dy: number, threshold = DRAG_THRESHOLD)
 /** The bubble may close only while Tony is at rest: never while he listens, thinks, waits on a card or speaks. */
 export const canCloseBubble = (state: VoiceState): boolean => state === "idle" || state === "error";
 
+/**
+ * May a press on the bubble start a drag or a pinch? Only while Tony is at rest. While he is busy
+ * the press is always a stop: a shaky finger must never turn it into a move that swallows the tap.
+ */
+export const canMoveBubble = (state: VoiceState): boolean => state === "idle" || state === "error";
+
 /** Closed AND the pill is there to stop Tony: only then is the bubble unmounted (never CSS-hidden). */
 export const bubbleUnmounted = (hidden: boolean, pillMounted: boolean): boolean => hidden && pillMounted;
 

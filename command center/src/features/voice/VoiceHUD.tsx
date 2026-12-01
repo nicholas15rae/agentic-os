@@ -24,6 +24,7 @@ import {
   bubbleToPx,
   bubbleUnmounted,
   canCloseBubble,
+  canMoveBubble,
   captionPlacement,
   clampBubble,
   isDragNotTap,
@@ -256,6 +257,8 @@ function FloatingOrb() {
     g.suppressClick = false;
     g.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (g.pointers.size === 2) {
+      // While Tony is busy the press is a stop: no pinch may swallow its click.
+      if (!canMoveBubble(useVoice.getState().state)) return;
       const [a, b] = [...g.pointers.values()];
       g.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale: prefs.scale };
       g.dragging = false;
@@ -278,6 +281,8 @@ function FloatingOrb() {
       const dx = ev.clientX - g.start.x;
       const dy = ev.clientY - g.start.y;
       if (!g.dragging && !isDragNotTap(dx, dy)) return;
+      // Never start a drag while Tony is busy (the press is always a stop, however shaky).
+      if (!g.dragging && !canMoveBubble(useVoice.getState().state)) return;
       g.dragging = true;
       // Free sideways (so it can be swiped off an edge); never above or below the screen.
       setDrag({ x: g.origin.x + dx, y: clampBubble({ x: 0, y: g.origin.y + dy }, box, vp, safe).y });

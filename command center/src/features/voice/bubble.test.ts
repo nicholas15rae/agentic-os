@@ -12,6 +12,7 @@ import {
   bubbleToPx,
   bubbleUnmounted,
   canCloseBubble,
+  canMoveBubble,
   captionPlacement,
   clampBubble,
   clampScale,
@@ -118,6 +119,13 @@ describe("tap vs drag, close and unmount", () => {
     expect(canCloseBubble("error")).toBe(true);
   });
 
+  it("a drag or pinch may start only while Tony rests (a busy press is always a stop)", () => {
+    const busy: VoiceState[] = ["listening", "transcribing", "thinking", "confirming", "speaking", "holding"];
+    for (const s of busy) expect(canMoveBubble(s)).toBe(false);
+    expect(canMoveBubble("idle")).toBe(true);
+    expect(canMoveBubble("error")).toBe(true);
+  });
+
   it("a closed bubble is unmounted only while the status pill is mounted", () => {
     expect(bubbleUnmounted(true, true)).toBe(true);
     expect(bubbleUnmounted(true, false)).toBe(false);
@@ -168,6 +176,11 @@ describe("the bubble keeps Tony's stop", () => {
   it("the orb inside the bubble carries the tony-stop mark and taps launchToggle", () => {
     expect(orb).toContain('safety("tony-stop")');
     expect(orb).toContain("onClick={launchToggle}");
+  });
+
+  it("a busy press never starts a drag or a pinch (checked live, at the move)", () => {
+    expect(orb).toMatch(/!g\.dragging && !canMoveBubble\(useVoice\.getState\(\)\.state\)\) return;/);
+    expect(orb).toMatch(/size === 2\) \{[\s\S]{0,200}if \(!canMoveBubble\(useVoice\.getState\(\)\.state\)\) return;/);
   });
 
   it("the bubble is a positioned, touch-action none element with data-voice-bubble", () => {

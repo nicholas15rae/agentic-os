@@ -1141,9 +1141,11 @@ pub struct BuildView {
     pub frameless: bool,
 }
 
-/// 6.11: the build is a dashboard widget that reads as an object. Pure.
+/// 6.11: the build is a dashboard widget that reads as an object. Pure. It reads exactly the text
+/// the worker's prompts decide from (`taskworker::wants_frameless`: the title, then
+/// `worker_brief`), so the tile and the widget inside it always agree on the frame.
 pub fn build_frameless(b: &Build) -> bool {
-    b.envelope.target_runtime == Runtime::InternalWidget && super::taskworker::reads_as_object(&format!("{}\n{}\n{}", b.envelope.title, b.envelope.spec_summary, b.brief))
+    b.envelope.target_runtime == Runtime::InternalWidget && super::taskworker::reads_as_object(&format!("{}\n{}", b.envelope.title, worker_brief(b)))
 }
 
 #[derive(Serialize, Clone, Debug)]

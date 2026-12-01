@@ -12,8 +12,13 @@ What it lists:
     dist, node_modules and __pycache__.
 
 Each worktree lands in one of two lists:
-  * "Safe to remove after Nic's OK": clean, merged into main, not the main checkout, not locked;
-  * "Keep": the main checkout, dirty, unmerged, locked, or its status couldn't be read.
+  * "Safe to remove after Nic's OK": clean, merged into main, not the main checkout, not locked, no
+    gitignored local files outside the regenerable folders (`git worktree remove` deletes ignored
+    files such as data/, .env or *.db without asking), and nothing in it changed in the last
+    ACTIVE_DAYS days (a session just started at main's tip looks clean and merged);
+  * "Keep": everything else, or when its status couldn't be read.
+
+Git runs with --no-optional-locks, so the audit never takes a worktree's index.lock.
 
 Sizes never follow junctions or symlinks (worktrees junction node_modules to the main tree), so
 nothing is counted twice.
@@ -206,10 +211,12 @@ Runner = Callable[[list[str], Path], tuple[int, str]]
 
 
 def run_git(args: list[str], cwd: Path) -> tuple[int, str]:
-    """Read-only git calls only (worktree list, status, merge-base, rev-parse)."""
+    """Read-only git calls only (worktree list, status, merge-base, rev-parse). Optional locks are
+    off, so `git status` never takes index.lock or rewrites the index under a session that is
+    running git in that worktree at the same moment."""
     try:
         p = subprocess.run(
-            ["git", *args], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace",
+            ["git", "--no-optional-locks", *args], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=GIT_TIMEOUT_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return p.returncode, (p.stdout or "") + ("" if p.returncode == 0 else (p.stderr or ""))
@@ -232,6 +239,8 @@ class Worktree:
     merged: Optional[bool] = None  # HEAD is an ancestor of main
     dirty: Optional[bool] = None
     dirty_count: int = 0
+    ignored_local: list[str] = field(default_factory=list)  # gitignored, not regenerable (data/, .env, *.db)
+    recently_active: Optional[bool] = None
     bytes: int = 0
     junk: list[JunkDir] = field(default_factory=list)
     linked: list[str] = field(default_factory=list)
@@ -279,34 +288,146 @@ def classify(w: Worktree) -> None:
         w.verdict, w.reason = "keep", f"dirty ({w.dirty_count} uncommitted change{'s' if w.dirty_count != 1 else ''})"
     elif not w.merged:
         w.verdict, w.reason = "keep", "unmerged (HEAD not in main)"
+    elif w.ignored_local:
+        # `git worktree remove` deletes ignored files without --force: tokens, databases, .env.
+        shown = ", ".join(w.ignored_local[:3]) + (", ..." if len(w.ignored_local) > 3 else "")
+        w.verdict, w.reason = "keep", f"ignored local files: {shown}"
+    elif w.recently_active:
+        w.verdict, w.reason = "keep", f"used in the last {ACTIVE_DAYS} days"
     else:
         w.verdict, w.reason = "safe", "clean and merged into main"
 
 
-def inspect(repo: Path, git: Runner = run_git, sizes: bool = True, main_branch: str = MAIN_BRANCH) -> list[Worktree]:
+ACTIVE_DAYS = 3
+
+
+def parse_status(out: str) -> tuple[list[str], list[str]]:
+    """`git status --porcelain --ignored=matching` -> (changed / untracked lines, ignored paths)."""
+    changed, ignored = [], []
+    for ln in out.splitlines():
+        if not ln.strip():
+            continue
+        if ln.startswith("!! "):
+            ignored.append(ln[3:].strip().strip('"'))
+        else:
+            changed.append(ln)
+    return changed, ignored
+
+
+# Ignored tool caches / environments that rebuild themselves. Used only to decide whether a worktree's
+# ignored files are throwaway; they are not sized as their own category.
+REGEN_EXTRA = {".venv", "venv", ".gradle", ".kotlin", ".vite", ".turbo", ".next", ".parcel-cache",
+               ".mypy_cache", ".ruff_cache", ".eslintcache"}
+REGEN_SUFFIX = (".tsbuildinfo", ".pyc")
+REGEN_PATHS = ("src-tauri/gen/schemas",)  # written by every tauri build
+
+
+def is_regenerable(rel: str, root: Path) -> bool:
+    """An ignored path that sits in (or is) a build-output / cache folder (JUNK_NAMES, REGEN_EXTRA,
+    Tauri's gen/schemas) or is a build cache file. A `target` folder counts only beside a Cargo.toml,
+    the same rule as scan_tree. Anything else (data/, .env, *.db, logs, backups) is local state."""
+    norm = rel.replace("\\", "/").rstrip("/")
+    if norm.lower().endswith(REGEN_SUFFIX) or any(norm.endswith(p) or f"{p}/" in norm for p in REGEN_PATHS):
+        return True
+    parts = [x for x in norm.split("/") if x]
+    for i, part in enumerate(parts):
+        if part.lower() in REGEN_EXTRA:
+            return True
+        cat = JUNK_NAMES.get(part.lower())
+        if cat == "Tauri / cargo target" and not (root.joinpath(*parts[:i]) / "Cargo.toml").is_file():
+            continue
+        if cat:
+            return True
+    return False
+
+
+def _worktree_gitdir(root: Path) -> Optional[Path]:
+    """The admin folder (.git/worktrees/<name>) a linked worktree's `.git` file points at."""
+    g = root / ".git"
+    try:
+        if g.is_dir():
+            return g
+        txt = g.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if not txt.startswith("gitdir:"):
+        return None
+    p = Path(txt[len("gitdir:"):].strip())
+    return p if p.is_absolute() else (root / p)
+
+
+def recently_active(root: Path, cutoff: float, nested: frozenset[str] = frozenset()) -> bool:
+    """True when the worktree's HEAD / index / reflog, or any file outside the regenerable folders and
+    .git, changed after `cutoff`. Stops at the first hit."""
+    gd = _worktree_gitdir(root)
+    if gd is not None:
+        for name in ("HEAD", "index", "logs/HEAD"):
+            try:
+                if (gd / name).stat().st_mtime > cutoff:
+                    return True
+            except OSError:
+                pass
+    stack = [str(root)]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        for e in entries:
+            if _is_link(e):
+                continue
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if e.name in NO_DESCEND or e.name.lower() in JUNK_NAMES:
+                        continue
+                    if os.path.normcase(os.path.abspath(e.path)) in nested:
+                        continue
+                    stack.append(e.path)
+                elif e.stat(follow_symlinks=False).st_mtime > cutoff:
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def inspect(repo: Path, git: Runner = run_git, sizes: bool = True, main_branch: str = MAIN_BRANCH,
+            now: Optional[float] = None, active_days: int = ACTIVE_DAYS) -> list[Worktree]:
     code, out = git(["worktree", "list", "--porcelain"], repo)
     if code != 0:
         raise RuntimeError(f"git worktree list failed: {redact(out.strip())[:200]}")
     trees = parse_worktrees(out)
     norm = {os.path.normcase(os.path.abspath(t.path)) for t in trees}
+    cutoff = (time.time() if now is None else now) - active_days * 86400
     for w in trees:
         p = Path(w.path)
         w.exists = p.is_dir()
         w.drive = (p.drive or "").upper()
+        here = os.path.normcase(os.path.abspath(w.path))
+        nested = frozenset(n for n in norm if n != here and n.startswith(here + os.sep))
         if w.exists and not w.bare:
-            code, out = git(["status", "--porcelain", "--untracked-files=normal"], p)
+            code, out = git(["status", "--porcelain", "--untracked-files=normal", "--ignored=matching"], p)
             if code == 0:
-                lines = [ln for ln in out.splitlines() if ln.strip()]
-                w.dirty, w.dirty_count = bool(lines), len(lines)
+                changed, ignored = parse_status(out)
+                w.dirty, w.dirty_count = bool(changed), len(changed)
+                w.ignored_local = [
+                    x for x in ignored
+                    if not is_regenerable(x, p)
+                    and os.path.normcase(os.path.abspath(p / x.rstrip("/"))) not in nested
+                ]
             if w.head:
                 code, _ = git(["merge-base", "--is-ancestor", w.head, main_branch], repo)
                 w.merged = True if code == 0 else False if code == 1 else None
         if w.exists and sizes:
-            here = os.path.normcase(os.path.abspath(w.path))
-            nested = frozenset(n for n in norm if n != here and n.startswith(here + os.sep))
             s = scan_tree(p, nested)
             w.bytes, w.junk, w.linked = s.total, s.junk, s.linked
         classify(w)
+        if w.verdict == "safe":
+            # Only a would-be-safe tree is walked for activity (a fresh session sits at main's tip).
+            w.recently_active = recently_active(p, cutoff, nested)
+            if w.recently_active:
+                w.verdict, w.reason = "keep", f"used in the last {active_days} days"
     return trees
 
 
@@ -372,8 +493,10 @@ def to_markdown(rep: dict) -> str:
     hdr = ["| Worktree | Drive | Branch | Size | Merged into main | Uncommitted | Why |", "|---|---|---|---|---|---|---|"]
     L.append(f"## Safe to remove after Nic's OK ({len(safe)}, {gb(rep['safeBytes'])})")
     L.append("")
-    L.append("Clean and already merged into main. Remove with `git worktree remove <path>` only after Nic says yes, "
-             "and only once no Claude session or app is still working in it (locked worktrees are always kept).")
+    L.append(f"Clean, already merged into main, no gitignored local files outside build folders (data/, .env, "
+             f"*.db would be deleted with the folder), and nothing in it changed in the last {ACTIVE_DAYS} days. "
+             "Remove with `git worktree remove <path>` only after Nic says yes, and only once no Claude session "
+             "or app is still working in it (locked worktrees are always kept).")
     L.append("")
     if safe:
         L += hdr + [_row(w) for w in sorted(safe, key=lambda w: -w["bytes"])]

@@ -2,10 +2,12 @@
 
   * GET /api/dev-drive/report        the last report as JSON (+ its markdown); `?format=md` = markdown.
     Token-gated like every /api route (server.py ZeroTrustMiddleware).
-  * A monthly loop (the real gateway process only, see server.py lifespan): at the first check of a
-    new month it re-runs scripts/dev_drive_report.py and keeps one shared-store reminder
-    ("G: is X GB used, cleanup report ready", repeat monthly, the 1st at 10:00) up to date. The
-    reminder fires through the app's normal reminder scheduler on whichever device is open.
+  * A monthly loop (the real gateway process only, see server.py lifespan): in the last few hours
+    before the reminder is due (or at the first check of a new month) it re-runs
+    scripts/dev_drive_report.py in a separate below-normal-priority process and keeps one
+    shared-store reminder ("G: is X GB used, cleanup report ready", repeat monthly, the 1st at
+    10:00) up to date. The reminder fires through the app's normal reminder scheduler on whichever
+    device is open.
 
 Nothing here deletes, prunes or moves anything; the report lists what could go, and Nic removes it by
 hand after saying yes. Deleting the reminder in the app turns it off for good (a soft-deleted row is
@@ -14,7 +16,10 @@ never recreated).
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -30,8 +35,14 @@ DOCS_REPORTS = ROOT / "docs" / "reports"
 REMINDER_ID = "dev-drive-monthly"
 REMINDER_HOUR = 10
 CHECK_EVERY_S = 6 * 3600
+# Refresh this long before the reminder is due. Equal to the check interval, so one check always
+# lands in the window and the reminder never fires with last month's numbers.
+REFRESH_LEAD_S = CHECK_EVERY_S
 FIRST_DELAY_S = 600  # let the startup task finish before walking the drive
-REPORT_LINK = "/api/dev-drive/report?format=md"
+GENERATE_TIMEOUT_S = 3600
+REPORT_PATH = "/api/dev-drive/report?format=md"
+# Loopback needs no gateway token, so this opens in a browser on the PC as it is.
+REPORT_LINK = f"http://127.0.0.1:{os.environ.get('GATEWAY_PORT', '8080')}{REPORT_PATH}"
 
 _lock = threading.Lock()
 _stop = threading.Event()
@@ -105,16 +116,25 @@ def reminder_body(headline: str, due_ms: int) -> dict:
         "dueAt": due_ms,
         "repeat": "monthly",
         "source": "local",
-        "notes": f"Dev drive cleanup report: {REPORT_LINK} (also docs/reports/). Nothing is removed "
-                 "automatically; worktrees and build folders go only after you say yes. Delete this "
-                 "reminder to turn it off.",
+        "notes": f"Dev drive cleanup report, on this PC: {REPORT_LINK} (or the file {DIR / 'last.md'}; "
+                 "copies in docs/reports/). Nothing is removed automatically; worktrees and build folders "
+                 "go only after you say yes. Delete this reminder to turn it off.",
     }
 
 
-def ensure_reminder(headline: str, now: Optional[datetime] = None, cc: Any = None) -> str:
-    """Create or refresh the monthly reminder. Returns "created", "updated" or "off" (Nic deleted it)."""
+def _cc(cc: Any) -> Any:
     if cc is None:
         import command_center_api as cc
+    return cc
+
+
+def ensure_reminder(headline: str, now: Optional[datetime] = None, cc: Any = None) -> str:
+    """Create or refresh the monthly reminder. Returns "created", "updated" or "off" (Nic deleted it).
+
+    The row goes through the store's own reminders validator and vault hook, like a reminder made
+    in the app. A refresh changes only the words: dueAt / firedAt / dismissed / repeat stay as the
+    app (or Nic) left them, so a reminder Nic dismissed or moved is not brought back."""
+    cc = _cc(cc)
     now = now or datetime.now()
     with cc._db_lock, cc.db() as c:
         r = c.execute("SELECT * FROM items WHERE id=? AND collection='reminders'", (REMINDER_ID,)).fetchone()
@@ -124,31 +144,73 @@ def ensure_reminder(headline: str, now: Optional[datetime] = None, cc: Any = Non
         if r is not None:
             data = json.loads(r["data"])
             body = reminder_body(headline, int(data.get("dueAt") or 0))
-            data.update(title=body["title"], notes=body["notes"])  # keep dueAt / firedAt / repeat as the app left them
+            data = cc._validated("reminders", {**data, "title": body["title"], "notes": body["notes"]})
             c.execute("UPDATE items SET data=?, updated=? WHERE id=?", (json.dumps(data), ts, REMINDER_ID))
-            return "updated"
-        due = int(next_first_of_month(now).timestamp() * 1000)
-        c.execute(
-            "INSERT INTO items(id,collection,data,created,updated,deleted) VALUES(?,'reminders',?,?,?,0)",
-            (REMINDER_ID, json.dumps(reminder_body(headline, due)), ts, ts),
-        )
-        return "created"
+            result = "updated"
+        else:
+            due = int(next_first_of_month(now).timestamp() * 1000)
+            data = cc._validated("reminders", reminder_body(headline, due))
+            c.execute(
+                "INSERT INTO items(id,collection,data,created,updated,deleted) VALUES(?,'reminders',?,?,?,0)",
+                (REMINDER_ID, json.dumps(data), ts, ts),
+            )
+            result = "created"
+    cc._upsert_vault_text(REMINDER_ID, "reminders", data, False)  # outside _db_lock: it takes it itself
+    return result
 
 
-def due_for_refresh(rep: Optional[dict], now: Optional[float] = None) -> bool:
-    """A new report at the first check of each calendar month (or when there is none)."""
+def reminder_due_ms(cc: Any = None) -> Optional[int]:
+    """The live reminder's dueAt (ms), or None when there is none / Nic deleted it."""
+    cc = _cc(cc)
+    try:
+        with cc.db() as c:
+            r = c.execute("SELECT data, deleted FROM items WHERE id=? AND collection='reminders'", (REMINDER_ID,)).fetchone()
+    except Exception:
+        return None
+    if r is None or r["deleted"]:
+        return None
+    try:
+        due = json.loads(r["data"]).get("dueAt")
+    except ValueError:
+        return None
+    return int(due) if isinstance(due, (int, float)) and due > 0 else None
+
+
+def due_for_refresh(rep: Optional[dict], now: Optional[float] = None, due_ms: Optional[int] = None) -> bool:
+    """A new report when there is none, when the reminder is within REFRESH_LEAD_S of ringing (or
+    past it) and the report predates that window, or at the first check of a new calendar month."""
     if not rep or not rep.get("report"):
         return True
     at = float(rep["report"].get("generatedAt") or 0)
     now = time.time() if now is None else now
+    if due_ms:
+        window = due_ms / 1000 - REFRESH_LEAD_S
+        if now >= window and at < window:
+            return True
     return time.strftime("%Y-%m", time.localtime(at)) != time.strftime("%Y-%m", time.localtime(now))
 
 
-def tick(generate: Optional[Callable[[], dict]] = None, cc: Any = None) -> Optional[str]:
+def generate_in_subprocess(timeout: float = GENERATE_TIMEOUT_S, repo: Path = ROOT) -> dict:
+    """Walk the drive in a separate, below-normal-priority process so the scan's IO and the GIL
+    stay out of the gateway (Tony's turns)."""
+    flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    with tempfile.TemporaryDirectory(prefix="dev-drive-") as tmp:
+        out = Path(tmp) / "report.json"
+        p = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "dev_drive_report.py"), "--repo", str(repo), "--json", str(out),
+             "--out", str(Path(tmp) / "report.md")],
+            capture_output=True, text=True, errors="replace", timeout=timeout, creationflags=flags,
+        )
+        if p.returncode != 0 or not out.is_file():
+            raise RuntimeError(f"dev_drive_report.py exited {p.returncode}: {(p.stderr or '').strip()[-200:]}")
+        return json.loads(out.read_text(encoding="utf-8"))
+
+
+def tick(generate: Optional[Callable[[], dict]] = None, cc: Any = None, now: Optional[float] = None) -> Optional[str]:
     mod = _report_mod()
-    if not due_for_refresh(load_report()):
+    if not due_for_refresh(load_report(), now=now, due_ms=reminder_due_ms(cc)):
         return None
-    rep = (generate or mod.generate)()
+    rep = (generate or generate_in_subprocess)()
     save_report(rep, mod.to_markdown(rep))
     return ensure_reminder(mod.headline(rep), cc=cc)
 

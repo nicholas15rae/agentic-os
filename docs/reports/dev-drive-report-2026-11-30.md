@@ -1,40 +1,39 @@
 # Dev drive cleanup report
 
-Generated 2026-11-30 22:26 by `scripts/dev_drive_report.py`. **Read-only:** nothing was deleted, pruned or moved. Every removal waits for Nic's OK and is done by hand.
+Generated 2026-11-30 22:35 by `scripts/dev_drive_report.py`. **Read-only:** nothing was deleted, pruned or moved. Every removal waits for Nic's OK and is done by hand.
 
-**G:** 219.2 GB used of 299.9 GB (80.7 GB free).
+**G:** 220.8 GB used of 299.9 GB (79.1 GB free).
 
-## Safe to remove after Nic's OK (12, 92.6 GB)
+## Safe to remove after Nic's OK (0, 0.0 GB)
 
-Clean and already merged into main. Remove with `git worktree remove <path>` only after Nic says yes, and only once no Claude session or app is still working in it (locked worktrees are always kept).
+Clean, already merged into main, no gitignored local files outside build folders (data/, .env, *.db would be deleted with the folder), and nothing in it changed in the last 3 days. Remove with `git worktree remove <path>` only after Nic says yes, and only once no Claude session or app is still working in it (locked worktrees are always kept).
 
-| Worktree | Drive | Branch | Size | Merged into main | Uncommitted | Why |
-|---|---|---|---|---|---|---|
-| `G:/agentic os/.claude/worktrees/tony-vision-point-ask-714932` | G: | `claude/tony-vision-point-ask-714932` | 21.4 GB | yes | no | clean and merged into main |
-| `G:/agentic-os-engine` | G: | `section-26-engine` | 20.7 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/lock-screen-quick-launch-002884` | G: | `(detached 2c4a3791)` | 17.2 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-06e82e` | G: | `claude/phone-apk-agentic-os-764f34` | 12.0 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-fa7d52` | G: | `claude/gabagoul-section-status-225cdd` | 11.9 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/merge-honesty` | G: | `merge/tony-honesty-into-main` | 7.6 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/director-media-mcp` | G: | `feat/director-media-mcp` | 1.1 GB | yes | no | clean and merged into main |
-| `F:/claude-scratch/merge-director` | F: | `merge/director-into-trading` | 0.6 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/p0-leaks` | G: | `fix/isolation-p0-leaks` | 0.0 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/dev-server-guard` | G: | `fix/dev-server-guard` | 0.0 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/wf_35974d1d-64d-323` | G: | `worktree-wf_35974d1d-64d-323` | 0.0 GB | yes | no | clean and merged into main |
-| `G:/agentic os/.claude/worktrees/live-225247b` | G: | `(detached 83c20156)` | 0.0 GB | yes | no | clean and merged into main |
+_None._
 
-## Keep (dirty / unmerged) (36)
+## Keep (dirty / unmerged) (52)
 
 | Worktree | Drive | Branch | Size | Merged into main | Uncommitted | Why |
 |---|---|---|---|---|---|---|
 | `G:/agentic os` | G: | `main` | 99.3 GB | yes | yes (1) | main checkout |
 | `G:/agentic os/.claude/worktrees/tony-live-test-fixes-5d85d5` | G: | `claude/login-widget-navigation-8ae672` | 43.4 GB | yes | yes (2) | dirty (2 uncommitted changes) |
+| `G:/agentic os/.claude/worktrees/tony-vision-point-ask-714932` | G: | `claude/tony-vision-point-ask-714932` | 21.4 GB | yes | no | ignored local files: audit/audit.log, backups/command-center/, data/command-center/, ... |
+| `G:/agentic-os-engine` | G: | `section-26-engine` | 20.7 GB | yes | no | ignored local files: audit/audit.log, backups/command-center/, data/command-center/, ... |
+| `G:/agentic os/.claude/worktrees/lock-screen-quick-launch-002884` | G: | `(detached 2c4a3791)` | 17.2 GB | yes | no | ignored local files: audit/audit.log, backups/command-center/, command center/src-tauri/gen/android/.tauri/, ... |
+| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-06e82e` | G: | `claude/phone-apk-agentic-os-764f34` | 12.0 GB | yes | no | ignored local files: backups/command-center/, command center/src-tauri/gen/android/.tauri/, command center/src-tauri/gen/android/app/build/, ... |
+| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-fa7d52` | G: | `claude/gabagoul-section-status-225cdd` | 11.9 GB | yes | no | ignored local files: audit/audit.log, backups/command-center/, data/command-center/, ... |
 | `G:/agentic os/.claude/worktrees/per-agent-voices-comms-82ff52` | G: | `claude/phone-quick-access-tony-88ad6b` | 8.2 GB | yes | yes (1) | dirty (1 uncommitted change) |
 | `G:/agentic os/.claude/worktrees/tony-latency-cached-stats-874357` | G: | `claude/gabagoul-section-pass-e3ade8` | 8.1 GB | no | yes (1) | dirty (1 uncommitted change) |
-| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-2` | G: | `section-pass-never-speak` | 0.0 GB | no | yes (5) | locked |
+| `G:/agentic os/.claude/worktrees/merge-honesty` | G: | `merge/tony-honesty-into-main` | 7.6 GB | yes | no | ignored local files: audit/audit.log, backups/command-center/, data/command-center/, ... |
+| `G:/agentic os/.claude/worktrees/director-media-mcp` | G: | `feat/director-media-mcp` | 1.1 GB | yes | no | used in the last 3 days |
+| `F:/claude-scratch/merge-director` | F: | `merge/director-into-trading` | 0.6 GB | yes | no | used in the last 3 days |
+| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-2` | G: | `(detached 70673c18)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
+| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-8` | G: | `section-pass-agent-fence` | 0.0 GB | no | yes (1) | locked |
 | `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-3` | G: | `(detached 565dd17d)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
-| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-4` | G: | `section-pass-disk-startup-report` | 0.0 GB | no | yes (4) | locked |
-| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-1` | G: | `section-pass-just-listen` | 0.0 GB | no | yes (9) | locked |
+| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-4` | G: | `(detached 57a4a094)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
+| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-9` | G: | `section-pass-disk-startup-report` | 0.0 GB | no | yes (7) | locked |
+| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-10` | G: | `section-pass-just-listen` | 0.0 GB | no | yes (7) | locked |
+| `G:/agentic os/.claude/worktrees/wf_6574a2e8-67b-1` | G: | `(detached e0eeb7a7)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
+| `G:/agentic os/.claude/worktrees/wf_0110c3d3-1b2-4` | G: | `ui-p1/fix` | 0.0 GB | no | yes (15) | locked |
 | `G:/agentic os/.claude/worktrees/wf_b897168d-a39-25` | G: | `(detached e2d9cedd)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
 | `G:/agentic os/.claude/worktrees/ui-mobile-pass` | G: | `ui-mobile-pass` | 0.0 GB | no | no | unmerged (HEAD not in main) |
 | `G:/agentic os/.claude/worktrees/wf_0110c3d3-1b2-1` | G: | `(detached a9e0c3b9)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
@@ -59,7 +58,11 @@ Clean and already merged into main. Remove with `git worktree remove <path>` onl
 | `G:/agentic os/.claude/worktrees/wf_b897168d-a39-1` | G: | `(detached 67bce1f2)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
 | `G:/agentic os/.claude/worktrees/wf_b897168d-a39-11` | G: | `(detached 39aae804)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
 | `G:/agentic os/.claude/worktrees/wf_b897168d-a39-9` | G: | `(detached f2c29335)` | 0.0 GB | no | no | unmerged (HEAD not in main) |
+| `G:/agentic os/.claude/worktrees/p0-leaks` | G: | `fix/isolation-p0-leaks` | 0.0 GB | yes | no | ignored local files: backups/command-center/, data/command-center/, data/memory.db |
+| `G:/agentic os/.claude/worktrees/dev-server-guard` | G: | `fix/dev-server-guard` | 0.0 GB | yes | no | used in the last 3 days |
+| `G:/agentic os/.claude/worktrees/wf_35974d1d-64d-323` | G: | `worktree-wf_35974d1d-64d-323` | 0.0 GB | yes | no | used in the last 3 days |
 | `G:/agentic os/.claude/worktrees/wf_35974d1d-64d-318` | G: | `fix/thoughtform-pipeline-hardening` | 0.0 GB | yes | yes (11) | dirty (11 uncommitted changes) |
+| `G:/agentic os/.claude/worktrees/live-225247b` | G: | `(detached 83c20156)` | 0.0 GB | yes | no | ignored local files: command center/src-tauri/gen/ |
 | `G:/agentic os/.claude/worktrees/wf_35974d1d-64d-319` | G: | `worktree-wf_35974d1d-64d-319` | 0.0 GB | yes | yes (60) | dirty (60 uncommitted changes) |
 | `C:/Users/nicho/AppData/Local/os.agentic.commandcenter/claude-worktrees/fix-5c2ed40c` | C: | `fix/5c2ed40c` | 0.0 GB | yes | yes (2) | dirty (2 uncommitted changes) |
 | `C:/Users/nicho/AppData/Local/os.agentic.commandcenter/claude-worktrees/fix-286a7426` | C: | `fix/286a7426` | 0.0 GB | yes | yes (1) | dirty (1 uncommitted change) |
@@ -82,20 +85,20 @@ Largest (50 MB and up):
 |---|---|---|---|---|
 | `G:/agentic os` | `command center/src-tauri/target` | Tauri / cargo target | 72.4 GB | keep |
 | `G:/agentic os/.claude/worktrees/tony-live-test-fixes-5d85d5` | `command center/src-tauri/target` | Tauri / cargo target | 41.1 GB | keep |
-| `G:/agentic os/.claude/worktrees/tony-vision-point-ask-714932` | `command center/src-tauri/target` | Tauri / cargo target | 21.4 GB | safe |
-| `G:/agentic-os-engine` | `command center/src-tauri/target` | Tauri / cargo target | 20.1 GB | safe |
-| `G:/agentic os/.claude/worktrees/lock-screen-quick-launch-002884` | `command center/src-tauri/target` | Tauri / cargo target | 15.4 GB | safe |
-| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-fa7d52` | `command center/src-tauri/target` | Tauri / cargo target | 11.3 GB | safe |
-| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-06e82e` | `command center/src-tauri/target` | Tauri / cargo target | 10.3 GB | safe |
-| `G:/agentic os/.claude/worktrees/merge-honesty` | `command center/src-tauri/target` | Tauri / cargo target | 7.6 GB | safe |
+| `G:/agentic os/.claude/worktrees/tony-vision-point-ask-714932` | `command center/src-tauri/target` | Tauri / cargo target | 21.4 GB | keep |
+| `G:/agentic-os-engine` | `command center/src-tauri/target` | Tauri / cargo target | 20.1 GB | keep |
+| `G:/agentic os/.claude/worktrees/lock-screen-quick-launch-002884` | `command center/src-tauri/target` | Tauri / cargo target | 15.4 GB | keep |
+| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-fa7d52` | `command center/src-tauri/target` | Tauri / cargo target | 11.3 GB | keep |
+| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-06e82e` | `command center/src-tauri/target` | Tauri / cargo target | 10.3 GB | keep |
+| `G:/agentic os/.claude/worktrees/merge-honesty` | `command center/src-tauri/target` | Tauri / cargo target | 7.6 GB | keep |
 | `G:/agentic os/.claude/worktrees/tony-latency-cached-stats-874357` | `command center/src-tauri/target` | Tauri / cargo target | 7.5 GB | keep |
 | `G:/agentic os/.claude/worktrees/tony-latency-cached-stats-874357` | `command center/node_modules` | node_modules | 0.6 GB | keep |
 | `G:/agentic os/.claude/worktrees/per-agent-voices-comms-82ff52` | `command center/node_modules` | node_modules | 0.6 GB | keep |
 | `G:/agentic os` | `command center/node_modules` | node_modules | 0.5 GB | keep |
-| `G:/agentic os/.claude/worktrees/director-media-mcp` | `command center/node_modules` | node_modules | 0.5 GB | safe |
-| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-fa7d52` | `command center/node_modules` | node_modules | 0.5 GB | safe |
-| `G:/agentic-os-engine` | `command center/node_modules` | node_modules | 0.5 GB | safe |
-| `F:/claude-scratch/merge-director` | `command center/node_modules` | node_modules | 0.5 GB | safe |
+| `G:/agentic os/.claude/worktrees/director-media-mcp` | `command center/node_modules` | node_modules | 0.5 GB | keep |
+| `G:/agentic os/.claude/worktrees/gabagoul-functional-pass-fa7d52` | `command center/node_modules` | node_modules | 0.5 GB | keep |
+| `G:/agentic-os-engine` | `command center/node_modules` | node_modules | 0.5 GB | keep |
+| `F:/claude-scratch/merge-director` | `command center/node_modules` | node_modules | 0.5 GB | keep |
 
 Skipped 10 junction / symlink folder(s) (e.g. node_modules linked to the main tree): they hold no data of their own.
 

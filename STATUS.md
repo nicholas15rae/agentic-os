@@ -1,4 +1,4 @@
-﻿# STATUS
+# STATUS
 
 Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
@@ -572,7 +572,7 @@ _Refreshed 2026-12-01 12:57 by `python scripts/update_status.py`._
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/tony-trading-watch-review` | 43 | `e951ea0` 2026-12-01 test(trading-watch): toggle phrases never parse as an OS-control in... | 1 files |
+| `fix/tony-trading-watch-review` | 44 | `7210502` 2026-12-01 docs(status): trading watch review on fix/tony-trading-watch-review | clean |
 | `fix/duplicate-operations-mode` | 39 | `fb9fef7` 2026-12-01 docs(status): refresh branch block (duplicate Operations mode fix) | clean |
 | `fix/duplicate-operations-mode-review` | 39 | `fb9fef7` 2026-12-01 docs(status): refresh branch block (duplicate Operations mode fix) | 2 files |
 | `fix/tony-trading-watch` | 40 | `e2d3a8e` 2026-12-01 docs(status): trading watch (fix pass item 4) on fix/tony-trading-w... | clean |

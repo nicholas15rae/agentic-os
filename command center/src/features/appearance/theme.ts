@@ -158,6 +158,9 @@ export function cardColor(t: Pick<ThemeTokens, "cardStyle" | "canvas">): string 
 }
 const CARD_HEX = "#181c26";
 
+/** Would resolveTokens keep `accent` on these cards (instead of swapping in the shipped one)? Pure. */
+export const accentReadable = (accent: string, t: Pick<ThemeTokens, "cardStyle" | "canvas">): boolean => contrast(accent, cardColor(t)) >= MIN_SOFT_CONTRAST;
+
 /**
  * DEFAULT_TOKENS with each layer laid on top (later wins), validated, and never unreadable: each
  * text / accent colour that loses contrast with the cards (and, for body text, the background)
@@ -170,7 +173,7 @@ export function resolveTokens(...layers: (TokenPatch | null | undefined)[]): The
   if (!ok(t.ink, MIN_TEXT_CONTRAST)) t.ink = DEFAULT_TOKENS.ink;
   if (!ok(t.ink2, MIN_SOFT_CONTRAST)) t.ink2 = DEFAULT_TOKENS.ink2;
   if (!ok(t.ink3, MIN_FAINT_CONTRAST)) t.ink3 = DEFAULT_TOKENS.ink3;
-  for (const k of ["accent", "accentLight", "accent2"] as const) if (contrast(t[k], on) < MIN_SOFT_CONTRAST) t[k] = DEFAULT_TOKENS[k];
+  for (const k of ["accent", "accentLight", "accent2"] as const) if (!accentReadable(t[k], t)) t[k] = DEFAULT_TOKENS[k];
   // A default text colour on a background picked for other text: keep the shipped background.
   if (contrast(t.ink, t.canvas) < MIN_SOFT_CONTRAST) t.canvas = DEFAULT_TOKENS.canvas;
   return t;

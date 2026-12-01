@@ -1,5 +1,5 @@
 import { useAppearance, themeOf } from "./appearance-store";
-import { DEFAULT_TOKENS, resolveTokens, tokensToCss, type ThemeTokens } from "./theme";
+import { DEFAULT_TOKENS, accentReadable, resolveTokens, tokensToCss, type ThemeTokens } from "./theme";
 import { useNav } from "@/stores/nav";
 import { useSettings } from "@/stores/settings";
 import { useLayout } from "@/core/widgets/layout-store";
@@ -7,7 +7,7 @@ import { activeLook, lookTokens, shownPageLook, ultraGlassVars } from "@/core/wi
 
 /**
  * Applies the look in force (theme → app-wide edits → this section's overrides → the shown named
- * page's accent, Section 23.4) as CSS variables on <html>, plus the ultra-glass opacity (Settings →
+ * page's accent and card glass, Section 23.4) as CSS variables on <html>, plus the ultra-glass opacity (Settings →
  * Ultra glass, or the shown page's own), again whenever any of them, the section or the page
  * changes. Returns the uninstaller.
  */
@@ -19,7 +19,10 @@ export function installAppearance(): () => void {
     const s = useAppearance.getState();
     const section = useNav.getState().section;
     const look = shownPageLook(section, activeLook(useLayout.getState()));
-    const t = resolveTokens(themeOf(s).tokens, s.app, s.pages[section], lookTokens(look));
+    const layers = [themeOf(s).tokens, s.app, s.pages[section]];
+    // A page accent the cards can't show is dropped, so the app-wide accent stays (not the shipped one).
+    const base = look?.accent ? resolveTokens(...layers) : null;
+    const t = resolveTokens(...layers, lookTokens(look, (hex) => !base || accentReadable(hex, base)));
     const key = JSON.stringify(t);
     if (key !== last) {
       last = key;

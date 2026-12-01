@@ -273,12 +273,23 @@ describe("Section 23.4: per-page looks", () => {
     expect(d.pages[1].look).toEqual({ accent: "#abcdef", glassOpacity: 55 });
   });
 
-  it("applies only while the named pages' section is on screen; only the accent is a token", () => {
+  it("applies only while the named pages' section is on screen; accent and card glass are tokens", () => {
     const look = { accent: "#abcdef", glassOpacity: 55 };
     expect(shownPageLook("command", look)).toBe(look);
     expect(shownPageLook("trading", look)).toBeNull();
     expect(lookTokens(look)).toEqual({ accent: "#abcdef" });
     expect(lookTokens({ glassOpacity: 3 })).toBeUndefined();
+    expect(lookTokens({ cardGlass: 30, glassOpacity: 3 })).toEqual({ glassAlpha: 0.3 });
+  });
+
+  it("card glass is kept and clamped like the ultra glass", () => {
+    expect(sanitizePageLook({ cardGlass: 140 })).toEqual({ cardGlass: 100 });
+    expect(setPageLook(two, "a", { cardGlass: 12.4 }).pages[0].look).toEqual({ cardGlass: 12 });
+  });
+
+  it("a page accent the cards can't show is left out of the token layer", () => {
+    expect(lookTokens({ accent: "#111111", cardGlass: 50 }, (hex) => hex !== "#111111")).toEqual({ glassAlpha: 0.5 });
+    expect(lookTokens({ accent: "#111111" }, () => false)).toBeUndefined();
   });
 
   it("ultra-glass variables are exactly the ones Settings → Ultra glass always wrote", () => {

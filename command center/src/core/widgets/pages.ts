@@ -15,7 +15,7 @@ export interface LayoutPage {
   wallpaper?: string | null;
   /** One of Tony's modes: switching to that mode opens this page, and opening it switches mode. */
   mode?: string | null;
-  /** Section 23.4 (per-page looks): this page's own accent and ultra-glass opacity, while it is shown. */
+  /** Section 23.4 (per-page looks): this page's own accent, card glass and ultra-glass opacity, while it is shown. */
   look?: PageLook | null;
 }
 
@@ -23,9 +23,13 @@ export interface LayoutPage {
 export interface PageLook {
   /** Accent colour (#rrggbb), laid over the theme like any Appearance override. */
   accent?: string;
-  /** Ultra-glass opacity 0–100 %, in place of Settings → Ultra glass. */
+  /** Ultra-glass opacity 0–100 %, in place of Settings → Ultra glass (widgets framed "Ultra glass"). */
   glassOpacity?: number;
+  /** Card glass opacity 0–100 %, in place of Appearance → Glass opacity (every glass / solid card). */
+  cardGlass?: number;
 }
+
+const pct = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(100, Math.max(0, v))) : undefined);
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
 
@@ -35,7 +39,10 @@ export function sanitizePageLook(raw: unknown): PageLook | null {
   const r = raw as Record<string, unknown>;
   const out: PageLook = {};
   if (typeof r.accent === "string" && HEX6.test(r.accent)) out.accent = r.accent.toLowerCase();
-  if (typeof r.glassOpacity === "number" && Number.isFinite(r.glassOpacity)) out.glassOpacity = Math.round(Math.min(100, Math.max(0, r.glassOpacity)));
+  const glass = pct(r.glassOpacity);
+  if (glass !== undefined) out.glassOpacity = glass;
+  const card = pct(r.cardGlass);
+  if (card !== undefined) out.cardGlass = card;
   return Object.keys(out).length ? out : null;
 }
 
@@ -68,8 +75,18 @@ export const PAGES_SECTION = "command";
 /** The named page's look, only while its section is on screen. Pure. */
 export const shownPageLook = (section: string, look: PageLook | null): PageLook | null => (section === PAGES_SECTION ? look : null);
 
-/** A page look as an Appearance layer: only the accent is a token (glass opacity is Ultra glass). Pure. */
-export const lookTokens = (look: PageLook | null): { accent: string } | undefined => (look?.accent ? { accent: look.accent } : undefined);
+/**
+ * A page look as an Appearance layer: the accent and the card glass (glassAlpha) are tokens; the
+ * ultra-glass opacity is the --ultra-* variables (ultraGlassVars). `readable` vets the accent
+ * (features/appearance/theme.ts accentReadable): a low-contrast page accent is left out, so the
+ * app-wide accent stays instead of the shipped one. Pure.
+ */
+export function lookTokens(look: PageLook | null, readable: (hex: string) => boolean = () => true): { accent?: string; glassAlpha?: number } | undefined {
+  const out: { accent?: string; glassAlpha?: number } = {};
+  if (look?.accent && readable(look.accent)) out.accent = look.accent;
+  if (look?.cardGlass !== undefined) out.glassAlpha = look.cardGlass / 100;
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** The --ultra-* variables for an ultra-glass opacity of 0–100 % (Settings → Ultra glass, or a page's own). Pure. */
 export function ultraGlassVars(opacity: number): Record<string, string> {

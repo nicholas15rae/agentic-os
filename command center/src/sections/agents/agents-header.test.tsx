@@ -90,6 +90,8 @@ describe("Agents chat: framed top, own viewport, top fade", () => {
     expect(zone).toBeLessThan(fade);
     expect(fade).toBeLessThan(first);
     expect(out).toContain("chat-top-fade");
+    // The scroll viewport is marked, so a new turn scrolls it and never the phone's page (scroll-end.ts).
+    expect(out.match(/<div[^>]*aria-label="Conversation"[^>]*>/)?.[0]).toContain("data-log-viewport");
     // The card clips to its rounded corners; the viewport scrolls itself.
     expect(out.match(/<div class="([^"]*)" data-agents-chat/)?.[1]).toContain("overflow-hidden");
     expect(out).toContain("Auto-route");

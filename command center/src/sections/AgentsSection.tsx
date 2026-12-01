@@ -177,7 +177,7 @@ export function AgentChat() {
       </div>
       {/* Phone: the log scrolls only after a tap, so a thumb drag over it scrolls the page (ScrollZone).
           Its own viewport: a sticky fade at the top so a scrolled message fades out under the edge. */}
-      <ScrollZone className="min-h-0 flex-1 px-4 pb-4 pt-0 md:px-5" data-no-hold label="Conversation">
+      <ScrollZone className="min-h-0 flex-1 px-4 pb-4 pt-0 md:px-5" data-no-hold data-log-viewport label="Conversation">
         <div aria-hidden className="chat-top-fade -mx-4 mb-3 md:-mx-5" data-chat-top-fade />
         {hasReports && (
           <div className="mb-4">

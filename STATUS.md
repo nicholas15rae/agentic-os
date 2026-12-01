@@ -7,6 +7,7 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 
 - **Built:** the Agents top controls sit in one dark frosted bar (`glass-controls`, token `--cc-controls-bg`; near-solid in phone-lite) with two groups: thread tabs (+ Frozen), then Agent Chatter / Agent Log / Something's off / Skills & MCP / Clear. Below md the switches wrap on their own row under the tabs; from md up they sit at the right. Labels bold, no faint ink-3. The conversation card has a header strip (thread name + count), its own scroll viewport with a sticky top fade (`chat-top-fade`, token `--cc-chat-bg`, also used by `glass-chat` now), and clips to its rounded corners. The transcript now scrolls only its own viewport to the newest message (`features/voice/scroll-end.ts`), never the page.
 - **Tests:** tsc clean; vitest 4,348 / 4,348 (new: `scroll-end.test.ts` 4, `sections/agents/agents-header.test.tsx` 4 markup checks).
+- **Review (branch `mobile/agents-header-review`, from 1b2fc73):** fixed the new scroll-to-end. While the chat still fit its viewport, the walk went on to the phone's page scroller (LayoutSurface) and set it to its very bottom on every new turn, so the page jumped past the chat. The Agents chat viewport is now marked `data-log-viewport` and the walk stops there; unmarked logs (voice HUD, MobileHud) move just enough to show the end, like `block: "end"`; an unmarked `overflow: hidden` clip (the rounded card) is never scrolled. vitest voice + sections + widgets 1,217 / 1,217, tsc clean.
 - **Not verified:** nothing seen on the S22 or in a browser. Needs a look at 360 px over a bright wallpaper: bar contrast, wrap of the switches row, the top fade. The two new tokens are not yet sliders in Settings → Appearance.
 
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
@@ -561,24 +562,26 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:02 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:07 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `mobile/agents-header` | 2 | `7df0e20` 2026-12-01 feat(agents): readable frosted controls bar and framed chat viewpor... | clean |
+| `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/mic-pill-review` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | 2 files |
+| `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
+| `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
+| `mobile/agents-header-review` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | 5 files |
+| `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
 | `claude/gabagoul-section-pass-e3ade8` | 2 | `3c81758` 2026-12-01 docs: mobile pass item 1 addition (closed orb comes back from a dir... | 1 files |
 | `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
-| `mobile/settings-swipe-review` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/settings-swipe-review` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | 4 files |
 | `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
-| `mobile/copy-blocks-review` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | 2 files |
 | `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
-| `mobile/sysmap-zoom-review` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | 4 files |
-| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 4 files |
-| `mobile/mic-pill` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 8 files |
-| `mobile/operations-sync` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 14 files |
-| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 8 files |
+| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 11 files |
+| `mobile/operations-sync` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

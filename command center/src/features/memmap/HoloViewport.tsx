@@ -5,10 +5,10 @@ import { AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, Do
 import type { Group, Mesh, MeshBasicMaterial, PerspectiveCamera } from "three";
 import type { TraceZone } from "@/lib/platform";
 import { usePrefersReducedMotion } from "@/lib/use-media-query";
-import { useMotionLevel } from "@/lib/motion";
+import { frameLoop, useMotionLevel } from "@/lib/motion";
 import { useTrace } from "./trace-store";
 import { useZoneUi } from "./zone-store";
-import { e46Wireframe, fitDistance, freshSteps, HOLO_CAMERA, HOLO_FOV, HOLO_TARGET, leaderElbow, pedestal, platePoint, pointAt, PULSE_MS, pulseCurve, pulsesFor, rearPlate, sweepFan, TELEMETRY_NODES, WHEELS_LABEL, ZONE_VOLUMES, zoneAnchor, zoneFlash, type Rect, type V3, type ZoneVolume } from "./holo-geometry";
+import { e46Wireframe, fitDistance, freshSteps, holoFps, HOLO_CAMERA, HOLO_FOV, HOLO_TARGET, leaderElbow, pedestal, platePoint, pointAt, PULSE_MS, pulseCurve, pulsesFor, rearPlate, sweepFan, TELEMETRY_NODES, WHEELS_LABEL, ZONE_VOLUMES, zoneAnchor, zoneFlash, type Rect, type V3, type ZoneVolume } from "./holo-geometry";
 
 /**
  * HOLO VIEWPORT (plan §3): a procedural 2004 E46 325i Touring (facelift, M-Tech bumper,
@@ -24,9 +24,11 @@ import { e46Wireframe, fitDistance, freshSteps, HOLO_CAMERA, HOLO_FOV, HOLO_TARG
  * chassis, zone glows and pulses ignore depth so they stay visible through the skin.
  *
  * - Auto-rotates ~6°/s; drag to orbit (rotation resumes 4 s after release).
- * - `frameloop="demand"` + a 30 fps interval that only runs while the window is visible
- *   and the canvas is on screen. Under prefers-reduced-motion: no interval, no pulses —
- *   a single static frame that re-renders only on hover/drag.
+ * - `frameloop="demand"` + a 30 fps `frameLoop()` (lib/motion.ts) that only runs while the
+ *   window is in use and the canvas is on screen; calm / hidden parks it. Under
+ *   prefers-reduced-motion: no loop, no pulses — a single static frame that re-renders only
+ *   on hover/drag. Desktop only: phones and narrow stages get the static chassis
+ *   (CentreStage), and the phone opens the System Map on the flowchart.
  * - Five invisible zone hit volumes (hood, firewall, cabin, hatch, tailpipe): hover glows
  *   the zone, click opens its ZoneInspector.
  * - PulseLayer: each new trace step sends a dot along an arc from the previous step's zone
@@ -49,7 +51,6 @@ const XRAY = "#0b8fb0";
 const SWEEP = 0.9;
 /** ~6° per second. */
 const SPIN = (6 * Math.PI) / 180;
-const FRAME_MS = 1000 / 30;
 const RESUME_MS = 4000;
 const MAX_PULSES = 16;
 /** A pulse's travel + its trail's fade. */
@@ -211,12 +212,13 @@ function Scene({ reduced, running, cards, leaders, pin, invalidateOut }: ScenePr
     };
   }, [invalidate, invalidateOut]);
 
-  // The 30 fps clock: only while animating and on screen. Otherwise one frame, then idle.
+  // The 30 fps clock: only while animating and on screen. Otherwise one frame, then idle. On the
+  // shared frame grid (lib/motion.ts frameLoop): 30 fps while in use, parked while calm or hidden.
   useEffect(() => {
     invalidate();
     if (reduced || !running) return;
-    const id = setInterval(() => invalidate(), FRAME_MS);
-    return () => clearInterval(id);
+    const loop = frameLoop(() => invalidate(), holoFps);
+    return () => loop.stop();
   }, [reduced, running, invalidate]);
 
   useFrame((state, dt) => {

@@ -5,6 +5,7 @@ import { GabagoolBlueprint } from "./GabagoolBlueprint";
 import { GabagoulBadge, type GabagoulBadgeState } from "./GabagoulBadge";
 import { RoutingFlowchart } from "./RoutingFlowchart";
 import { SaverPause } from "@/components/SaverPause";
+import { PHONE_LITE } from "@/lib/phone-lite";
 
 /** Below this stage height the exhaust callout goes compact (no node pills, bottom row).
  * At 420 the tall exhaust card (with pills, ~90 px from max(31%, 8.5rem)) already touched
@@ -64,7 +65,9 @@ function useShorterThan(el: React.RefObject<HTMLElement | null>, px: number, rem
 export function CentreStage({ narrow, className = "", badgeState, flow = true }: { narrow: boolean; className?: string; badgeState?: GabagoulBadgeState; /** Draw the routing flowchart strip (off while it is its own panel). */ flow?: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
   const short = useShorterThan(stage, SHORT_STAGE_PX, narrow);
-  if (narrow) {
+  // The 3D car is desktop only (Section 18.5): the phone app gets the static chassis at any width
+  // (a tablet-width phone would otherwise load three.js and a WebGL context).
+  if (narrow || PHONE_LITE) {
     return (
       <div className={`space-y-2 ${className}`}>
         {flow && <RoutingFlowchart orient="v" />}

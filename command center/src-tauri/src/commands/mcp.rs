@@ -1988,11 +1988,26 @@ fn roots(cfg: &OsConfig, state: &DispatchState) -> Vec<PathBuf> {
 }
 
 fn confine(cfg: &OsConfig, state: &DispatchState, agent: &str, path: &str) -> Result<PathBuf, String> {
-    confine_in(&roots(cfg, state), &cfg.fs_roots, &cfg.memory.vault_dir, agent, path)
+    confine_in(&roots(cfg, state), &cfg.fs_roots, &fenced_dirs(&cfg.memory.vault_dir, &crate::security::dir()), agent, path)
+}
+
+/// The configured folders the fence refuses besides `FENCED_SEGMENTS`: `memory.vaultDir` and the
+/// live security dir (`security::dir()`: `AGENTIC_OS_SECURITY_DIR`, or a relative `security/`
+/// when it is read before startup sets it). Canonical when they exist, as `confine` compares.
+fn fenced_dirs(vault_dir: &str, security_dir: &Path) -> Vec<(String, &'static str)> {
+    let canon = |p: &Path| std::fs::canonicalize(p).map(|c| c.display().to_string()).unwrap_or_else(|_| p.display().to_string());
+    let mut out = Vec::new();
+    if !vault_dir.trim().is_empty() {
+        out.push((canon(Path::new(vault_dir.trim())), "the locked memory archives"));
+    }
+    if !security_dir.as_os_str().is_empty() {
+        out.push((canon(security_dir), "the security audit trail"));
+    }
+    out
 }
 
 /// `confine` over explicit roots (tests): inside a root, not a secret file, not fenced data.
-fn confine_in(roots: &[PathBuf], fs_roots: &[String], vault_dir: &str, agent: &str, path: &str) -> Result<PathBuf, String> {
+fn confine_in(roots: &[PathBuf], fs_roots: &[String], fenced: &[(String, &'static str)], agent: &str, path: &str) -> Result<PathBuf, String> {
     let p = if path.is_empty() { roots.first().cloned().ok_or("no allowed roots")? } else { PathBuf::from(path) };
     let canon = std::fs::canonicalize(&p).map_err(|_| format!("not found: {path}"))?;
     if !roots.iter().any(|r| canon.starts_with(r)) {
@@ -2003,10 +2018,17 @@ fn confine_in(roots: &[PathBuf], fs_roots: &[String], vault_dir: &str, agent: &s
     if secret {
         return Err("that file holds secrets — it is never read into a prompt".into());
     }
-    if let Some(what) = fenced_data(&canon, vault_dir) {
+    if let Some(what) = fenced_data(&canon, fenced).or_else(|| in_security_folder(&canon).then_some("the security audit trail")) {
         return Err(format!("{FENCE_PREFIX}{} — {what} is fenced off from {agent}'s file tools; finance and the vault have their own tools", canon.display()));
     }
     Ok(canon)
+}
+
+/// Is `canon` (or one of its folders) a folder named `security` that holds the security files
+/// (`security_audit.jsonl` / `security.config.json`)? Catches a stray relative `security/` dir
+/// wherever it was made, e.g. `command center/src-tauri/security/` under the gateway workdir.
+fn in_security_folder(canon: &Path) -> bool {
+    canon.ancestors().any(|a| a.file_name().is_some_and(|n| n.eq_ignore_ascii_case("security")) && FENCED_SECURITY_MARKERS.iter().any(|m| a.join(m).exists()))
 }
 
 /// Prefix of every agent-folder-fence refusal (`fenced_data`).
@@ -2014,11 +2036,17 @@ pub(crate) const FENCE_PREFIX: &str = "FENCED: ";
 
 /// Folder pairs (lower-case path segments, in order) no agent's `fs.*` / `git.status` reaches,
 /// whatever the roots: the app's private data in the repo, the vaults, security and trading.
-const FENCED_SEGMENTS: [(&[&str], &str); 8] = [
+/// `data/chat-history.json` (Tony's conversations can quote `finance.ask` / `vault.search`
+/// answers), `data/memory-scrolls` (scroll state, history and the privacy `deny_terms`) and the app
+/// backups are fenced too; Rust reads the scroll state itself, never through `fs.read`.
+const FENCED_SEGMENTS: [(&[&str], &str); 11] = [
     (&["data", "command-center"], "the app database and its files (cc.db: Finance and the vault collections)"),
     (&["data", "security"], "the security audit trail"),
     (&["data", "trading"], "trading data"),
     (&["data", "certs"], "TLS keys"),
+    (&["data", "chat-history.json"], "Tony's chat history"),
+    (&["data", "memory-scrolls"], "the memory scrolls' state and privacy policy"),
+    (&["backups", "command-center"], "the app backups"),
     (&["vault", "finance"], "the Finance vault"),
     (&["vault", "ids"], "the ID vault"),
     (&["vault", "locked-archives"], "the locked memory archives"),
@@ -2028,11 +2056,19 @@ const FENCED_SEGMENTS: [(&[&str], &str); 8] = [
 /// Database files never read raw from under a `data` folder (WAL / journal sidecars included).
 const FENCED_DB_SUFFIXES: [&str; 10] = [".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".db-journal", ".sqlite-wal", ".sqlite-shm", ".sqlite3-wal", ".sqlite3-shm"];
 
+/// The security module's own files (`crate::security`), refused by name wherever they sit (the
+/// `.key` ones are already secrets). `security.config.json` matches its backups / temp copies too.
+const FENCED_SECURITY_FILES: [&str; 6] = ["security_audit.jsonl", "security.config.json", "device.id", "pin.len", "security.lock", "companion.paired"];
+
+/// Files that mark a folder named `security` as the security dir (`in_security_folder`).
+const FENCED_SECURITY_MARKERS: [&str; 2] = ["security_audit.jsonl", "security.config.json"];
+
 /// The agent folder fence ("the bottle"): why `canon` (a canonical path) is off limits to every
 /// agent's file tools, Tony included — no tool reads these raw (Finance and the vault go through
-/// `finance.ask` / `vault.search`) — or `None`. `vault_dir` is `memory.vaultDir`, which may sit
-/// under an `fsRoots` folder. Pure.
-pub(crate) fn fenced_data(canon: &Path, vault_dir: &str) -> Option<&'static str> {
+/// `finance.ask` / `vault.search`) — or `None`. `fenced` holds configured folders and why
+/// (`fenced_dirs`: `memory.vaultDir`, which may sit under an `fsRoots` folder, and the live
+/// security dir). Pure.
+pub(crate) fn fenced_data(canon: &Path, fenced: &[(String, &'static str)]) -> Option<&'static str> {
     let norm = |p: &Path| {
         let s = p.to_string_lossy().replace('\\', "/").to_lowercase();
         s.strip_prefix("//?/unc/").map(|r| format!("//{r}")).or_else(|| s.strip_prefix("//?/").map(String::from)).unwrap_or(s).trim_end_matches('/').to_string()
@@ -2044,14 +2080,20 @@ pub(crate) fn fenced_data(canon: &Path, vault_dir: &str) -> Option<&'static str>
             return Some(what);
         }
     }
-    let v = vault_dir.trim();
-    if !v.is_empty() {
+    for (dir, what) in fenced {
+        let v = dir.trim();
+        if v.is_empty() {
+            continue;
+        }
         let v = norm(Path::new(v));
         if n == v || n.starts_with(&format!("{v}/")) {
-            return Some("the locked memory archives");
+            return Some(what);
         }
     }
     let file = segs.last().copied().unwrap_or("");
+    if FENCED_SECURITY_FILES.iter().any(|f| file == *f || (*f == "security.config.json" && file.starts_with("security.config.json"))) {
+        return Some("the security audit trail");
+    }
     if segs[..segs.len().saturating_sub(1)].contains(&"data") && FENCED_DB_SUFFIXES.iter().any(|x| file.ends_with(x)) {
         return Some("a database file");
     }
@@ -2935,6 +2977,17 @@ mod tests {
             "ai-hub/notes/today.md",
             "ai-hub/os.agentic.commandcenter/providers.json",
             "ai-hub/vault/finance/ledger.aosv",
+            // A stray relative `security/` dir (security::dir() read before set_dir), e.g. under
+            // `command center/src-tauri/` of the gateway workdir.
+            "agentic os/command center/src-tauri/security/security_audit.jsonl",
+            "agentic os/command center/src-tauri/security/security.config.json",
+            "agentic os/command center/src-tauri/security/device.id",
+            // The live security dir moved by AGENTIC_OS_SECURITY_DIR (a generic name inside).
+            "agentic os/sec-live/state.json",
+            "agentic os/data/chat-history.json",
+            "agentic os/data/memory-scrolls/privacy-policy.json",
+            "agentic os/backups/command-center/cc-20261130.zip",
+            "agentic os/docs/security/overview.md",
         ];
         for f in files {
             let p = base.join(f);
@@ -2945,7 +2998,17 @@ mod tests {
         let fs_roots = vec![hub.display().to_string()];
         // A custom vault folder (memory.vaultDir) under an fsRoots folder is fenced too.
         let vault_dir = hub.join("archives").display().to_string();
+        let fenced = fenced_dirs(&vault_dir, &repo.join("sec-live"));
         let refused = [
+            "agentic os/command center/src-tauri/security/security_audit.jsonl",
+            "agentic os/command center/src-tauri/security/security.config.json",
+            "agentic os/command center/src-tauri/security/device.id",
+            "agentic os/command center/src-tauri/security",
+            "agentic os/sec-live/state.json",
+            "agentic os/sec-live",
+            "agentic os/data/chat-history.json",
+            "agentic os/data/memory-scrolls/privacy-policy.json",
+            "agentic os/backups/command-center/cc-20261130.zip",
             "agentic os/data/command-center/cc.db",
             "agentic os/data/command-center/.backup-20261121-224223.db",
             "agentic os/data/command-center/devices.json",
@@ -2965,28 +3028,44 @@ mod tests {
             "ai-hub/os.agentic.commandcenter/providers.json",
             "ai-hub/vault/finance/ledger.aosv",
         ];
-        let allowed = ["agentic os/command center/src/App.tsx", "agentic os/README.md", "agentic os/data/goals.json", "agentic os/data", "agentic os", "ai-hub/notes/today.md", "ai-hub/vault"];
+        // A docs folder named `security` without the security files stays readable.
+        let allowed = ["agentic os/command center/src/App.tsx", "agentic os/README.md", "agentic os/data/goals.json", "agentic os/data", "agentic os", "ai-hub/notes/today.md", "ai-hub/vault", "agentic os/docs/security/overview.md", "agentic os/command center/src-tauri"];
         for agent in ["coder", "designer", "director", "librarian", "prompter", "tony"] {
             for f in refused {
                 let p = base.join(f).display().to_string();
-                let e = confine_in(&roots, &fs_roots, &vault_dir, agent, &p).unwrap_err();
+                let e = confine_in(&roots, &fs_roots, &fenced, agent, &p).unwrap_err();
                 assert!(e.starts_with(FENCE_PREFIX) && e.contains(agent), "{agent} {f}: {e}");
             }
             for f in allowed {
                 let p = base.join(f).display().to_string();
-                assert!(confine_in(&roots, &fs_roots, &vault_dir, agent, &p).is_ok(), "{agent} {f}");
+                assert!(confine_in(&roots, &fs_roots, &fenced, agent, &p).is_ok(), "{agent} {f}");
             }
             // Unchanged: the old secret-name block and the roots.
             std::fs::write(repo.join(".env"), "K=v").unwrap();
-            assert!(confine_in(&roots, &fs_roots, &vault_dir, agent, &repo.join(".env").display().to_string()).unwrap_err().contains("secrets"));
-            assert!(confine_in(&roots, &fs_roots, &vault_dir, agent, &base.display().to_string()).unwrap_err().contains("outside the allowed roots"));
+            assert!(confine_in(&roots, &fs_roots, &fenced, agent, &repo.join(".env").display().to_string()).unwrap_err().contains("secrets"));
+            assert!(confine_in(&roots, &fs_roots, &fenced, agent, &base.display().to_string()).unwrap_err().contains("outside the allowed roots"));
         }
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn fenced_data_reads_windows_canonical_paths() {
-        let fence = |p: &str| fenced_data(Path::new(p), r"G:\ai-hub\vault\locked-archives");
+        // A custom memory.vaultDir outside every segment rule: only the configured-dir rule fences it.
+        let dirs = vec![(r"G:\ai-hub\mem-lock".to_string(), "the locked memory archives")];
+        let fence = |p: &str| fenced_data(Path::new(p), &dirs);
+        assert_eq!(fence(r"\\?\G:\AI-Hub\mem-lock\2026-11\x.json"), Some("the locked memory archives"));
+        assert!(fence(r"\\?\G:\ai-hub\mem-lockers\x.json").is_none());
+        // The default memory.vaultDir, passed as the configured dir (not only by its segments).
+        let default_vault = fenced_dirs(r"G:\ai-hub\vault\locked-archives", Path::new(""));
+        assert_eq!(default_vault.len(), 1);
+        assert_eq!(fenced_data(Path::new(r"\\?\G:\ai-hub\vault\locked-archives"), &default_vault), Some("the locked memory archives"));
+        // The security files by name, wherever they sit.
+        for f in [r"\\?\G:\x\security_audit.jsonl", r"\\?\G:\x\security.config.json.bak-1", r"\\?\G:\x\Device.id", r"\\?\G:\x\pin.len"] {
+            assert_eq!(fence(f), Some("the security audit trail"), "{f}");
+        }
+        assert!(fence(r"\\?\G:\agentic os\data\chat-history.json").is_some());
+        assert!(fence(r"\\?\G:\agentic os\data\memory-scrolls\state.json").is_some());
+        assert!(fence(r"\\?\G:\agentic os\backups\command-center\cc-1.zip").is_some());
         assert!(fence(r"\\?\G:\agentic os\data\command-center\cc.db").is_some());
         assert!(fence(r"\\?\G:\Agentic OS\DATA\Security\security_audit.jsonl").is_some());
         assert!(fence(r"G:\agentic os\data\trading").is_some());
@@ -2997,8 +3076,63 @@ mod tests {
         for ok in [r"\\?\G:\agentic os\command center\src\App.tsx", r"\\?\G:\agentic os\data\goals.json", r"\\?\G:\agentic os\data", r"\\?\G:\agentic os\docs\database.md", r"\\?\G:\ai-hub\vault-notes\x.md", r"\\?\G:\agentic os\command center\src\features\finance\tax.ts"] {
             assert!(fence(ok).is_none(), "{ok}");
         }
-        // An empty memory.vaultDir fences nothing extra.
-        assert!(fenced_data(Path::new(r"G:\ai-hub\notes\x.md"), "").is_none());
+        // No configured dirs fences nothing extra; an empty memory.vaultDir adds none.
+        assert!(fenced_data(Path::new(r"G:\ai-hub\notes\x.md"), &[]).is_none());
+        assert!(fenced_dirs("  ", Path::new("")).is_empty());
+    }
+
+    /// The wiring: `confine` itself (gateway workdir from providers.json as a root, memory.vaultDir
+    /// and the live security dir from the app) and `call_tool_internal`'s fs.read / fs.list /
+    /// git.status, as Coder.
+    #[test]
+    fn agent_folder_fence_is_wired_through_confine_and_the_file_tools() {
+        let base = std::env::temp_dir().join(format!("cc-fence-wired-{}-{}", std::process::id(), os_core::now_secs()));
+        let repo = base.join("agentic os");
+        for f in ["data/command-center/cc.db", "data/command-center/files/receipt.txt", "data/security/security_audit.jsonl", "data/trading/positions.json", "command center/src/App.tsx", "locked/ledger.json"] {
+            let p = repo.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "app source").unwrap();
+        }
+        let state = DispatchState::default();
+        state
+            .update(|c| {
+                c.gateway.workdir = repo.display().to_string();
+                Ok(())
+            })
+            .unwrap();
+        let os = OsState::default();
+        os.update(|c| {
+            c.fs_roots = vec![];
+            c.memory.vault_dir = repo.join("locked").display().to_string();
+            c.permissions.mcp = super::super::bridge::Tier::Allow;
+            c.permissions.filesystem = super::super::bridge::Tier::Allow;
+            Ok(())
+        })
+        .unwrap();
+        let cfg = os.snapshot();
+        let p = |f: &str| repo.join(f).display().to_string();
+        for agent in ["coder", "librarian"] {
+            for f in ["data/command-center/cc.db", "data/command-center/files", "data/security", "data/trading", "locked/ledger.json"] {
+                let e = confine(&cfg, &state, agent, &p(f)).unwrap_err();
+                assert!(e.starts_with(FENCE_PREFIX) && e.contains(agent), "{agent} {f}: {e}");
+            }
+            assert!(confine(&cfg, &state, agent, &p("command center/src/App.tsx")).is_ok());
+        }
+        let bridge = BridgeState::default();
+        tauri::async_runtime::block_on(async {
+            let call = |name: &'static str, f: &str| {
+                let args = json!({ "path": p(f) });
+                let (state, os, bridge) = (&state, &os, &bridge);
+                async move { call_tool_internal(state, os, bridge, name, &args, "coder").await }
+            };
+            assert_eq!(call("fs.read", "command center/src/App.tsx").await.unwrap(), "app source");
+            for f in ["data/command-center/cc.db", "data/command-center/files/receipt.txt", "data/security/security_audit.jsonl"] {
+                assert!(call("fs.read", f).await.unwrap_err().starts_with(FENCE_PREFIX), "fs.read {f}");
+            }
+            assert!(call("fs.list", "data/command-center/files").await.unwrap_err().starts_with(FENCE_PREFIX));
+            assert!(call("git.status", "data/trading").await.unwrap_err().starts_with(FENCE_PREFIX));
+        });
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

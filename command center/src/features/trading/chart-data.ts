@@ -72,5 +72,13 @@ export function useEngineRMarkers(symbol: string, on: boolean): { markers: Engin
   const intel = useSharedPoll<IntelView>(on ? "er-intel" : null, intelApi.view, 120_000);
   const scan = rules.data?.lastScan ?? null, rows = log.data?.rows ?? null, journal = intel.data?.journal?.recent ?? null;
   const markers = useMemo(() => (on ? engineRMarkers(symbol, { lastScan: scan, log: rows, journal }) : NO_MARKERS), [on, symbol, scan, rows, journal]);
-  return { markers, error: on && rules.error && log.error ? rules.error : null };
+  return { markers, error: on ? engineRError({ rules: rules.error, log: log.error, journal: intel.error }) : null };
+}
+
+/** One line for the chart status: which Engine R sources failed (any of them), or null. */
+export function engineRError(errs: { rules: string | null; log: string | null; journal: string | null }): string | null {
+  const bad = Object.entries(errs).filter(([, e]) => e);
+  if (!bad.length) return null;
+  const first = bad[0][1]!;
+  return bad.length === 3 ? `couldn't load (${first})` : `${bad.map(([k]) => k).join(" and ")} unavailable (${first})`;
 }

@@ -14,6 +14,7 @@ import {
   engineRMarkers,
   linkPatch,
   loadTickerPatch,
+  markerIndex,
   moveItem,
   movePlaylist,
   moveTicker,
@@ -130,6 +131,14 @@ describe("one time axis: zoom and scroll", () => {
     expect(timeToIndex(c, 1_000 + 99 * 60 + 120)).toBeCloseTo(101);
     expect(timeToIndex(c, 940)).toBeCloseTo(-1);
   });
+
+  it("Engine R markers outside a zoomed window are hidden, not piled at the edge", () => {
+    const w = windowed(c, [], { start: c[20].t, end: c[49].t }).candles; // zoomed into the past
+    expect(markerIndex(w, c[30].t)).toBe(10);
+    expect(markerIndex(w, c[49].t + 30)).toBeCloseTo(29.5); // within the last bar
+    expect(markerIndex(w, c[80].t)).toBeNull(); // later than the window
+    expect(markerIndex(w, c[5].t)).toBeNull(); // earlier than the window
+  });
 });
 
 describe("drawings per ticker", () => {
@@ -196,6 +205,22 @@ describe("playlists", () => {
     expect(p).toMatchObject({ activePlaylist: "commodities", symbol: "GLD", interval: "60m", range: "3mo", activeTablePreset: "futures" });
     // The current ticker stays when it is on the new list.
     expect(playlistPatch(base(), "etfs", tv).symbol).toBeUndefined();
+  });
+
+  it("a playlist's table preset wins over a ticker's remembered preset", () => {
+    const t = { ...base(), tablePresetByTicker: { SPY: "position", GLD: "options" } };
+    const p = playlistPatch(t, "choppy", tv); // SPY, IWM, DIA with table preset "etf"
+    expect(p.tablePresetByTicker).toEqual({ GLD: "options" });
+    expect(presetFor({ ...t, ...p }, "SPY").id).toBe("etf");
+    expect(presetFor({ ...t, ...p }, "GLD").id).toBe("options");
+    // Nothing to clear: the memory is left alone.
+    expect(playlistPatch(base(), "choppy", tv).tablePresetByTicker).toBeUndefined();
+  });
+
+  it("a playlist's chart preset reaches unlinked charts too", () => {
+    const u = { ...base(), linked: false, slots: { ...base().slots, zones: { symbol: "SPY", interval: "1d", range: "1y" } } };
+    const p = playlistPatch(u, "commodities", tv);
+    expect(Object.values(p.slots!).map((v) => `${v.symbol}|${v.interval}|${v.range}`)).toEqual(["GLD|60m|3mo", "GLD|60m|3mo", "GLD|60m|3mo"]);
   });
 });
 

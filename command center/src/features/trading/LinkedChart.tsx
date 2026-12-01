@@ -14,6 +14,7 @@ import {
   addDrawing,
   drawingsFor,
   linkPatch,
+  markerIndex,
   panViewport,
   presetOf,
   removeDrawing,
@@ -63,7 +64,7 @@ export function LinkedChart({ slot, footer }: { slot: ChartSlotId; footer?: (d: 
   const profile = useMemo(() => (slot === "zones" ? volumeProfile(win.candles, bins) : null), [slot, win.candles, bins]);
 
   const engineOn = t.showEngineR && slot !== "drawing";
-  const { markers } = useEngineRMarkers(view.symbol, engineOn);
+  const { markers, error: engineErr } = useEngineRMarkers(view.symbol, engineOn);
   const drawings = slot === "drawing" ? drawingsFor(t.drawings, view.symbol) : NO_DRAWINGS;
   const [tool, setTool] = useState<Tool>("pan");
   const [pending, setPending] = useState<{ t: number; p: number } | null>(null);
@@ -268,6 +269,7 @@ export function LinkedChart({ slot, footer }: { slot: ChartSlotId; footer?: (d: 
             ? `No bars: ${bars.error}`
             : "Requesting bars from IBKR…"}
         {slot === "drawing" && tool === "trend" && (pending ? " · click the second point" : " · click the first point")}
+        {engineOn && engineErr && <span className="text-amber-light">{` · Engine R: ${engineErr}`}</span>}
       </p>
       <FillBox min={160}>
         {(h) => (
@@ -360,12 +362,12 @@ function drawMarkers(ctx: CanvasRenderingContext2D, g: ChartGeometry, candles: C
   const teal = themeColor("--color-teal", "#00e5c3");
   const alert = themeColor("--color-alert", "#ff5a5f");
   const amber = themeColor("--color-amber-light", "#ffb36b");
-  const first = candles[0]?.t ?? 0;
   ctx.font = "10px 'JetBrains Mono Variable', monospace";
   ctx.textBaseline = "middle";
   for (const m of markers) {
-    if (m.t < first - 1) continue; // before the window
-    const x = Math.min(g.plotW - 4, xOf(g, candles, m.t));
+    const at = markerIndex(candles, m.t);
+    if (at === null) continue; // outside the visible window (before it, or after it when zoomed into the past)
+    const x = Math.min(g.plotW - 4, g.x(at));
     const y = g.y(m.price);
     if (y < g.top || y > g.bottom) continue;
     const color = m.kind === "stop" ? alert : m.kind === "signal" || m.kind === "fill-out" ? amber : teal;

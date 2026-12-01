@@ -209,6 +209,16 @@ export function timeToIndex(candles: Candle[], t: number): number {
   return i + (t - candles[i].t) / span;
 }
 
+/**
+ * Where an Engine R marker sits on the visible candles (fractional bar index), or null when it falls
+ * outside them: before the first bar, or more than one bar step after the last (zoomed or scrolled
+ * into the past), so later markers are hidden rather than piled up at the right edge.
+ */
+export function markerIndex(candles: Candle[], t: number): number | null {
+  if (barIndexAt(candles, t) === null) return null;
+  return timeToIndex(candles, t);
+}
+
 // ── drawings (Drawing chart only), saved per ticker ─────────────────────────
 
 export type Drawing =
@@ -394,16 +404,31 @@ export function newPlaylistId(list: { id: string }[], name: string): string {
 
 export const activePlaylistOf = (t: Pick<WorkspaceSettings, "playlists" | "activePlaylist">): Playlist | null => t.playlists?.find((p) => p.id === t.activePlaylist) ?? t.playlists?.[0] ?? null;
 
-/** Switch playlist in one click: its tickers, the first one into the linked charts, its chart and table presets. */
-export function playlistPatch(t: Pick<WorkspaceSettings, "playlists" | "symbol" | "linked" | "slots" | "interval" | "range">, id: string, tv: TvMapper): Partial<WorkspaceSettings> {
+/**
+ * Switch playlist in one click: its tickers, the first one into the linked charts, its chart and table
+ * presets. The chart preset reaches unlinked charts too, and the table preset wins over the per-ticker
+ * memory for the playlist's tickers (their remembered presets are cleared, so the switch shows).
+ */
+export function playlistPatch(t: Pick<WorkspaceSettings, "playlists" | "symbol" | "linked" | "slots" | "interval" | "range"> & Partial<Pick<WorkspaceSettings, "tablePresetByTicker">>, id: string, tv: TvMapper): Partial<WorkspaceSettings> {
   const p = t.playlists.find((x) => x.id === id);
   if (!p) return {};
   const out: Partial<WorkspaceSettings> = { activePlaylist: id };
   const first = p.tickers.includes(t.symbol) ? null : p.tickers[0];
   if (first) Object.assign(out, loadTickerPatch(t, first, tv));
   const rp = RANGE_PRESETS.find((r) => r.id === p.chartPreset);
-  if (rp) Object.assign(out, { interval: rp.interval, range: rp.range });
-  if (p.tablePreset) out.activeTablePreset = p.tablePreset;
+  if (rp) {
+    Object.assign(out, { interval: rp.interval, range: rp.range });
+    if (!t.linked) {
+      const slots = out.slots ?? fullSlots(t);
+      out.slots = { price: { ...slots.price, interval: rp.interval, range: rp.range }, zones: { ...slots.zones, interval: rp.interval, range: rp.range }, drawing: { ...slots.drawing, interval: rp.interval, range: rp.range } };
+    }
+  }
+  if (p.tablePreset) {
+    out.activeTablePreset = p.tablePreset;
+    const mem = t.tablePresetByTicker ?? {};
+    const mine = new Set(p.tickers.map((s) => s.toUpperCase()));
+    if (Object.keys(mem).some((k) => mine.has(k))) out.tablePresetByTicker = Object.fromEntries(Object.entries(mem).filter(([k]) => !mine.has(k)));
+  }
   return out;
 }
 

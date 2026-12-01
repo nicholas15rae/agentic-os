@@ -34,7 +34,16 @@ export function lockedToggleStops(state: VoiceState): boolean {
   return toggleAction(state, false) !== "start";
 }
 
-export type PillLabel = "Mic off" | "Standby" | "Listening" | "Thinking" | "Speaking" | "Holding";
+/**
+ * Is a press on a stop control (the status pill, the bubble orb) a stop right now? Anything but
+ * resting (idle / error) is Tony busy: listening, thinking, a card waiting, speaking or holding.
+ * While busy, no long-press or drag may swallow the press; any press acts as the tap on release.
+ */
+export function pressIsStop(state: VoiceState): boolean {
+  return state !== "idle" && state !== "error";
+}
+
+export type PillLabel ="Mic off" | "Standby" | "Listening" | "Thinking" | "Speaking" | "Holding";
 
 /**
  * The top-left status pill's word, shown at every width. A locked-off mic wins over everything

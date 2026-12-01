@@ -28,6 +28,7 @@ vi.mock("@/features/os/os-store", () => ({ useOsName: () => "Tony" }));
 
 import { LONG_PRESS_MS, StatusPillView, createLongPress, openVoiceSettings } from "./StatusPill";
 import { pillTap } from "@/features/voice/voice-launch";
+import { pressIsStop } from "@/features/voice/voice-status";
 import { useBubble, useVoice, type VoiceState } from "@/features/voice/voice-store";
 import { DEFAULT_BUBBLE } from "@/features/voice/bubble";
 
@@ -128,6 +129,54 @@ describe("long-press", () => {
     vi.advanceTimersByTime(1000);
     expect(fire).not.toHaveBeenCalled();
     expect(lp.up()).toBe("none");
+  });
+});
+
+describe("long-press never swallows a stop (Tony busy)", () => {
+  const busyAware = (fire: () => void) => createLongPress({ onLongPress: fire, canArm: () => !pressIsStop(useVoice.getState().state) });
+
+  it.each(["speaking", "thinking", "holding", "listening", "transcribing", "confirming"] as VoiceState[])("while %s, a held press never opens settings and is a tap on release", (s) => {
+    vi.useFakeTimers();
+    setState(s);
+    const fire = vi.fn();
+    const lp = busyAware(fire);
+    lp.down(0, 0);
+    vi.advanceTimersByTime(LONG_PRESS_MS * 4);
+    expect(fire).not.toHaveBeenCalled();
+    expect(lp.up()).toBe("tap");
+  });
+
+  it("while busy, a shaky press still ends as a tap", () => {
+    setState("speaking");
+    const lp = busyAware(vi.fn());
+    lp.down(0, 0);
+    lp.move(30, 20);
+    expect(lp.up()).toBe("tap");
+  });
+
+  it("idle and error still arm the long-press", () => {
+    vi.useFakeTimers();
+    for (const s of ["idle", "error"] as VoiceState[]) {
+      setState(s);
+      const fire = vi.fn();
+      const lp = busyAware(fire);
+      lp.down(0, 0);
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(fire).toHaveBeenCalledTimes(1);
+      expect(lp.up()).toBe("long");
+    }
+  });
+
+  it("Tony starting to speak during the hold turns the press back into a tap", () => {
+    vi.useFakeTimers();
+    const fire = vi.fn();
+    const lp = busyAware(fire);
+    lp.down(0, 0);
+    vi.advanceTimersByTime(200);
+    setState("speaking");
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(fire).not.toHaveBeenCalled();
+    expect(lp.up()).toBe("tap");
   });
 });
 

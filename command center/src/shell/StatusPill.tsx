@@ -3,7 +3,7 @@ import { useSettings } from "@/stores/settings";
 import { useNav } from "@/stores/nav";
 import { useBubble, useVoice } from "@/features/voice/voice-store";
 import { STATE_DOT } from "@/features/voice/VoiceParts";
-import { pillLabel, pillSubtitle, type PillLabel } from "@/features/voice/voice-status";
+import { pillLabel, pillSubtitle, pressIsStop, type PillLabel } from "@/features/voice/voice-status";
 import { pillTap } from "@/features/voice/voice-launch";
 import { MicLockBadgeView, useMicIndicator } from "@/features/voice/MicLockBadge";
 import { isMicOff, type MicIndicator } from "@/features/voice/mic-indicator";
@@ -18,7 +18,8 @@ import { safety } from "@/lib/safety";
  *   Tap         exactly an orb tap (talk / finish / stop Tony), after bringing a closed bubble back.
  *               A locked mic still needs the normal unlock: the tap only toasts, unless it stops Tony.
  *   Long-press  ~500 ms: Settings → Voice & Triggers. It never touches the mic, and the click that
- *               follows it is swallowed. Moving the finger cancels it.
+ *               follows it is swallowed. Moving the finger cancels it. Only while Tony rests
+ *               (idle / error): while he is busy a press of any length is the tap (the stop).
  *
  * It carries the tony-stop mark (it is the stop while the bubble is closed), is at least 44 px
  * tall, and shows its word (Mic off / Standby / Listening / Thinking…) at every width.
@@ -36,11 +37,16 @@ export interface LongPress {
   cancel: () => void;
 }
 
-/** A long-press detector: fires `onLongPress` after `ms` unless the pointer moves `tolerance` px first. */
-export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = DRAG_THRESHOLD }: { onLongPress: () => void; ms?: number; tolerance?: number }): LongPress {
+/**
+ * A long-press detector: fires `onLongPress` after `ms` unless the pointer moves `tolerance` px first.
+ * `canArm` is read on each press: when it says no (Tony busy, the press is a stop), the press never
+ * arms a long-press and is not cancelled by movement, so a press of any length is a tap on release.
+ */
+export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = DRAG_THRESHOLD, canArm = () => true }: { onLongPress: () => void; ms?: number; tolerance?: number; canArm?: () => boolean }): LongPress {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let start: { x: number; y: number } | null = null;
   let fired = false;
+  let armed = false;
   const clear = () => {
     if (timer) clearTimeout(timer);
     timer = null;
@@ -50,14 +56,21 @@ export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = D
       clear();
       start = { x, y };
       fired = false;
+      armed = canArm();
+      if (!armed) return;
       timer = setTimeout(() => {
         timer = null;
+        // Tony got busy during the hold: the press stays a tap (a stop) instead.
+        if (!canArm()) {
+          armed = false;
+          return;
+        }
         fired = true;
         onLongPress();
       }, ms);
     },
     move(x, y) {
-      if (!start || fired) return;
+      if (!start || fired || !armed) return;
       if (isDragNotTap(x - start.x, y - start.y, tolerance)) {
         clear();
         start = null;
@@ -132,7 +145,8 @@ export function StatusPill() {
   const name = useOsName();
   const ref = useRef<HTMLButtonElement>(null);
   const press = useRef<LongPress | null>(null);
-  press.current ??= createLongPress({ onLongPress: openVoiceSettings });
+  // While Tony is busy the pill is a stop: no long-press arms, any press is the tap on release.
+  press.current ??= createLongPress({ onLongPress: openVoiceSettings, canArm: () => !pressIsStop(useVoice.getState().state) });
 
   // While this pill is on screen, a closed bubble may unmount (the pill is then Tony's stop).
   useEffect(() => useBubble.getState().pillMounted(), []);

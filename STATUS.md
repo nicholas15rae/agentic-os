@@ -203,6 +203,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | What | Branch | Commit | In main? |
 |---|---|---|---|
 | Phone UI (S22): solid bottom nav + <main> pads by the measured bar height (last card clears it on every page); status word fits whole at 360 px (no more 'MIC OF'); plain words on screen (no 'populate_shot_list action', raw ids/JSON/traces only in Dev mode) | urgent/phone-ui | c649dcd | No |
+| Phone UI review: plain words no longer rewrite emails, @handles, #hashtags or URL queries (the confirmation card showed john_doe@x.com as "john doe@x.com"); an all-technical Director reply shows a note, not an empty bubble; vitest 4646/4646, tsc clean | urgent/phone-ui-review | 6d3121f | No |
 | Remote readiness 1/5/8 review: away-mode restart restore bounded to 24 h since the last desktop or phone activity (a snapshot left by quitting no longer signs back in forever; phone activity now saved into it); token keeper no longer re-mints the lock-screen token on a Keystore read error | remote/session-tokens-review | see branch | No |
 | Remote readiness 1/5/8: desktop stays signed in while away (setting, default on; step-ups, ID / Finance vaults keep their own timers); phone use counts as activity when it's off; phone token keeper (silent check on resume / 5 min, Pair this phone only on a real 401), GET /api/devices/me | remote/session-tokens | 89cbae7 | No |
 | Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
@@ -592,13 +593,18 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 16:36 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 16:42 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `urgent/phone-ui` | 3 | `c649dcd` 2026-12-01 fix(ui): plain words on screen; raw action/tool ids, traces and JSO... | 1 files |
+| `urgent/phone-ui-review` | 5 | `6d3121f` 2026-12-01 fix(ui): plain words never rewrite emails, @handles, #hashtags or U... | 1 files |
+| `urgent/pairing-never-expires` | 2 | `765d153` 2026-12-01 docs(status): phone pairing never expires branch | clean |
+| `urgent/pairing-never-expires-review` | 2 | `765d153` 2026-12-01 docs(status): phone pairing never expires branch | clean |
+| `urgent/director-selftape` | 1 | `0bc03aa` 2026-12-01 fix(director): phone Self-tape Start runs on the desktop; plain err... | clean |
+| `urgent/director-selftape-review` | 1 | `0bc03aa` 2026-12-01 fix(director): phone Self-tape Start runs on the desktop; plain err... | clean |
+| `urgent/phone-ui` | 4 | `60a045b` 2026-12-01 docs(status): phone UI fixes (bottom nav, mic pill, plain words) on... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

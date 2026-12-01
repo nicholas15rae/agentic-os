@@ -132,11 +132,10 @@ export function RecordButton({
   const live = useRef({ recording, busy, onStart, onStop });
   live.current = { recording, busy, onStart, onStop };
   const h = useRef(pressHandlers({ recording: () => live.current.recording, busy: () => live.current.busy, onStart: () => live.current.onStart(), onStop: () => live.current.onStop() })).current;
-  // Solid dark backing under the tint: these sit on the wallpaper and must read in full sun.
-  const ring =
-    tone === "amber"
-      ? "border-amber/60 bg-[linear-gradient(rgba(255,122,47,0.2),rgba(255,122,47,0.2)),rgba(11,13,17,0.78)] text-amber-light"
-      : "border-teal/60 bg-[linear-gradient(rgba(0,229,195,0.16),rgba(0,229,195,0.16)),rgba(11,13,17,0.78)] text-teal-soft";
+  // Dark backing (--cc-tint-backing) under the accent tint: these sit on the wallpaper and must read in full sun.
+  // Disabled (busy, or the other button is recording) fades the icon and text only, never the
+  // backing: a faded fill turns see-through over a bright wallpaper.
+  const ring = tone === "amber" ? "border-amber/60 tint-backed-amber text-amber-light" : "border-teal/60 tint-backed-teal text-teal-soft";
   return (
     <button
       type="button"
@@ -148,9 +147,9 @@ export function RecordButton({
       onPointerCancel={() => h.cancel()}
       onClick={(e) => h.click(e.detail)}
       className={`relative flex w-full select-none items-center justify-center gap-3 r-20 border px-4 font-semibold backdrop-blur-md transition-colors touch-none ${big ? "min-h-24 text-lg" : "min-h-16 fs-15"} ${
-        recording ? "border-alert/70 bg-[linear-gradient(rgba(255,90,95,0.25),rgba(255,90,95,0.25)),rgba(11,13,17,0.8)] text-ink" : ring
-      } disabled:opacity-50`}
-      style={recording ? { boxShadow: `0 0 0 ${2 + level * 14}px rgba(255,90,95,0.18)` } : undefined}
+        recording ? "border-alert/70 tint-backed-alert text-ink" : ring
+      } disabled:[&>*]:opacity-50`}
+      style={recording ? { boxShadow: `0 0 0 ${2 + level * 14}px color-mix(in srgb, var(--color-alert) 18%, transparent)` } : undefined}
     >
       {busy && !recording ? <Loader2 className="animate-spin" size={big ? 26 : 20} /> : recording ? <Square size={big ? 24 : 18} /> : <Mic size={big ? 26 : 20} />}
       <span className="flex flex-col items-start leading-tight">

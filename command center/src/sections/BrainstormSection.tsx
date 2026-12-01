@@ -185,7 +185,7 @@ export function BrainstormSessionPanel() {
           <VoiceOrb state={orbState(mode, cap.phase, talk.phase, talk.held)} size={72} />
           <span className="absolute inset-0 grid place-items-center text-ink">{live ? <Square size={18} fill="currentColor" /> : <Mic size={22} />}</span>
         </button>
-        <div className="min-w-0 flex-1">
+        <div className="flex-1">
           <SessionModeSwitch
             mode={mode}
             value={startMode}
@@ -195,9 +195,6 @@ export function BrainstormSessionPanel() {
               if (live) void session.switchTo(m);
             }}
           />
-          <p className="mt-2 text-sm text-ink-2">{session.switching ? "Switching…" : status}</p>
-          {error && <p className="mt-1 text-xs text-alert">{error}</p>}
-          {session.wrapNotice && <p className="mt-1 text-xs text-amber-soft">{session.wrapNotice}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {mode === "talk" && (
@@ -220,6 +217,12 @@ export function BrainstormSessionPanel() {
             {session.wrapping ? <Loader2 size={12} className="animate-spin" /> : <ClipboardCheck size={12} />} {live ? "End & wrap up" : "Wrap up"}
           </button>
         </div>
+      </div>
+      {/* Full width under the orb / mode / Wrap up row: squeezed between them it broke into 1–2 word lines at 360 px. */}
+      <div className="mt-3 min-w-0">
+        <p className="text-sm leading-relaxed text-ink-2 [text-wrap:pretty]">{session.switching ? "Switching…" : status}</p>
+        {error && <p className="mt-1 text-xs text-alert">{error}</p>}
+        {session.wrapNotice && <p className="mt-1 text-xs text-amber-soft">{session.wrapNotice}</p>}
       </div>
       {mode === "talk" && (
         <form

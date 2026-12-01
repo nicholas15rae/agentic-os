@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
 import { RotateCcw, Settings2 } from "lucide-react";
 import type { WidgetProps } from "@/core/widgets/types";
-import { FACES, FACE_LABEL, FONTS, FONT_LABEL, accentFor, dialTicks, formatTime, handAngles, msToNextSecond, readConfig, type ClockConfig, type ClockFont } from "./clock-math";
+import { E46_ORANGE, FACES, FACE_LABEL, FONTS, FONT_LABEL, accentFor, dialTicks, formatTime, handAngles, msToNextSecond, readConfig, toPickerHex, type ClockConfig, type ClockFont } from "./clock-math";
 
 /**
  * E46 clock faces (Section 9.4), rebuilt as an app widget from the recovered Play Place build
@@ -21,6 +21,12 @@ const FONT_STACK: Record<ClockFont, string> = {
 
 /** The E46 dial's own colours (it imitates a lit gauge cluster, whatever the app theme). */
 const E46_DIAL = { bezelTop: "#5a5a5a", bezelMid: "#1a1a1a", bezelBottom: "#3a3a3a", face: "#050505", lcd: "#140700", needle: "#e0322b", cap: "#1a1a1a", capRing: "#444444" };
+
+/** The theme accent (--color-amber) the non-E46 faces use, as the colour picker's current value. */
+function themeAccentHex(): string {
+  const v = typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue("--color-amber");
+  return toPickerHex(v, E46_ORANGE);
+}
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -83,7 +89,7 @@ export default function E46Clock({ config, setConfig, instanceId }: WidgetProps<
           <label className="flex items-center justify-between gap-2 text-ink-2">
             Colour
             <span className="flex items-center gap-1.5">
-              <input type="color" value={c.accent || (c.face === "e46" ? accent : "#ff7a2f")} onChange={(e) => setConfig({ accent: e.target.value })} className="h-7 w-10 cursor-pointer rounded border border-white/10 bg-transparent" aria-label="Clock colour" />
+              <input type="color" value={c.accent || (c.face === "e46" ? accent : themeAccentHex())} onChange={(e) => setConfig({ accent: e.target.value })} className="h-7 w-10 cursor-pointer rounded border border-white/10 bg-transparent" aria-label="Clock colour" />
               <button type="button" onClick={() => setConfig({ accent: "" })} disabled={!c.accent} className="pill-glass !h-7 !w-7 !p-0 disabled:opacity-40" title="Back to the face's own colour">
                 <RotateCcw size={12} />
               </button>
@@ -110,8 +116,9 @@ export default function E46Clock({ config, setConfig, instanceId }: WidgetProps<
 
 type Angles = ReturnType<typeof handAngles>;
 
-const Hand = ({ deg, len, tail, width, color, glow }: { deg: number; len: number; tail: number; width: number; color: string; glow?: boolean }) => (
-  <line x1={0} y1={tail} x2={0} y2={-len} stroke={color} strokeWidth={width} strokeLinecap="round" transform={`rotate(${deg.toFixed(2)})`} style={glow ? { filter: `drop-shadow(0 0 2px ${color})` } : undefined} />
+/** A moving hand: never a blur / drop-shadow filter (spec note: it re-renders every second). */
+const Hand = ({ deg, len, tail, width, color }: { deg: number; len: number; tail: number; width: number; color: string }) => (
+  <line x1={0} y1={tail} x2={0} y2={-len} stroke={color} strokeWidth={width} strokeLinecap="round" transform={`rotate(${deg.toFixed(2)})`} />
 );
 
 function E46Face({ angles, lcd }: { angles: Angles; lcd: string }) {
@@ -151,8 +158,8 @@ function E46Face({ angles, lcd }: { angles: Angles; lcd: string }) {
       <text y={37} fill={accent} fontSize={11} fontWeight={700} fontFamily="var(--font-mono)" textAnchor="middle" dominantBaseline="central">
         {lcd}
       </text>
-      <Hand deg={angles.h} len={46} tail={10} width={6} color={accent} glow />
-      <Hand deg={angles.m} len={70} tail={12} width={4} color={accent} glow />
+      <Hand deg={angles.h} len={46} tail={10} width={6} color={accent} />
+      <Hand deg={angles.m} len={70} tail={12} width={4} color={accent} />
       <Hand deg={angles.s} len={80} tail={16} width={1.5} color={E46_DIAL.needle} />
       <circle r={7} fill={E46_DIAL.cap} stroke={E46_DIAL.capRing} strokeWidth={2} />
     </svg>

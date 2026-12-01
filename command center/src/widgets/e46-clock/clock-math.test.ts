@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { CLOCK_DEFAULTS, E46_ORANGE, FACES, accentFor, dialTicks, formatTime, handAngles, msToNextSecond, polar, readConfig } from "./clock-math";
+import { CLOCK_DEFAULTS, E46_ORANGE, FACES, accentFor, dialTicks, formatTime, handAngles, msToNextSecond, polar, readConfig, toPickerHex } from "./clock-math";
+
+describe("colour picker value", () => {
+  it("reads the theme accent as #rrggbb, or falls back", () => {
+    expect(toPickerHex(" #FF7A2F ", "#000000")).toBe("#ff7a2f");
+    expect(toPickerHex("#0af", "#000000")).toBe("#00aaff");
+    expect(toPickerHex("rgb(255, 122, 47)", "#000000")).toBe("#ff7a2f");
+    expect(toPickerHex("rgba(0 128 255 / 0.5)", "#000000")).toBe("#0080ff");
+    expect(toPickerHex("oklch(0.7 0.2 40)", "#123456")).toBe("#123456");
+    expect(toPickerHex("", "#123456")).toBe("#123456");
+  });
+});
 
 describe("E46 clock maths", () => {
   it("five faces, E46 first, 12-hour by default", () => {

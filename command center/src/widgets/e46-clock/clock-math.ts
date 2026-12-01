@@ -38,6 +38,20 @@ export function readConfig(c: Partial<Record<keyof ClockConfig, unknown>> | null
 }
 
 /** The accent a face draws with: the chosen hex, else its default (a CSS colour). */
+/**
+ * A CSS colour value as the `#rrggbb` a colour input needs (#rgb, #rrggbb, rgb() / rgba()), or
+ * `fallback` when it can't be read. Pure.
+ */
+export function toPickerHex(value: string, fallback: string): string {
+  const v = value.trim();
+  if (isHex(v)) return v.toLowerCase();
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase();
+  const rgb = /^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/i.exec(v);
+  if (rgb) return `#${rgb.slice(1, 4).map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("")}`;
+  return fallback;
+}
+
 export function accentFor(face: FaceId, accent: string): string {
   if (isHex(accent)) return accent;
   return face === "e46" ? E46_ORANGE : "var(--color-amber)";

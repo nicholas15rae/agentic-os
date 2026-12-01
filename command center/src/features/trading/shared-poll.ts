@@ -56,6 +56,11 @@ export function subscribeShared<T>(key: string, fn: () => Promise<T>, ms: number
     e = { state: { data: null, error: null, loading: true }, subs: new Set(), fn, ms, timer: null, inflight: null };
     entries.set(key, e as Entry<unknown>);
     void run(key, e);
+  } else if (!e.subs.size) {
+    // Revived from the cache (e.g. ticker A → B → A): show the cached data at once and refetch now,
+    // rather than leaving it stale until the next timer tick (minutes for daily bars).
+    e.fn = fn;
+    void run(key, e);
   }
   e.fn = fn;
   e.subs.add(notify);
@@ -66,7 +71,7 @@ export function subscribeShared<T>(key: string, fn: () => Promise<T>, ms: number
     if (!entry.subs.size) {
       if (entry.timer) clearTimeout(entry.timer);
       entry.timer = null;
-      // Keep the last data a while so flipping back is instant; it is refetched on the next subscribe anyway.
+      // Keep the last data a while so flipping back is instant; a resubscribe shows it and refetches.
       setTimeout(() => {
         if (!entry.subs.size && entries.get(key) === entry) entries.delete(key);
       }, 60_000);

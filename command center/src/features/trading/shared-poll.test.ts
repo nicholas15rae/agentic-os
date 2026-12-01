@@ -35,6 +35,21 @@ describe("shared poll", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fn).toHaveBeenCalledTimes(2); // stopped polling once nobody listens
   });
+
+  it("a resubscribe within the cache window shows the cached data and refetches at once", async () => {
+    let n = 0;
+    const fn = vi.fn(async () => ++n);
+    vi.useFakeTimers();
+    const off = subscribeShared("bars|A", fn, 600_000, () => {});
+    await vi.waitFor(() => expect(sharedState<number>("bars|A").data).toBe(1));
+    off(); // switched to ticker B
+    await vi.advanceTimersByTimeAsync(10_000);
+    const off2 = subscribeShared("bars|A", fn, 600_000, () => {}); // back to A
+    expect(sharedState<number>("bars|A").data).toBe(1); // cached data shown while refetching
+    await vi.waitFor(() => expect(sharedState<number>("bars|A").data).toBe(2));
+    expect(fn).toHaveBeenCalledTimes(2);
+    off2();
+  });
 });
 
 describe("viewport per view", () => {

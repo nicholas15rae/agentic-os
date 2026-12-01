@@ -35,6 +35,7 @@ import {
 import { useTrace } from "./trace-store";
 import { useMemmap, useMemmapData } from "./use-memmap-data";
 import { Dot } from "./parts";
+import { hopMsLabel, lastRoute } from "./hop-timings";
 import { useZoneUi } from "./zone-store";
 
 /**
@@ -67,6 +68,8 @@ interface LivePulse {
   ok: boolean;
   inferred: boolean;
   why: string;
+  /** The hop's measured duration (os-trace `ms`), on the hit's last wire only; null = unmeasured. */
+  ms: number | null;
 }
 interface Flash {
   at: number;
@@ -81,7 +84,7 @@ const LED: Record<Tone, string> = { ok: "fill-teal", warn: "fill-ember", down: "
 
 /** Live pulses + node flashes from the trace ring, the IPC ring and the snapshot poller. */
 function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | null>) {
-  const live = useRef({ pulses: [] as LivePulse[], flashes: new Map<FlowNodeId, Flash>() });
+  const live = useRef({ pulses: [] as LivePulse[], flashes: new Map<FlowNodeId, Flash>(), edgeMs: new Map<FlowEdgeId, number>() });
   const [now, setNow] = useState(() => performance.now());
 
   useEffect(() => {
@@ -123,9 +126,11 @@ function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | nu
       raf = requestAnimationFrame(tick);
     };
 
-    const add = (hit: FlowHit, inferred: boolean, why: string) => {
+    const add = (hit: FlowHit, inferred: boolean, why: string, ms: number | null = null) => {
       const t = performance.now();
-      hit.edges.forEach((edge, i) => st.pulses.push({ id: ++pulseSeq, edge, born: t + (travel ? i * STAGGER_MS : 0), ok: hit.ok, inferred, why }));
+      const lastIdx = hit.edges.length - 1;
+      hit.edges.forEach((edge, i) => st.pulses.push({ id: ++pulseSeq, edge, born: t + (travel ? i * STAGGER_MS : 0), ok: hit.ok, inferred, why, ms: i === lastIdx ? ms : null }));
+      if (ms != null && ms > 0 && lastIdx >= 0) st.edgeMs.set(hit.edges[lastIdx], ms);
       if (st.pulses.length > MAX_PULSES) st.pulses = st.pulses.slice(-MAX_PULSES);
       const lastEdge = hit.edges[hit.edges.length - 1];
       if (lastEdge) st.flashes.set(EDGE_BY_ID[lastEdge].to, { at: t + (travel ? (hit.edges.length - 1) * STAGGER_MS + TRAVEL_MS : 0), ok: hit.ok, inferred, why });
@@ -134,7 +139,8 @@ function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | nu
     };
 
     const offTrace = useTrace.subscribe((s, prev) => {
-      for (const step of freshTail(s.steps, prev.steps[prev.steps.length - 1])) add(edgesForStep(step), false, `${step.hop} · ${step.label}${step.error ? ` — ${step.error}` : ""}`);
+      for (const step of freshTail(s.steps, prev.steps[prev.steps.length - 1]))
+        add(edgesForStep(step), false, `${step.hop} · ${step.label}${step.ms > 0 ? ` · ${hopMsLabel(step.ms)}` : ""}${step.error ? ` — ${step.error}` : ""}`, step.ms);
     });
     const offIpc = useIpcRing.subscribe((s, prev) => {
       for (const c of freshIpc(s.calls, prev.calls[prev.calls.length - 1])) {
@@ -181,7 +187,7 @@ function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | nu
     };
   }, [travel, root]);
 
-  return { now, pulses: live.current.pulses, flashes: live.current.flashes, life: travel ? TRAVEL_MS : STATIC_MS, flashLife: travel ? FLASH_MS : STATIC_MS };
+  return { now, pulses: live.current.pulses, flashes: live.current.flashes, edgeMs: live.current.edgeMs, life: travel ? TRAVEL_MS : STATIC_MS, flashLife: travel ? FLASH_MS : STATIC_MS };
 }
 
 /** Is the strip expanded? The persisted choice, else expanded only on tall screens. */
@@ -216,7 +222,7 @@ export function RoutingFlowchart({ orient: forced, className = "" }: { orient?: 
   const root = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const width = useWidth(body, open);
-  const { now, pulses, flashes, life, flashLife } = useFlowActivity(open && !reduced, root);
+  const { now, pulses, flashes, edgeMs, life, flashLife } = useFlowActivity(open && !reduced, root);
   const learning = useModes((m) => isLearningMode(m.effective));
   const status = useMemo(() => flowNodeStatus(snap, { voice, why: error ?? undefined, learning }), [snap, voice, error, learning]);
 
@@ -257,13 +263,42 @@ export function RoutingFlowchart({ orient: forced, className = "" }: { orient?: 
         </button>
       </header>
       <div ref={body} className={open ? "px-1.5 py-1" : "hidden"}>
-        {open && width > 0 && <FlowSvg width={width - 12} orient={forced ?? flowOrientation(width)} status={status} nodeOf={nodeOf} flashOf={flashOf} pulses={pulses} now={now} life={life} travel={!reduced} />}
+        {open && width > 0 && <FlowSvg width={width - 12} orient={forced ?? flowOrientation(width)} status={status} nodeOf={nodeOf} flashOf={flashOf} pulses={pulses} edgeMs={edgeMs} now={now} life={life} travel={!reduced} />}
+        {open && <RouteStrip />}
       </div>
     </section>
   );
 }
 
 type FlashView = (Flash & { k: number }) | null;
+
+/**
+ * The newest request's hops with their timings (Section 18.4), Tony → tools / a specialist → back:
+ * the slowest hop in ember, a failed one in alert. Re-renders only when the trace ring changes.
+ */
+function RouteStrip() {
+  const steps = useTrace((s) => s.steps);
+  const route = useMemo(() => lastRoute(steps), [steps]);
+  if (!route) return <p className="px-2 pb-1 font-mono fs-9.5 text-ink-3">Last route: no request traced yet this session.</p>;
+  return (
+    <p
+      className="flex min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap px-2 pb-1 font-mono fs-9.5 text-ink-3 [scrollbar-width:none]"
+      aria-label="Last route, hop by hop"
+      title={route.hops.map((h) => `${h.hop} · ${h.label} · ${hopMsLabel(h.ms) ?? "0 ms"}${h.ok ? "" : " (failed)"}`).join("\n")}
+    >
+      <span className="label-caps shrink-0 text-holo">Last route</span>
+      <span className={`shrink-0 tabular-nums ${route.ok ? "text-ink-2" : "text-alert"}`}>{hopMsLabel(route.ms) ?? "<1 ms"}</span>
+      {route.hops.map((h, i) => (
+        <span key={i} className="flex shrink-0 items-center gap-1">
+          <span className="text-ink-3/60">›</span>
+          <span className={!h.ok ? "text-alert" : h.slowest ? "text-ember" : "text-ink-2"}>
+            {h.hop} <span className="tabular-nums">{hopMsLabel(h.ms) ?? "<1 ms"}</span>
+          </span>
+        </span>
+      ))}
+    </p>
+  );
+}
 
 function selectZone(n: FlowNode) {
   useZoneUi.getState().select(n.zone);
@@ -302,6 +337,7 @@ function FlowSvg({
   nodeOf,
   flashOf,
   pulses,
+  edgeMs,
   now,
   life,
   travel,
@@ -312,6 +348,8 @@ function FlowSvg({
   nodeOf: (n: FlowNode) => FlowNode;
   flashOf: (id: FlowNodeId) => FlashView;
   pulses: readonly LivePulse[];
+  /** The last measured hop duration per wire. */
+  edgeMs: ReadonlyMap<FlowEdgeId, number>;
   now: number;
   life: number;
   travel: boolean;
@@ -332,11 +370,29 @@ function FlowSvg({
           const d = pathD(layout.paths[e.id]);
           const lit = litBy.get(e.id);
           const color = lit && !lit.ok ? "stroke-alert" : e.tone === "amber" ? "stroke-ember" : "stroke-holo";
+          const lastMs = hopMsLabel(edgeMs.get(e.id));
           return (
             <g key={e.id}>
-              <title>{`${nodeOf(NODE_BY_ID[e.from]).label} → ${nodeOf(NODE_BY_ID[e.to]).label}${lit ? `\n${lit.inferred ? "inferred · " : ""}${lit.why}` : ""}`}</title>
+              <title>{`${nodeOf(NODE_BY_ID[e.from]).label} → ${nodeOf(NODE_BY_ID[e.to]).label}${lastMs ? `\nLast measured hop: ${lastMs}` : ""}${lit ? `\n${lit.inferred ? "inferred · " : ""}${lit.why}` : ""}`}</title>
               <path d={d} className={color} strokeWidth={5} strokeOpacity={lit ? 0.22 : 0.05} strokeLinecap="round" />
               <path d={d} className={color} strokeWidth={lit ? 1.5 : 1} strokeOpacity={lit ? 0.95 : 0.32} strokeDasharray={lit?.inferred ? "4 3" : undefined} />
+            </g>
+          );
+        })}
+      </g>
+
+      {/* Hop timings: a measured hop's duration rides its wire while the wire is lit. */}
+      <g pointerEvents="none">
+        {[...litBy.values()].map((p) => {
+          const label = !p.inferred ? hopMsLabel(p.ms) : null;
+          const mid = label ? samplePoint(samples[p.edge], 0.5) : null;
+          if (!label || !mid) return null;
+          return (
+            <g key={`ms-${p.id}`} transform={`translate(${mid[0].toFixed(1)},${(mid[1] - 7).toFixed(1)})`}>
+              <rect x={-label.length * 2.9 - 4} y={-6} width={label.length * 5.8 + 8} height={12} rx={6} className="fill-[rgba(7,11,17,0.92)]" />
+              <text textAnchor="middle" dominantBaseline="central" className={`font-mono fs-9 ${p.ok ? "fill-ink" : "fill-alert"}`}>
+                {label}
+              </text>
             </g>
           );
         })}

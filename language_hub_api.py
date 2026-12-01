@@ -55,6 +55,8 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketDisconnect
 
+from speech_guard import speech_safe
+
 BASE_DIR = Path(__file__).parent.resolve()
 DB_PATH = Path(os.environ["LANG_HUB_DB"]).expanduser().resolve() if os.environ.get("LANG_HUB_DB") else BASE_DIR / "data" / "language-hub" / "library.db"
 PROVIDERS_JSON = Path(os.environ.get("APPDATA", str(Path.home()))) / "os.agentic.commandcenter" / "providers.json"
@@ -1159,6 +1161,9 @@ def tts(body: dict = Body(...)):
     lang = str(body.get("lang") or "")
     if not text or len(text) > 2000:
         raise HTTPException(400, "text must be 1–2000 characters")
+    # Sensitive data rule (always on, no switch): card / ID / account numbers, PINs and passwords
+    # never reach ElevenLabs, Kokoro or XTTS, whichever client sent the text.
+    text = speech_safe(text)
     engine = str(body.get("engine") or "").strip()
     voice = str(body.get("voice") or "").strip()[:128] or None
     agent = str(body.get("agent") or "").strip()[:32]

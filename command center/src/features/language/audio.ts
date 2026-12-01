@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audioContext, encodeWav16k, micErrorMessage, openMic } from "@/features/voice/engines";
+import { speechSafe } from "@/features/voice/speech-guard";
 import { assertMicAllowed, captureClosed, captureOpened, MicLockedError, MIC_LOCKED_MSG, micEnabled, registerCapture } from "@/features/voice/mic-gate";
 import { useSettings } from "@/stores/settings";
 import type { SpokeWith } from "./contract";
@@ -192,8 +193,10 @@ const why = (e: unknown) => {
  * engine can't, fall back to Kokoro's own voice for the language, then the browser's voice.
  * Returns what actually spoke (the badge).
  */
-export async function speak(text: string, lang: string, override?: VoicePlan): Promise<SpokeWith> {
+export async function speak(raw: string, lang: string, override?: VoicePlan): Promise<SpokeWith> {
   stopSpeaking();
+  // Sensitive data rule (always on): never a card / ID / account number, PIN or password.
+  const text = speechSafe(raw);
   const s = useHub.getState();
   const plan = override ?? resolveVoice(s.voice, lang, s.engines);
   const browserPick = plan.kind === "browser" ? plan.voice : (s.browserVoices[lang.split("-")[0]] ?? s.browserVoices["*"] ?? null);

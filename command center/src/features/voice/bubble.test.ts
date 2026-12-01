@@ -125,7 +125,7 @@ describe("tap vs drag, close and unmount", () => {
     const nav = { x: 0, y: VP.h - 60, w: VP.w, h: 60 };
     expect(measuredBottomGap([nav], 64, VP, safe, 72)).toBe(60 + EDGE_MARGIN);
     // The higher of two bottom bars wins; the top bar and side-only bars are ignored.
-    const dock = { x: 100, y: VP.h - 90, w: 175, h: 30 };
+    const dock = { x: 100, y: VP.h - 90, w: 175, h: 90 };
     const top = { x: 0, y: 0, w: VP.w, h: 56 };
     const side = { x: 0, y: VP.h - 200, w: 40, h: 200 };
     expect(measuredBottomGap([nav, dock, top, side], 64, VP, safe, 72)).toBe(90 + EDGE_MARGIN);
@@ -134,6 +134,17 @@ describe("tap vs drag, close and unmount", () => {
     expect(measuredBottomGap([], 64, VP, safe, -1)).toBe(-1);
     // The safe-area inset is already below the bar: not counted twice.
     expect(measuredBottomGap([{ x: 0, y: VP.h - 94, w: VP.w, h: 94 }], 64, VP, { ...safe, bottom: 34 }, 72)).toBe(60 + EDGE_MARGIN);
+  });
+
+  it("a page's own header, tab row or card scrolled low never counts as the bottom bar", () => {
+    const safe = { top: 0, right: 0, bottom: 0, left: 0 };
+    const nav = { x: 0, y: VP.h - 60, w: VP.w, h: 60 };
+    const widgetHeader = { x: 16, y: Math.round(VP.h * 0.7), w: VP.w - 32, h: 40 };
+    expect(measuredBottomGap([widgetHeader, nav], 64, VP, safe, 72)).toBe(60 + EDGE_MARGIN);
+    // Alone, it falls back instead of lifting the bubble to 30% of the screen.
+    expect(measuredBottomGap([widgetHeader], 64, VP, safe, 72)).toBe(72);
+    // A bar ending inside the safe-area inset still counts.
+    expect(measuredBottomGap([{ x: 0, y: VP.h - 94, w: VP.w, h: 60 }], 64, VP, { ...safe, bottom: 34 }, 72)).toBe(60 + EDGE_MARGIN);
   });
 
   it("a drag or pinch may start only while Tony rests (a busy press is always a stop)", () => {
@@ -195,9 +206,18 @@ describe("the bubble keeps Tony's stop", () => {
     expect(orb).toContain("onClick={launchToggle}");
   });
 
-  it("a busy press never starts a drag or a pinch (checked live, at the move)", () => {
-    expect(orb).toMatch(/!g\.dragging && !canMoveBubble\(useVoice\.getState\(\)\.state\)\) return;/);
-    expect(orb).toMatch(/size === 2\) \{[\s\S]{0,200}if \(!canMoveBubble\(useVoice\.getState\(\)\.state\)\) return;/);
+  it("the orb wires the shared gesture: busy is live voice state, the stop is launchToggle", () => {
+    expect(orb).toMatch(/isBusy: \(\) => !canMoveBubble\(useVoice\.getState\(\)\.state\)/);
+    expect(orb).toContain("onStop: launchToggle");
+    expect(orb).toContain("data-bubble-orb");
+    expect(orb).toMatch(/closest\("\[data-bubble-orb\]"\)/);
+    expect(orb).toMatch(/gesture\.current!\.click\(e\.detail\)/);
+  });
+
+  it("the default spot is measured from real bottom bars only, keyed on the saved size", () => {
+    expect(src).toContain('const BOTTOM_BAR = "[data-bottom-bar]"');
+    expect(orb).toMatch(/measuredBottomGap\(bottomBars\(self\.current\), restBox/);
+    expect(orb).toContain("[vp.w, vp.h, section, restBox]");
   });
 
   it("the bubble is a positioned, touch-action none element with data-voice-bubble", () => {

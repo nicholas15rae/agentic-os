@@ -19,6 +19,7 @@ import { safety } from "@/lib/safety";
 import { haptic } from "@/lib/haptics";
 import { launchToggle, micLockedToast } from "./voice-launch";
 import { bubbleCaption } from "./caption-guard";
+import { createBubbleGesture, type BubbleGesture } from "./bubble-gesture";
 import {
   bubbleBox,
   bubbleToPx,
@@ -27,11 +28,9 @@ import {
   canMoveBubble,
   captionPlacement,
   clampBubble,
-  isDragNotTap,
   isSwipeOff,
   measuredBottomGap,
   orbSize,
-  pinchScale,
   pxToBubble,
   snapToEdge,
   type Insets,
@@ -130,9 +129,14 @@ export function VoiceHUD() {
 /** What the bubble steers around when it snaps: safety controls, navigation, the top bar, the dock. */
 const BUBBLE_AVOID = "[data-safety],nav,header,[data-char-avoid]";
 
-function bubbleObstacles(self: Element | null): Rect[] {
+/** Real bottom-anchored bars only (the phone's section nav, the desktop wallpaper reel). */
+const BOTTOM_BAR = "[data-bottom-bar]";
+
+const bottomBars = (self: Element | null): Rect[] => bubbleObstacles(self, BOTTOM_BAR);
+
+function bubbleObstacles(self: Element | null, selector = BUBBLE_AVOID): Rect[] {
   const out: Rect[] = [];
-  for (const el of document.querySelectorAll(BUBBLE_AVOID)) {
+  for (const el of document.querySelectorAll(selector)) {
     if (self && (self.contains(el) || el.contains(self))) continue;
     const r = el.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
@@ -197,29 +201,23 @@ function FloatingOrb() {
   // Live gesture state: a drag position and a pinch scale, committed to the store on release.
   const [drag, setDrag] = useState<Pt | null>(null);
   const [liveScale, setLiveScale] = useState<number | null>(null);
-  const gesture = useRef<{ pointers: Map<number, Pt>; start: Pt; origin: Pt; dragging: boolean; pinch: { dist: number; scale: number } | null; suppressClick: boolean }>({
-    pointers: new Map(),
-    start: { x: 0, y: 0 },
-    origin: { x: 0, y: 0 },
-    dragging: false,
-    pinch: null,
-    suppressClick: false,
-  });
 
   const scale = liveScale ?? prefs.scale;
   const box = bubbleBox(scale);
   const orb = orbSize(scale);
   // Sit above the bottom nav on the phone, above the wallpaper reel on the desktop Command board:
-  // measured from those bars when they are on screen, else the old fixed gaps.
+  // measured from those bars ([data-bottom-bar] only, never a page's own header or tab row) when
+  // they are on screen, else the old fixed gaps. Keyed on the saved size, not each pinch frame.
   const fallbackGap = vp.w >= 768 ? (section === "command" ? 84 : 12) : 72;
+  const restBox = bubbleBox(prefs.scale);
   const [measuredGap, setMeasuredGap] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const measure = () => setMeasuredGap(measuredBottomGap(bubbleObstacles(self.current), box, vp, safe, -1));
+    const measure = () => setMeasuredGap(measuredBottomGap(bottomBars(self.current), restBox, vp, safe, -1));
     measure();
     // Lazily mounted bars (the dock, a page's nav) land a moment later.
     const t = setTimeout(measure, 400);
     return () => clearTimeout(t);
-  }, [vp.w, vp.h, section, box]);
+  }, [vp.w, vp.h, section, restBox]);
   const bottomGap = measuredGap != null && measuredGap >= 0 ? measuredGap : fallbackGap;
   const pos = drag ?? bubbleToPx(prefs, box, vp, safe, bottomGap);
   const side = prefs.side === "right" ? "right" : "left";
@@ -234,18 +232,12 @@ function FloatingOrb() {
   dragRef.current = drag;
   liveScaleRef.current = liveScale;
 
-  const finish = () => {
-    const g = gesture.current;
-    if (g.pinch) {
+  const finish = (kind: "drag" | "pinch") => {
+    if (kind === "pinch") {
       if (liveScaleRef.current != null) useBubble.getState().setScale(liveScaleRef.current);
       setLiveScale(null);
-      g.pinch = null;
-      g.suppressClick = true;
       return;
     }
-    if (!g.dragging) return;
-    g.dragging = false;
-    g.suppressClick = true;
     const at = dragRef.current ?? pos;
     setDrag(null);
     if (isSwipeOff(at, box, vp)) {
@@ -260,63 +252,46 @@ function FloatingOrb() {
     haptic("tick");
   };
 
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
+  // The gesture outlives a render: its hooks read the latest values through this ref.
+  const live = useRef({ finish, pos, scale: prefs.scale, box, vp, safe });
+  live.current = { finish, pos, scale: prefs.scale, box, vp, safe };
+  const gesture = useRef<BubbleGesture | null>(null);
+  gesture.current ??= createBubbleGesture({
+    // While Tony is busy a press on the orb is a stop (on pointerup), never a drag or a pinch.
+    isBusy: () => !canMoveBubble(useVoice.getState().state),
+    origin: () => live.current.pos,
+    scale: () => live.current.scale,
+    // Free sideways (so it can be swiped off an edge); never above or below the screen.
+    onDrag: (at) => setDrag({ x: at.x, y: clampBubble({ x: 0, y: at.y }, live.current.box, live.current.vp, live.current.safe).y }),
+    onPinchStart: () => setDrag(null),
+    onPinch: setLiveScale,
+    onFinish: (kind) => live.current.finish(kind),
+    onStop: launchToggle,
+  });
 
   const onPointerDown = (e: React.PointerEvent) => {
-    const g = gesture.current;
-    g.suppressClick = false;
-    g.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (g.pointers.size === 2) {
-      // While Tony is busy the press is a stop: no pinch may swallow its click.
-      if (!canMoveBubble(useVoice.getState().state)) return;
-      const [a, b] = [...g.pointers.values()];
-      g.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale: prefs.scale };
-      g.dragging = false;
-      setDrag(null);
-      return;
-    }
-    if (g.pointers.size > 2) return;
-    g.start = { x: e.clientX, y: e.clientY };
-    g.origin = pos;
-    g.dragging = false;
-
-    const onMove = (ev: PointerEvent) => {
-      if (!g.pointers.has(ev.pointerId)) return;
-      g.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      if (g.pinch && g.pointers.size >= 2) {
-        const [a, b] = [...g.pointers.values()];
-        setLiveScale(pinchScale(g.pinch.scale, g.pinch.dist, Math.hypot(a.x - b.x, a.y - b.y)));
-        return;
-      }
-      const dx = ev.clientX - g.start.x;
-      const dy = ev.clientY - g.start.y;
-      if (!g.dragging && !isDragNotTap(dx, dy)) return;
-      // Never start a drag while Tony is busy (the press is always a stop, however shaky).
-      if (!g.dragging && !canMoveBubble(useVoice.getState().state)) return;
-      g.dragging = true;
-      // Free sideways (so it can be swiped off an edge); never above or below the screen.
-      setDrag({ x: g.origin.x + dx, y: clampBubble({ x: 0, y: g.origin.y + dy }, box, vp, safe).y });
-    };
-    const onUp = (ev: PointerEvent) => {
-      g.pointers.delete(ev.pointerId);
-      if (g.pointers.size > 0) return;
+    const g = gesture.current!;
+    const onOrb = e.target instanceof Element && !!e.target.closest("[data-bubble-orb]");
+    if (!g.down(e.pointerId, { x: e.clientX, y: e.clientY }, onOrb)) return;
+    const onMove = (ev: PointerEvent) => g.move(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const end = (ev: PointerEvent, cancelled: boolean) => {
+      if (!g.up(ev.pointerId, cancelled)) return;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      finishRef.current();
+      window.removeEventListener("pointercancel", onCancel);
     };
-    if (g.pointers.size === 1) {
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onUp);
-    }
+    const onUp = (ev: PointerEvent) => end(ev, false);
+    const onCancel = (ev: PointerEvent) => end(ev, true);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
   };
 
-  // A drag or a pinch ends with a click on the orb: swallow it, so moving Tony never toggles him.
+  // A drag, a pinch or a busy stop (already run on pointerup) may end with a pointer click on the
+  // orb: swallow it, so moving Tony never toggles him and a stop counts once. A keyboard
+  // Enter / Space click (detail 0) always reaches the orb's onClick.
   const onClickCapture = (e: React.MouseEvent) => {
-    if (!gesture.current.suppressClick) return;
-    gesture.current.suppressClick = false;
+    if (!gesture.current!.click(e.detail)) return;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -352,6 +327,7 @@ function FloatingOrb() {
       )}
       <button
         {...safety("tony-stop")}
+        data-bubble-orb
         onClick={launchToggle}
         aria-label={state === "listening" ? "Finish speaking" : state === "speaking" ? "Stop speaking" : `Talk to ${name} (Ctrl+Shift+Space)`}
         title={`Talk to ${name} · Ctrl+Shift+Space · drag to move`}

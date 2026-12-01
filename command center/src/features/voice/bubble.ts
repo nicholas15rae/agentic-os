@@ -157,11 +157,14 @@ export function defaultSpot(box: number, vp: Size, safe: Insets, bottomGap: numb
   return clampBubble({ x: (vp.w - box) / 2, y: vp.h - safe.bottom - bottomGap - box }, box, vp, safe);
 }
 
+/** How far above the screen's bottom edge (inside the safe area) a bar may end and still count as a bottom bar (px). */
+export const BOTTOM_BAR_SLACK = 24;
+
 /**
  * The default spot's bottom gap, measured: clear the highest bar that sits in the bottom part of the
- * screen under the bubble's centre column (the phone's bottom nav, the desktop Command board's
- * dock), with EDGE_MARGIN to spare. `fallback` when nothing is there (or nothing is measured yet).
- * Pure.
+ * screen under the bubble's centre column and reaches the bottom edge (the phone's bottom nav, the
+ * desktop Command board's dock), with EDGE_MARGIN to spare. `fallback` when nothing is there (or
+ * nothing is measured yet). Pure.
  */
 export function measuredBottomGap(bars: readonly Rect[], box: number, vp: Size, safe: Insets, fallback: number): number {
   const left = (vp.w - box) / 2;
@@ -170,7 +173,9 @@ export function measuredBottomGap(bars: readonly Rect[], box: number, vp: Size, 
   for (const r of bars) {
     if (r.w <= 0 || r.h <= 0) continue;
     if (r.x >= right || r.x + r.w <= left) continue; // not under the centre column
-    if (r.y < vp.h * 0.6 || r.y >= vp.h) continue; // not a bottom bar
+    if (r.y < vp.h * 0.6 || r.y >= vp.h) continue; // not in the bottom part of the screen
+    // Not anchored to the bottom edge: a widget header, an inline tab row or card scrolled low.
+    if (r.y + r.h < vp.h - safe.bottom - BOTTOM_BAR_SLACK) continue;
     top = Math.min(top, r.y);
   }
   if (!Number.isFinite(top)) return fallback;

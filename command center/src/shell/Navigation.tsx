@@ -108,6 +108,7 @@ export function MobileTabs() {
       )}
       <nav
         aria-label="Sections"
+        data-bottom-bar
         data-quick-switch-bar
         data-no-swipe
         className="glass-thin fixed inset-x-0 bottom-0 z-40 flex touch-none select-none justify-around border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] [-webkit-touch-callout:none] md:hidden"

@@ -21,6 +21,26 @@ function osControl(phrase: string, osName: string): boolean {
   return !!(parseOsIntent(phrase, { osName }) || parseOsIntent(phrase, { osName, cueActive: true, cuePlaying: true }));
 }
 
+/** The Command Center sections a cue can open (the fixed `SECTIONS` in stores/nav.ts, mirrored here so
+ * this module stays import-light; a vitest keeps the two lists in step). Opening one is UI only. */
+export const OPEN_SECTIONS = [
+  ["command", "Command"],
+  ["agents", "Agents"],
+  ["playplace", "Play Place"],
+  ["director", "Director Suite"],
+  ["comms", "Comms"],
+  ["brainstorm", "Brainstorm"],
+  ["finance", "Finance"],
+  ["operations", "Operations"],
+  ["trading", "Trading"],
+  ["language", "Language Hub"],
+  ["vault", "Vault"],
+  ["wallpapers", "Wallpapers"],
+  ["memorymap", "System Map"],
+  ["settings", "Settings"],
+] as const;
+export type OpenSectionId = (typeof OPEN_SECTIONS)[number][0];
+
 export type FastHandlerId =
   | "time"
   | "date"
@@ -29,7 +49,8 @@ export type FastHandlerId =
   | "music.play"
   | "music.stop"
   | "music.next"
-  | `mode.${WorkModeId}`;
+  | `mode.${WorkModeId}`
+  | `open.${OpenSectionId}`;
 
 /** A user fast cue's target: a handler, or a fixed spoken reply. */
 export type FastTarget = FastHandlerId | "reply";
@@ -41,6 +62,8 @@ export interface FastCueSpec {
   target: FastTarget;
   /** Only for `target: "reply"`: the fixed line Tony says. */
   reply?: string;
+  /** Learned from Nic's habits (learned-cues.ts) and approved by him: close variations match too. */
+  learned?: boolean;
 }
 
 export const FAST_PHRASE_MAX = 80;
@@ -60,6 +83,7 @@ export const FAST_HANDLERS: readonly { id: FastHandlerId; label: string }[] = [
   { id: "music.stop", label: "Stop music (Spotify)" },
   { id: "music.next", label: "Next track (Spotify)" },
   ...MODES.map((m) => ({ id: `mode.${m}` as FastHandlerId, label: `Switch to ${MODE_LABEL[m]} mode` })),
+  ...OPEN_SECTIONS.map(([id, label]) => ({ id: `open.${id}` as FastHandlerId, label: `Open ${label}` })),
 ];
 const HANDLER_IDS = new Set<string>(FAST_HANDLERS.map((h) => h.id));
 export const isFastTarget = (v: unknown): v is FastTarget => v === "reply" || (typeof v === "string" && HANDLER_IDS.has(v));
@@ -75,6 +99,14 @@ export const MUSIC_LINES: Readonly<Record<"music.play" | "music.stop" | "music.n
   "music.next": "next song",
 };
 export const modeOfHandler = (h: FastTarget): WorkModeId | null => (h.startsWith("mode.") ? (h.slice(5) as WorkModeId) : null);
+/** `open.finance` → "finance": a section to show (UI only: no tool, no model, nothing sent). */
+export const sectionOfHandler = (h: FastTarget): OpenSectionId | null => {
+  const id = h.startsWith("open.") ? h.slice(5) : "";
+  return OPEN_SECTIONS.some(([s]) => s === id) ? (id as OpenSectionId) : null;
+};
+export const sectionLabel = (id: OpenSectionId): string => OPEN_SECTIONS.find(([s]) => s === id)?.[1] ?? id;
+/** What Tony says when a cue opens a section. */
+export const openReply = (id: OpenSectionId): string => `${sectionLabel(id)} is up.`;
 
 /** Built-in phrases (already normalised). Whole-line matches only. Music and mode switches are
  * NOT here: the existing Spotify and mode-switch fast paths already answer them without a model. */
@@ -133,7 +165,7 @@ export function normalizeFastPhrase(s: string, names: readonly string[] = ["tony
 
 export interface FastMatch {
   handler: FastTarget;
-  source: "builtin" | "user";
+  source: "builtin" | "user" | "learned";
   /** The phrase that matched (normalised). */
   phrase: string;
   /** User cue only. */
@@ -147,26 +179,118 @@ export interface MatchOpts {
   userCues: readonly (FastCueSpec & { id: string })[];
   /** Tony's name(s) and wake words, stripped from the ends of the line. */
   names?: readonly string[];
+  /** Style library: Nic's slang and nicknames, rewritten to their plain words before matching. */
+  slang?: readonly SlangEntry[];
+  /** Learned cues also match close variations of their phrase (one clear hit, or nothing). */
+  fuzzyLearned?: boolean;
 }
 
-/** Whole-line match. A user cue wins over a built-in with the same phrase (it's Nic's choice). */
+/** A style-library entry: what Nic says → the plain words it means ("the damage" → "whats pending"). */
+export interface SlangEntry {
+  says: string;
+  means: string;
+}
+
+/** Whole-word slang / nickname rewrite of an already-normalised line. Longest entries first, one pass. */
+export function applySlang(n: string, slang: readonly SlangEntry[] | undefined): string {
+  if (!slang?.length || !n) return n;
+  const pairs = slang
+    .map((e) => [normalizeFastPhrase(e?.says ?? "", []), normalizeFastPhrase(e?.means ?? "", [])] as const)
+    .filter(([a, b]) => a && b && a !== b)
+    .sort((x, y) => y[0].length - x[0].length);
+  if (!pairs.length) return n;
+  const map = new Map(pairs);
+  const re = new RegExp(`(^| )(${pairs.map(([a]) => escapeRe(a)).join("|")})(?= |$)`, "g");
+  return n
+    .replace(re, (_m, lead: string, w: string) => `${lead}${map.get(w) ?? w}`)
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cueMatch(c: FastCueSpec & { id: string }, n: string): FastMatch | null {
+  const source = c.learned ? "learned" : "user";
+  if (c.target === "reply") {
+    const reply = cleanReply(c.reply ?? "");
+    return reply ? { handler: "reply", source, phrase: n, cueId: c.id, reply } : null;
+  }
+  return { handler: c.target, source, phrase: n, cueId: c.id };
+}
+
+/**
+ * Whole-line match. A user cue wins over a built-in with the same phrase (it's Nic's choice).
+ * Then, only with `fuzzyLearned`, a LEARNED cue whose phrase is a close variation of the line:
+ * exactly one clear target, or nothing (an unclear line goes to the full model).
+ */
 export function matchFastPath(line: string, o: MatchOpts): FastMatch | null {
-  const n = normalizeFastPhrase(line, o.names);
-  if (!n || n.length > FAST_PHRASE_MAX) return null;
-  if (o.userCuesOn) {
-    const c = o.userCues.find((u) => u.phrase && normalizeFastPhrase(u.phrase, o.names) === n && isFastTarget(u.target));
-    if (c) {
-      if (c.target === "reply") {
-        const reply = cleanReply(c.reply ?? "");
-        if (reply) return { handler: "reply", source: "user", phrase: n, cueId: c.id, reply };
-      } else return { handler: c.target, source: "user", phrase: n, cueId: c.id };
+  const raw = normalizeFastPhrase(line, o.names);
+  if (!raw || raw.length > FAST_PHRASE_MAX) return null;
+  const n = applySlang(raw, o.slang);
+  const keyOf = (p: string) => applySlang(normalizeFastPhrase(p, o.names), o.slang);
+  const usable = o.userCuesOn ? o.userCues.filter((u) => u.phrase && isFastTarget(u.target)) : [];
+  for (const c of usable) {
+    const k = keyOf(c.phrase);
+    if (k === n || k === raw) {
+      const m = cueMatch(c, n);
+      if (m) return m;
     }
   }
   if (o.builtins) {
-    const h = BUILTIN_INDEX.get(n);
+    const h = BUILTIN_INDEX.get(n) ?? BUILTIN_INDEX.get(raw);
     if (h) return { handler: h, source: "builtin", phrase: n };
   }
+  if (o.fuzzyLearned) {
+    const hits = usable.filter((c) => c.learned && isVariation(n, keyOf(c.phrase)));
+    const targets = new Set(hits.map((c) => `${c.target}|${c.reply ?? ""}`));
+    if (hits.length && targets.size === 1) return cueMatch(hits[0], n);
+  }
   return null;
+}
+
+// ── Variation matching (learned cues) ──────────────────────────────────────────
+
+/** Levenshtein distance; returns `cap + 1` as soon as it is certainly above `cap`. */
+export function editDistance(a: string, b: string, cap = 64): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur.push(v);
+      if (v < best) best = v;
+    }
+    if (best > cap) return cap + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Filler a variation may add or drop ("whats the damage" ≈ "whats the damage then"). */
+const FILLER = new Set(["the", "a", "an", "my", "me", "then", "now", "just", "like", "today", "again", "so", "up", "real", "quick", "please", "us"]);
+/** Words that flip the meaning: a variation never adds or drops one. */
+const NEGATION = /(?:^| )(?:not|no|dont|never|cant|wont|stop|cancel|without|off)(?: |$)/;
+
+/**
+ * Is the normalised `line` a close variation of the normalised `phrase`? Either the whole line is
+ * within a small edit distance (about one per eight characters: Whisper spellings), or the content
+ * words (filler dropped) match one-to-one, each within one edit for words of 5+ letters. Never
+ * across a negation, never more than two words longer or shorter.
+ */
+export function isVariation(line: string, phrase: string): boolean {
+  if (!line || !phrase) return false;
+  if (line === phrase) return true;
+  if (NEGATION.test(line) !== NEGATION.test(phrase)) return false;
+  const lw = line.split(" ");
+  const pw = phrase.split(" ");
+  if (lw.length > FAST_PHRASE_MAX_WORDS || Math.abs(lw.length - pw.length) > 2) return false;
+  const budget = Math.max(1, Math.floor(phrase.length / 12));
+  if (lw.length === pw.length && editDistance(line, phrase, budget) <= budget) return true;
+  const lc = lw.filter((w) => !FILLER.has(w));
+  const pc = pw.filter((w) => !FILLER.has(w));
+  if (!pc.length || lc.length !== pc.length) return false;
+  return pc.every((w, i) => w === lc[i] || (w.length >= 5 && editDistance(w, lc[i], 1) <= 1));
 }
 
 // ── Answers (pure, given the data the stores already hold) ────────────────────
@@ -286,7 +410,26 @@ const RESERVED = new Set([
   "do it", "go ahead", "send it", "send", "book it", "buy it", "sell", "buy", "keep going", "continue", "resume",
 ]);
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Learned-cues safety (section pass): a cue can never be the thing that sends a message, moves
+ * money, trades or touches the kill switch / OS controls. Those always go through Tony and their
+ * confirmation card. A target outside `FAST_HANDLERS` is already refused; these name WHY when one
+ * looks like such an action (`whatsapp.send`, `finance.pay`, `trade.buy`, `os.killswitch`…).
+ */
+export const FORBIDDEN_TARGET = /(?:^|[._-])(?:send|respond|message|messages|msg|whatsapp|gmail|email|mail|sms|text|call|dial|post|pay|payment|transfer|money|refund|charge|invoice|trade|trading|order|buy|sell|ibkr|broker|kill|killswitch|panic|lock|unlock|os|system|shutdown|restart|reboot|power|delete|remove)(?:$|[._-])/;
+/** A phrase that reads as one of those actions ("text ma", "pay the invoice", "buy SPY"). */
+export const FORBIDDEN_PHRASE = /(?:^| )(?:send|text|message|dm|call|dial|reply|pay|transfer|wire|refund|charge|e transfer|etransfer|buy|sell|trade|trades|flatten|liquidate|delete|wipe|shut ?down|restart|reboot|unlock)(?: |$)/;
+export const CUE_SAFETY_ERROR = "Cues never send messages, move money, trade or touch the kill switch / OS controls — those always go through Tony and his confirmation card.";
+
+/** Is `target` an action a cue may never run? (Opening the Trading or Finance *section* is fine: UI only.) */
+export function isForbiddenCueTarget(target: string): boolean {
+  if (sectionOfHandler(target as FastTarget)) return false;
+  return FORBIDDEN_TARGET.test(String(target).toLowerCase());
+}
 
 export function validateFastCue(input: { phrase: string; target: string; reply?: string }, ctx: ValidateCtx): FastCueCheck {
   const errors: string[] = [];
@@ -303,6 +446,7 @@ export function validateFastCue(input: { phrase: string; target: string; reply?:
     // OS controls (kill switch, status, cue volume, model swap…) keep their own handling.
     if (/\bkill ?switch\b|\bkillswitch\b|\bpanic\b|\bemergency\b|\block (?:it|everything|down)\b|\blockdown\b/.test(phrase) || osControl(phrase, ctx.names[0] ?? "Tony")) errors.push("That's an OS control (kill switch, status, volume…) — it keeps its own handling.");
     if (parseConfirmation(phrase) !== "unclear") errors.push("That reads as a yes / no to a confirmation card — it can't be a fast cue.");
+    if (FORBIDDEN_PHRASE.test(phrase)) errors.push(CUE_SAFETY_ERROR);
     if (ctx.existing.some((c) => c.id !== ctx.selfId && normalizeFastPhrase(c.phrase, ctx.names) === phrase)) errors.push("Another fast cue already uses that phrase.");
     const builtin = BUILTIN_INDEX.get(phrase);
     if (builtin) warnings.push(`Same as the built-in “${phrase}” (${FAST_HANDLERS.find((h) => h.id === builtin)?.label ?? builtin}) — yours answers instead.`);
@@ -316,7 +460,8 @@ export function validateFastCue(input: { phrase: string; target: string; reply?:
     }
     if (ctx.cuePhrases.some((p) => normalizeFastPhrase(p, ctx.names) === phrase)) warnings.push("A cue widget already fires on that phrase — the widget runs first.");
   }
-  if (!isFastTarget(input.target)) errors.push("Pick what the cue does.");
+  if (isForbiddenCueTarget(input.target)) errors.push(CUE_SAFETY_ERROR);
+  else if (!isFastTarget(input.target)) errors.push("Pick what the cue does.");
   let reply: string | undefined;
   if (input.target === "reply") {
     reply = cleanReply(input.reply ?? "");

@@ -11,7 +11,7 @@ import { useWeather } from "@/features/weather/weather-store";
 import { isTonyToolLiveNow } from "@/features/modes/modes-store";
 import type { CueWidget } from "@/features/cues/types";
 import type { Reminder } from "@/features/reminders/types";
-import { dateReply, isFastTarget, matchFastPath, pendingReply, timeReply, weatherReply, type FastCueSpec, type FastHandlerId, type FastMatch } from "./fast-path";
+import { dateReply, isFastTarget, matchFastPath, pendingReply, timeReply, weatherReply, type FastCueSpec, type FastHandlerId, type FastMatch, type SlangEntry } from "./fast-path";
 
 /** The fast-path switches (Settings → Voice & Triggers). Missing = on. */
 export function fastPathSettings(): { builtins: boolean; userCues: boolean } {
@@ -25,7 +25,7 @@ export function userFastCues(): (FastCueSpec & { id: string })[] {
   for (const c of collections.snapshot<CueWidget>("cues")) {
     const f = c.fast;
     if (!c.enabled || c._deleted || !f || !f.phrase || !isFastTarget(f.target)) continue;
-    out.push({ id: c.id, phrase: f.phrase, target: f.target, reply: f.reply });
+    out.push({ id: c.id, phrase: f.phrase, target: f.target, reply: f.reply, ...(f.learned ? { learned: true } : {}) });
   }
   return out;
 }
@@ -36,7 +36,11 @@ export function matchFastLine(line: string): FastMatch | null {
   if (!s.builtins && !s.userCues) return null;
   const st = useSettings.getState();
   const names = [st.osName || "Tony", ...(st.wakeWords ?? [])];
-  return matchFastPath(line, { builtins: s.builtins, userCuesOn: s.userCues, userCues: s.userCues ? userFastCues() : [], names });
+  // Learned cues (section pass): the style library's slang / nicknames, and close variations.
+  const lib = (st as { styleLibrary?: { slang?: SlangEntry[]; nicknames?: SlangEntry[] } }).styleLibrary;
+  const lc = (st as { learnedCues?: { fuzzy?: boolean } }).learnedCues;
+  const slang = [...(lib?.slang ?? []), ...(lib?.nicknames ?? [])];
+  return matchFastPath(line, { builtins: s.builtins, userCuesOn: s.userCues, userCues: s.userCues ? userFastCues() : [], names, slang, fuzzyLearned: s.userCues && lc?.fuzzy !== false });
 }
 
 /**

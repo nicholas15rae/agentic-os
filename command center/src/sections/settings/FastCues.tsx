@@ -7,25 +7,11 @@ import { useOs } from "@/features/os/os-store";
 import { DEFAULT_ROUTING_CONFIG } from "@/features/dispatcher/router";
 import type { CueWidget } from "@/features/cues/types";
 import { BUILTIN_PHRASES, FAST_HANDLERS, validateFastCue, type FastCueSpec, type FastTarget, type ValidateCtx } from "@/features/voice/fast-path";
+import { fastCueCtx, fastCueDoc } from "@/features/cues/fast-cue-doc";
 
-const targetLabel = (t: FastTarget) => (t === "reply" ? "Fixed reply" : (FAST_HANDLERS.find((h) => h.id === t)?.label ?? t));
+export { fastCueDoc };
 
-/** A fast cue stored as a cue document the widget runtime never fires (no phrases / time / startup). */
-export function fastCueDoc(spec: FastCueSpec): Partial<CueWidget> {
-  return {
-    name: `Fast cue: ${spec.phrase}`,
-    enabled: true,
-    phrases: [],
-    time: "",
-    days: [],
-    startup: false,
-    intro: { mode: "static", text: "" },
-    soundbite: null,
-    theme: null,
-    action: { kind: "none", value: "" },
-    fast: spec,
-  };
-}
+export const targetLabel = (t: FastTarget) => (t === "reply" ? "Fixed reply" : (FAST_HANDLERS.find((h) => h.id === t)?.label ?? t));
 
 /**
  * Settings → Voice & Triggers, Section 20.10: the instant-cue switches, the built-in phrases, and
@@ -43,15 +29,7 @@ export function FastCues({ cues, create, update, remove }: { cues: Item<CueWidge
   const [err, setErr] = useState<string | null>(null);
 
   const fastCues = cues.filter((c) => c.fast);
-  const ctx: ValidateCtx = useMemo(
-    () => ({
-      existing: fastCues.map((c) => ({ id: c.id, ...(c.fast as FastCueSpec) })),
-      names: [osName, ...(wakeWords ?? [])],
-      routingNames: Object.entries(routing.agents ?? {}).flatMap(([agent, t]) => (t.names ?? []).map((name) => ({ name, agent: agent.charAt(0).toUpperCase() + agent.slice(1) }))),
-      cuePhrases: cues.filter((c) => !c.fast && c.enabled).flatMap((c) => c.phrases),
-    }),
-    [cues, fastCues, osName, wakeWords, routing],
-  );
+  const ctx: ValidateCtx = useMemo(() => fastCueCtx(cues, [osName, ...(wakeWords ?? [])], routing.agents ?? {}), [cues, osName, wakeWords, routing]);
   const check = phrase.trim() ? validateFastCue({ phrase, target, reply }, ctx) : null;
   const setFast = (p: Partial<{ builtins: boolean; userCues: boolean }>) => useSettings.getState().set({ fastPath: { ...fastPath, ...p } });
 
@@ -148,6 +126,7 @@ export function FastCues({ cues, create, update, remove }: { cues: Item<CueWidge
                 </button>
                 <span className="font-mono fs-12 text-ink">“{f.phrase}”</span>
                 <span className="text-xs text-ink-3">→ {targetLabel(f.target)}</span>
+                {f.learned && <span className="r-10 border border-teal/40 px-1.5 fs-11 text-teal">learned</span>}
                 {f.target === "reply" && f.reply && <span className="truncate text-xs text-ink-2">“{f.reply}”</span>}
                 <button onClick={() => confirm(`Delete the fast cue “${f.phrase}”?`) && void remove(c.id)} aria-label={`Delete fast cue ${f.phrase}`} className="pill-glass ml-auto !h-7 !w-7 !p-0 hover:!border-alert/50">
                   <Trash2 size={11} />

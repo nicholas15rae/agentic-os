@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { BUILTIN_PHRASES, isForbiddenCueTarget, isWatchHandler, matchFastPath, normalizeFastPhrase } from "@/features/voice/fast-path";
 import { parseReflex } from "@/features/voice/reflex-parse";
 import { parseModeSwitch } from "@/features/modes/mode-intent";
+import { parseOsIntent } from "@/features/os/os-intent-parse";
 import { categoryOfAlert, CATEGORIES } from "@/features/notify/smart";
 
 const gw = vi.hoisted(() => ({ calls: [] as { path: string; init?: RequestInit }[], reply: null as unknown, fail: false }));
@@ -45,6 +46,12 @@ describe("trade watch voice toggle (fast path)", () => {
     }
     // "stop watching" stays Tony's stop.
     expect(parseReflex("stop watching", { busy: false, holding: false })?.kind).toBe("cut");
+  });
+
+  it("review: no toggle phrase is an OS-control intent (an OS intent would skip the fast path)", () => {
+    for (const p of [...BUILTIN_PHRASES["watch.on"], ...BUILTIN_PHRASES["watch.off"]]) {
+      for (const cue of [false, true]) expect(parseOsIntent(p, { osName: "Tony", cueActive: cue, cuePlaying: cue }), p).toBeNull();
+    }
   });
 
   it("never collides with a work-mode switch, and is not a forbidden (trading) cue target", () => {

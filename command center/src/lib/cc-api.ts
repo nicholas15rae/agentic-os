@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 import { gateway, GatewayError, authHeader, requestToken } from "@/lib/gateway";
 import type { MapPlace } from "@/lib/platform";
 import { useSettings } from "@/stores/settings";
+import { isGatewayDown, onGatewayBack } from "@/features/lifecycle/health-store";
 
 export type Collection =
   | "cues"
@@ -248,6 +249,11 @@ interface CollState {
   subscribers: Set<() => void>;
   snapshot: Item<unknown>[];
   timer?: ReturnType<typeof setTimeout>;
+  /** A sync loop is running (set before its first sync resolves, so a second view never starts another). */
+  running?: boolean;
+  gen?: number;
+  /** The running loop's focus listener (removed with the loop). */
+  onFocus?: () => void;
 }
 
 const stores = new Map<Collection, CollState>();
@@ -301,39 +307,77 @@ export async function resyncCollections(): Promise<number> {
   return live.length;
 }
 
+/** A background tick skips while the app is hidden or the gateway is down (the health store
+ * resyncs once it is back). A view's own refresh and every write are never skipped. */
+const skipTick = (): boolean => (typeof document !== "undefined" && document.hidden) || isGatewayDown();
+
 function startPolling(c: Collection) {
   const s = storeFor(c);
-  if (s.timer) return;
+  if (s.running) return;
+  s.running = true;
+  const gen = (s.gen = (s.gen ?? 0) + 1);
   const loop = async () => {
-    if (!document.hidden) await sync(c);
+    if (!skipTick()) await sync(c);
+    // Stopped (or restarted) while that sync ran: this loop ends.
+    if (!s.running || s.gen !== gen) return;
     s.timer = setTimeout(loop, SYNC_MS);
   };
   void loop();
-  window.addEventListener("focus", () => void sync(c));
+  // One focus listener per running loop, removed when the last view leaves (it used to leak one
+  // per start, so every focus re-synced a collection once per mount since launch).
+  s.onFocus = () => {
+    if (!skipTick()) void sync(c);
+  };
+  if (typeof window !== "undefined") window.addEventListener("focus", s.onFocus);
 }
 
 function stopPolling(c: Collection) {
   const s = storeFor(c);
-  if (s.subscribers.size === 0 && s.timer) {
+  if (s.subscribers.size === 0 && s.running) {
+    s.running = false;
     clearTimeout(s.timer);
     s.timer = undefined;
+    if (s.onFocus && typeof window !== "undefined") window.removeEventListener("focus", s.onFocus);
+    s.onFocus = undefined;
   }
+}
+
+/** Some synced collection has rows on screen (memory only: nothing here is ever written to
+ * localStorage / IndexedDB, so no Finance or vault data stays on the phone). */
+export function hasCachedData(): boolean {
+  for (const s of stores.values()) if (s.subscribers.size > 0 && s.snapshot.length > 0) return true;
+  return false;
+}
+
+/** The gateway is back: pull what changed for every collection a view is showing (incremental,
+ * nothing cleared, so the screen doesn't flash empty). Returns how many were synced. */
+export async function syncLiveCollections(): Promise<number> {
+  const live = [...stores.entries()].filter(([, s]) => s.subscribers.size > 0);
+  await Promise.all(live.map(([c]) => sync(c)));
+  return live.length;
+}
+
+onGatewayBack(() => void syncLiveCollections());
+
+/** Test hook: how many focus listeners the running loops hold. */
+export const _focusListenerCount = (): number => [...stores.values()].filter((s) => s.onFocus).length;
+
+/** Subscribe to one collection (starts its sync loop with the first watcher, stops it with the
+ * last). Returns the unsubscribe function. */
+export function watchCollection(c: Collection, f: () => void): () => void {
+  const s = storeFor(c);
+  s.subscribers.add(f);
+  startPolling(c);
+  return () => {
+    s.subscribers.delete(f);
+    stopPolling(c);
+  };
 }
 
 /** Live view of one shared collection, plus optimistic mutators. */
 export function useCollection<T>(c: Collection) {
   const s = storeFor(c);
-  const subscribe = useCallback(
-    (f: () => void) => {
-      s.subscribers.add(f);
-      startPolling(c);
-      return () => {
-        s.subscribers.delete(f);
-        stopPolling(c);
-      };
-    },
-    [c, s],
-  );
+  const subscribe = useCallback((f: () => void) => watchCollection(c, f), [c]);
   const items = useSyncExternalStore(subscribe, () => s.snapshot) as Item<T>[];
   const status = useSyncExternalStore(subscribe, () => `${s.loaded}|${s.error ?? ""}`);
   const [loaded, error] = status.split("|");

@@ -16,11 +16,56 @@ export function requestToken(): string {
 /** Shown when the phone has no gateway address yet. Kept here (not imported) so tests that mock the settings store still load this module. */
 export const PAIR_PHONE_MESSAGE = "Pair this phone: enter the desktop's gateway address (https://<NetBird IP>:8443) and token in Settings.";
 
+/**
+ * What went wrong with a gateway call:
+ * - `network`: no answer at all (PC asleep, NetBird down, phone offline). Calm: views keep their copy.
+ * - `timeout`: the request was sent but nothing came back in time. Calm too.
+ * - `blocked`: the gateway is up but this window's origin isn't allowed (CORS). Explicit.
+ * - `http`: the gateway answered with an error status. Explicit; 401 / 403 / 423 always are.
+ * - `unpaired`: the phone has no gateway address yet. Explicit.
+ */
+export type GatewayErrorKind = "network" | "timeout" | "blocked" | "http" | "unpaired";
+
+export const NETWORK_MESSAGE = "Gateway unreachable";
+export const TIMEOUT_MESSAGE = "Gateway timed out";
+
 export class GatewayError extends Error {
-  constructor(message: string, readonly status?: number) {
+  readonly kind: GatewayErrorKind;
+  constructor(
+    message: string,
+    readonly status?: number,
+    kind?: GatewayErrorKind,
+  ) {
     super(message);
+    // An HTTP status is always `http` (401 / 403 / 423 stay explicit); otherwise read the message.
+    this.kind = kind ?? (status != null ? "http" : kindFromMessage(message));
   }
 }
+
+/**
+ * The kind of a gateway failure, from the error itself or from its message (views keep errors as
+ * strings). null = no error. An error that names no known network failure is `http`, so anything
+ * unexpected stays explicit. Pure.
+ */
+export function gatewayErrorKind(e: unknown): GatewayErrorKind | null {
+  if (e == null || e === "") return null;
+  if (e instanceof GatewayError) return e.kind;
+  return kindFromMessage(e instanceof Error ? e.message : String(e));
+}
+
+function kindFromMessage(msg: string): GatewayErrorKind {
+  if (msg.includes(PAIR_PHONE_MESSAGE)) return "unpaired";
+  if (msg.includes("Gateway blocked for this window")) return "blocked";
+  if (msg.includes(TIMEOUT_MESSAGE)) return "timeout";
+  if (msg.includes(NETWORK_MESSAGE) || /Failed to fetch|Load failed|NetworkError/i.test(msg)) return "network";
+  return "http";
+}
+
+/** A failure that is only "can't reach the PC right now" (network or timeout): shown calmly. Pure. */
+export const isOfflineError = (e: unknown): boolean => {
+  const k = gatewayErrorKind(e);
+  return k === "network" || k === "timeout";
+};
 
 /**
  * Protected modules (trading / finance / settings) are Read-Only at the gateway
@@ -34,7 +79,7 @@ export async function gateway<T>(path: string, init?: RequestInit & { timeoutMs?
   const base = gatewayUrl.trim().replace(/\/+$/, "");
   // The phone app before pairing has no gateway address (no mesh IP is compiled in): say so
   // instead of fetching a relative path from the app's own origin.
-  if (!base) throw new GatewayError(PAIR_PHONE_MESSAGE);
+  if (!base) throw new GatewayError(PAIR_PHONE_MESSAGE, undefined, "unpaired");
   const method = (init?.method ?? "GET").toUpperCase();
   const elevation = method !== "GET" ? await elevationFor(path) : null;
   const ctrl = new AbortController();
@@ -50,14 +95,15 @@ export async function gateway<T>(path: string, init?: RequestInit & { timeoutMs?
       clearTimeout(timer);
       return await onLocked<T>(res, path, init, retried);
     }
-    if (!res.ok) throw new GatewayError(`${res.status} ${res.statusText}`, res.status);
+    if (!res.ok) throw new GatewayError(`${res.status} ${res.statusText}`, res.status, "http");
     return (await res.json()) as T;
   } catch (err) {
     if (err instanceof GatewayError) throw err;
-    if (err instanceof Error && err.name === "AbortError") throw new GatewayError("Gateway timed out");
+    if (err instanceof Error && err.name === "AbortError") throw new GatewayError(TIMEOUT_MESSAGE, undefined, "timeout");
     noteWebviewReach(false, "network error");
     // The heartbeat (Rust, no CORS) reaching it while this window can't means a block, not an outage.
-    throw new GatewayError(gatewayUpPerHeartbeat() ? `Gateway blocked for this window (origin ${location.origin} isn't allowed)` : "Gateway unreachable");
+    if (gatewayUpPerHeartbeat()) throw new GatewayError(`Gateway blocked for this window (origin ${typeof location !== "undefined" ? location.origin : "?"} isn't allowed)`, undefined, "blocked");
+    throw new GatewayError(NETWORK_MESSAGE, undefined, "network");
   } finally {
     clearTimeout(timer);
   }

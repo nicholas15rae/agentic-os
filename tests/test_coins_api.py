@@ -145,6 +145,19 @@ class CoinsTests(unittest.TestCase):
         cc.create_item("receipts", {"vendor": "a", "total": 1})
         self.assertEqual(cc.coins_award({"action": "receipt", "source": "chat"})["status"], "duplicate")
 
+    def test_a_card_then_the_record_the_same_day_pays_once(self):
+        # Review fix: "I sent the Smith invoice" (card, yes), then the invoice marked sent = one event.
+        cid = cc.coins_award({"action": "invoice", "source": "chat"})["claim"]["id"]
+        self.assertEqual(cc.coins_claim_answer(cid, {"yes": True})["status"], "paid")
+        self.assertEqual(self.bal(), 3)
+        inv = cc.create_item("invoices", {"number": "1", "status": "draft"})
+        cc.update_item("invoices", inv["id"], {"status": "sent"})
+        self.assertEqual(self.bal(), 3, "the record is the card's event: no second payout")
+        # A second invoice sent that day is a new event and pays.
+        inv2 = cc.create_item("invoices", {"number": "2", "status": "draft"})
+        cc.update_item("invoices", inv2["id"], {"status": "sent"})
+        self.assertEqual(self.bal(), 6)
+
     # ── (c) the gym ────────────────────────────────────────────────────────────────────────
     def test_gym_geofence_and_notification_share_one_payout_a_day(self):
         self.assertEqual(cc.coins_gym({"source": "geofence", "minutes": 12})["status"], "too_short")

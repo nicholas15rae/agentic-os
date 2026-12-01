@@ -282,6 +282,14 @@ def _pay(c, kind: str, key: str, source: str, label: Optional[str], meta: Option
     n = c.execute("SELECT COUNT(*) FROM coin_awards WHERE day=? AND kind=?", (today, kind)).fetchone()[0]
     if n >= cap:
         return {"status": "capped", "gained": 0, "cap": cap}
+    if _claim_already_paid_it(c, kind, key, today):
+        # "I sent the Smith invoice" (a card, Nic said yes), then the invoice marked sent: one event,
+        # paid once. The record is noted at 0 coins so the next one that day pays as usual.
+        c.execute(
+            "INSERT INTO coin_awards(key,kind,day,coins,source,label,meta,at) VALUES(?,?,?,?,?,?,?,?)",
+            (key, kind, today, 0, source, label or KIND_LABEL[kind], json.dumps({**(meta or {}), "linked": f"claim:{kind}:{today}"}), now),
+        )
+        return {"status": "duplicate", "gained": 0, "why": "already paid today from your yes on the card"}
     r = award_state(s, kind, today, now, label)
     _write_state(c, r["state"])
     c.execute(
@@ -289,6 +297,22 @@ def _pay(c, kind: str, key: str, source: str, label: Optional[str], meta: Option
         (key, kind, today, r["gained"], source, label or KIND_LABEL[kind], json.dumps(meta) if meta else None, now),
     )
     return {"status": "paid", "gained": r["gained"], "bonuses": r["bonuses"], "revealed": r["revealed"], "balance": r["state"]["balance"], "lifetime": r["state"]["lifetime"], "kind": kind, "label": label or KIND_LABEL[kind]}
+
+
+# A claim card for one of these names one specific record ("I sent the estimate"), so the record
+# showing up later that day is the same event. Tasks are left out: a chat "I finished X" and the
+# to-dos ticked that day are usually different things (and the cap bounds them).
+CLAIM_LINKED = frozenset({"receipt", "estimate", "invoice"})
+
+
+def _claim_already_paid_it(c, kind: str, key: str, today: str) -> bool:
+    """A record payout that a paid claim card of the same kind today already covered."""
+    if kind not in CLAIM_LINKED or key.startswith("claim:"):
+        return False
+    if not c.execute("SELECT 1 FROM coin_awards WHERE key=?", (f"claim:{kind}:{today}",)).fetchone():
+        return False
+    n = c.execute("SELECT COUNT(*) FROM coin_awards WHERE day=? AND kind=? AND key NOT LIKE 'claim:%'", (today, kind)).fetchone()[0]
+    return n == 0
 
 
 def pay(kind: str, key: str, source: str, label: Optional[str] = None, meta: Optional[dict] = None, now: Optional[float] = None) -> dict:

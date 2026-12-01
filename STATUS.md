@@ -573,48 +573,21 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 13:23 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 13:39 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 71 | `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-s... | 2 files |
-| `fix/coins-review` | 46 | `1b7c611` 2026-12-01 docs(status): refresh the branch block for fix/coins-review | clean |
-| `fix/coins` | 43 | `77509eb` 2026-12-01 docs(status): refresh the branch block for fix/coins | clean |
-| `fix/duplicate-operations-mode-review` | 41 | `6679177` 2026-12-01 docs(status): duplicate Operations mode review | clean |
-| `fix/tony-trading-watch-review` | 46 | `1e3ac40` 2026-12-01 docs(status): restore STATUS.md encoding, review lines only | clean |
-| `fix/duplicate-operations-mode` | 39 | `fb9fef7` 2026-12-01 docs(status): refresh branch block (duplicate Operations mode fix) | clean |
-| `fix/tony-trading-watch` | 40 | `e2d3a8e` 2026-12-01 docs(status): trading watch (fix pass item 4) on fix/tony-trading-w... | clean |
-| `fix/chart-drawings-review` | 42 | `3406a17` 2026-12-01 docs(status): chart drawings review fixes on fix/chart-drawings-review | clean |
-| `fix/trading-no-orders` | 39 | `106d4ca` 2026-12-01 docs(trading): zero-orders report for 12-01 + STATUS | clean |
-| `fix/chart-drawings` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
-| `fix/coins-audit` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
-| `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |
-| `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
-| `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |
-| `mobile/operations-sync-review` | 4 | `e299667` 2026-12-01 fix(ops): review of the phone Operations mirror | clean |
-| `mobile/widget-dragdrop` | 2 | `5ee0163` 2026-12-01 feat(widgets): long-press lift and Android-style drag and drop on t... | clean |
-| `mobile/killswitch` | 2 | `caf3108` 2026-12-01 feat(mobile): phone kill switch engages the PC's lockdown through t... | clean |
-| `mobile/mic-pill-review` | 5 | `b21a22e` 2026-12-01 docs(status): refresh branch block after the mic pill review | clean |
-| `mobile/agents-header-review` | 5 | `b1e4413` 2026-12-01 docs(status): refresh branch block for mobile/agents-header-review | clean |
-| `mobile/settings-swipe-review` | 3 | `5a63b00` 2026-12-01 fix(settings): a swipe from far down shows the new tab from its top | clean |
-| `mobile/operations-sync` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
-| `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
-| `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
-| `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
-| `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
-| `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
-| `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
-| `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `feat/trading-heartbeat` | 1 | `a527b7d` 2026-12-01 feat(trading): read-only heartbeat every 5 min in market hours | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
-- `81a42f1` 2026-12-01 docs(status): Phase 1 merged into main and live on the desktop and the S22
-- `7ed72ef` 2026-12-01 fix(settings): deep links land on the sub-tab that holds their card
-- `d6088ab` 2026-12-01 Merge ui-mobile-pass (UI redesign Phase 1) into claude/gabagoul-section-pass-e3ade8
-- `96fdca3` 2026-12-01 docs(status): main pushed to the fork (2aa58d8)
-- `2aa58d8` 2026-12-01 docs(status): startup pop-up fixes live (main 7915a52), no console flashes, one gateway
-- `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
+- `3489fda` 2026-12-01 docs(status): drop the BOM PowerShell added
+- `d352f4c` 2026-12-01 docs(status): fix pass 12-01 merged on the section-pass branch, all suites green
+- `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-section-pass-e3ade8
+- `f54fee6` 2026-12-01 Merge branch 'fix/duplicate-operations-mode-review' into claude/gabagoul-section-pass-e3ade8
+- `c5053af` 2026-12-01 Merge branch 'fix/chart-drawings-review' into claude/gabagoul-section-pass-e3ade8
+- `e72241b` 2026-12-01 Merge branch 'fix/coins-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

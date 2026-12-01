@@ -6,7 +6,7 @@ import { useNav } from "@/stores/nav";
 import { useActiveSurface } from "@/core/widgets/surface-context";
 import { useLayout } from "@/core/widgets/layout-store";
 import { TopBarClock } from "./TopBarClock";
-import { STATE_LABEL, useVoice } from "@/features/voice/voice-store";
+import { useVoice, voiceLabel } from "@/features/voice/voice-store";
 import { STATE_DOT } from "@/features/voice/VoiceParts";
 import { headerSubtitle } from "@/features/voice/voice-status";
 import { ActiveSlotPill, ComputeModeSwitch, DropletBadge, KillSwitch, PrivacyPill } from "@/features/os/OsControls";
@@ -29,6 +29,7 @@ export function TopBar() {
   const setEditing = surface((s) => s.setEditing);
   const wakeMode = useSettings((s) => s.wakeMode);
   const voiceState = useVoice((s) => s.state);
+  const voiceStateLabel = useVoice(voiceLabel);
   // Phase 2 Part D: a locked-off mic replaces the state dot with a static red MicOff at every width.
   const mic = useMicIndicator();
   // Derived on every render, never written back: the subtitle setting stays what the user typed.
@@ -66,7 +67,7 @@ export function TopBar() {
         <span className="hidden h-4 w-px bg-white/15 sm:block" />
         <span className="label-caps hidden text-teal sm:block">{status.text}</span>
         {status.chip && (
-          <span className="label-caps hidden shrink-0 rounded-full border border-teal/30 px-2 py-0.5 text-ink-2 sm:block">{STATE_LABEL[voiceState]}</span>
+          <span className="label-caps hidden shrink-0 rounded-full border border-teal/30 px-2 py-0.5 text-ink-2 sm:block">{voiceStateLabel}</span>
         )}
       </div>
 

@@ -4,10 +4,12 @@ import { ChevronDown, ChevronUp, MicOff, Play, X } from "lucide-react";
 import { VoiceOrb } from "./VoiceOrb";
 import { useNav } from "@/stores/nav";
 import { isTauri, onNativeEvent } from "@/lib/platform";
-import { STATE_LABEL, useVoice } from "./voice-store";
+import { STATE_LABEL, useVoice, voiceLabel } from "./voice-store";
 import { lockedToggleStops } from "./voice-status";
 import { Waveform } from "./Waveform";
 import { resumeHold, startListening, stopVoice, toggleListening, voiceCaps } from "./voice-controller";
+import { JUST_LISTENING_LABEL, justListenCaption } from "./just-listen";
+import { JustListenBar } from "./JustListenBar";
 import { CommandInput, MicButton, STATE_DOT, Transcript, useTonyThread } from "./VoiceParts";
 import { ListenControls } from "./ListenControls";
 import { useOsName } from "@/features/os/os-store";
@@ -27,7 +29,7 @@ import { safety } from "@/lib/safety";
  */
 export function VoiceHUD() {
   const osLabel = useOsName();
-  const { state, expanded, partial, error, consoleVisible, setExpanded } = useVoice();
+  const { state, expanded, partial, error, consoleVisible, setExpanded, justListen } = useVoice();
   // Tony's own thread (Auto, or his Agents tab) — where voice writes; never a sub-agent's.
   const tonyThread = useTonyThread();
   const micOff = isMicOff(useMicIndicator());
@@ -52,7 +54,7 @@ export function VoiceHUD() {
         <div className="flex items-center gap-3 px-4 pt-3">
           <span className={`size-2 rounded-full ${STATE_DOT[state]}`} />
           <span className="label-caps text-ink">{osLabel} voice</span>
-          <span className="label-caps rounded-full border border-amber/30 px-2 py-0.5 text-amber-soft">{STATE_LABEL[state]}</span>
+          <span className="label-caps rounded-full border border-amber/30 px-2 py-0.5 text-amber-soft">{voiceLabel({ state, justListen })}</span>
           <MicLockBadge variant="chip" onlyWhenOff />
           <div className="ml-auto flex items-center gap-1">
             <IconBtn label={expanded ? "Collapse" : "Expand"} onClick={() => setExpanded(!expanded)}>
@@ -78,6 +80,8 @@ export function VoiceHUD() {
         <ListenControls />
 
         <HoldBar />
+
+        <JustListenBar />
 
         {(partial || error) && <p className={`px-4 pb-2 text-sm ${error ? "text-alert" : "italic text-ink-2"}`}>{error ?? `“${partial}”`}</p>}
 
@@ -114,11 +118,12 @@ function FloatingOrb() {
   const lastAgent = useVoice((s) => s.turns.filter((t) => t.who === "agent").at(-1)?.text);
   const setExpanded = useVoice((s) => s.setExpanded);
   const held = useVoice((s) => s.held);
+  const justListen = useVoice((s) => s.justListen);
   // Sit above the wallpaper reel on the Command board; elsewhere hug the bottom edge.
   const hasDock = useNav((s) => s.section === "command");
   const caption =
     error ??
-    (partial ? `“${partial}”` : held?.length ? `Holding · “${held.join(" ")}”` : state === "speaking" ? lastAgent : state !== "idle" ? STATE_LABEL[state] : null);
+    (partial ? (justListen ? `${JUST_LISTENING_LABEL} · “${partial}”` : `“${partial}”`) : justListen ? justListenCaption(justListen.parts) : held?.length ? `Holding · “${held.join(" ")}”` : state === "speaking" ? lastAgent : state !== "idle" ? STATE_LABEL[state] : null);
 
   return (
     <div className={`pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-50 flex flex-col items-center gap-2 ${hasDock ? "md:bottom-[5.25rem]" : "md:bottom-3"}`}>

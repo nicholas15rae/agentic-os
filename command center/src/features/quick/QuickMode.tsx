@@ -3,7 +3,7 @@ import { Camera, Fingerprint, Languages, Lock, Mic, X } from "lucide-react";
 import { Toasts } from "@/components/Toasts";
 import { MicButton } from "@/features/voice/VoiceParts";
 import { Waveform } from "@/features/voice/Waveform";
-import { STATE_LABEL, useVoice } from "@/features/voice/voice-store";
+import { useVoice, voiceLabel } from "@/features/voice/voice-store";
 import { startListening, stopVoice } from "@/features/voice/voice-controller";
 import { exitQuick, requestUnlock, useQuick } from "./quick-store";
 import type { PickerOption } from "./config";
@@ -71,6 +71,7 @@ export function QuickMode() {
 function QuickTony() {
   const state = useVoice((s) => s.state);
   const partial = useVoice((s) => s.partial);
+  const stateLabel = useVoice(voiceLabel);
   const since = useRef(Date.now());
   const turns = useVoice((s) => s.turns.filter((t) => t.at >= since.current && (t.who === "user" || t.who === "agent")).slice(-6));
   useEffect(() => {
@@ -89,7 +90,7 @@ function QuickTony() {
       </div>
       <Waveform state={state} height={64} className="w-full" />
       <MicButton size={88} />
-      <p className="font-mono fs-11 text-ink-3">{STATE_LABEL[state]}</p>
+      <p className="font-mono fs-11 text-ink-3">{stateLabel}</p>
     </div>
   );
 }

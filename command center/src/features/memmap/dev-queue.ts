@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { cmd, isTauri, onNativeEvent, type DevBriefExport, type DevErrorItem, type DevFixProgress, type DevTask, type DevTaskPriority, type DevTaskSource, type DevTraceStep, type DevUiState, type NativeCommands, type TraceStep } from "@/lib/platform";
+import { cmd, isDesktopApp, onNativeEvent, type DevBriefExport, type DevErrorItem, type DevFixProgress, type DevTask, type DevTaskPriority, type DevTaskSource, type DevTraceStep, type DevUiState, type NativeCommands, type TraceStep } from "@/lib/platform";
 import { useNav } from "@/stores/nav";
 import { useSettings } from "@/stores/settings";
 import { useVoice } from "@/features/voice/voice-store";
@@ -57,12 +57,12 @@ export function currentUi(extra: { sttEngine?: string; ttsEngine?: string } = {}
 export const useDevQueue = create<DevQueueState>((set, get) => {
   const replace = (t: DevTask) => set((s) => ({ tasks: upsertTask(s.tasks, t), error: null }));
   const need = () => {
-    if (!isTauri()) throw new Error(QUEUE_DESKTOP_ONLY);
+    if (!isDesktopApp()) throw new Error(QUEUE_DESKTOP_ONLY);
   };
   return {
     tasks: [],
     loaded: false,
-    error: isTauri() ? null : QUEUE_DESKTOP_ONLY,
+    error: isDesktopApp() ? null : QUEUE_DESKTOP_ONLY,
     filter: "all",
     showDone: false,
     exporting: false,
@@ -71,7 +71,7 @@ export const useDevQueue = create<DevQueueState>((set, get) => {
     setShowDone: (showDone) => set({ showDone }),
 
     load: async () => {
-      if (!isTauri()) return set({ error: QUEUE_DESKTOP_ONLY });
+      if (!isDesktopApp()) return set({ error: QUEUE_DESKTOP_ONLY });
       try {
         set({ tasks: sortTasks(await cmd("dev_task_list", {})), loaded: true, error: null });
       } catch (e) {
@@ -171,7 +171,7 @@ export function fixUi(): DevUiState {
  * snapshot, and rewrites `.agenticos/claude-fix-queue.json`. Local and reversible: no card.
  */
 export async function queueFix(args: { title: string; description?: string; priority?: DevTaskPriority; source?: DevTaskSource; trace?: DevTraceStep }): Promise<DevTask> {
-  if (!isTauri()) throw new Error(QUEUE_DESKTOP_ONLY);
+  if (!isDesktopApp()) throw new Error(QUEUE_DESKTOP_ONLY);
   const t = await cmd("dev_fix_queue", { ...args, errors: recentErrors(useTrace.getState().steps), ui: fixUi() });
   useDevQueue.setState((s) => ({ tasks: upsertTask(s.tasks, t), error: null }));
   return t;
@@ -183,7 +183,7 @@ export async function queueFix(args: { title: string; description?: string; prio
  * `dev_fix_dispatch` with `approved: true`. Resolves null when cancelled or blocked.
  */
 export function dispatchFix(t: Pick<DevTask, "id" | "title">, channel: "voice" | "text" = "text"): Promise<DevTask | null> {
-  if (!isTauri()) return Promise.reject(new Error(QUEUE_DESKTOP_ONLY));
+  if (!isDesktopApp()) return Promise.reject(new Error(QUEUE_DESKTOP_ONLY));
   ensureFixEvents();
   const branch = `fix/${t.id.slice(0, 8)}`;
   return gated(
@@ -204,7 +204,7 @@ export function dispatchFix(t: Pick<DevTask, "id" | "title">, channel: "voice" |
 
 /** Stop a live run. */
 export async function cancelFix(id: string): Promise<boolean> {
-  if (!isTauri()) return false;
+  if (!isDesktopApp()) return false;
   return cmd("dev_fix_cancel", { id });
 }
 
@@ -261,7 +261,7 @@ export function pushProgress(raw: unknown): void {
 let listening = false;
 /** Subscribe once to the live-run events (progress lines; queue changes from Rust → the dock/ledger reload). */
 export function ensureFixEvents(): void {
-  if (listening || !isTauri()) return;
+  if (listening || !isDesktopApp()) return;
   listening = true;
   void onNativeEvent("dev-fix-progress", pushProgress);
   void onNativeEvent("devqueue-changed", () => notifyDevQueueChanged());

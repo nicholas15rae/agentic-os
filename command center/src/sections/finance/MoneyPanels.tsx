@@ -6,7 +6,7 @@ import { useState } from "react";
 import { CheckCircle2, Loader2, MapPin, Phone, Plus, Trash2 } from "lucide-react";
 import { Card, Chip, Input, money } from "@/components/ui";
 import { useCollection, type Item } from "@/lib/cc-api";
-import { cmd, isTauri } from "@/lib/platform";
+import { cmd, isDesktopApp } from "@/lib/platform";
 import { useProfiles } from "@/features/business/profiles-store";
 import { applyFilter, localIso } from "@/features/finance/areas";
 import { owedByAgent } from "@/features/finance/commission";
@@ -375,7 +375,7 @@ function MileageLog() {
           <Chip active={d.roundTrip} onClick={() => setD({ ...d, roundTrip: !d.roundTrip, fromMaps: false })}>
             Round trip
           </Chip>
-          {isTauri() && (
+          {isDesktopApp() && (
             <button type="button" onClick={() => void measure()} className="pill-glass !h-8 text-xs">
               <MapPin size={12} /> Get distance from maps
             </button>

@@ -13,7 +13,7 @@ import { WidgetDrawer } from "@/core/widgets/WidgetDrawer";
 import { LayoutControls } from "@/core/widgets/LayoutSurface";
 import { BriefChecklistCard } from "@/features/buildhub/BriefChecklistCard";
 import { briefPoints, needsPipeline, type BriefChecklist } from "@/features/buildhub/brief-points";
-import { isTauri } from "@/lib/platform";
+import { isDesktopApp } from "@/lib/platform";
 
 export function CommandSection() {
   const editing = useLayout((s) => s.editing);
@@ -94,7 +94,7 @@ function WidgetTray() {
     // Interactive or several things to do: the build pipeline (desktop; the hub is Tauri-only),
     // shown first as a checklist Nic can edit. The quick card generator only fills templates.
     const list = briefPoints(p);
-    if (!opts.quick && isTauri() && needsPipeline(p, list.points)) {
+    if (!opts.quick && isDesktopApp() && needsPipeline(p, list.points)) {
       setChecklist({ text: p, list });
       return;
     }

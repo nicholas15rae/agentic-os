@@ -10,7 +10,7 @@
  *
  * Nothing here sees a token: replies are Rust's speakable text, cards carry names only.
  */
-import { cmd, isTauri, type PendingSpotifyCall, type SpotifyIntent } from "@/lib/platform";
+import { cmd, isDesktopApp, type PendingSpotifyCall, type SpotifyIntent } from "@/lib/platform";
 import { useSettings } from "@/stores/settings";
 import { useVoice, type Channel } from "@/features/voice/voice-store";
 import { useToasts } from "@/features/reminders/notify";
@@ -26,7 +26,7 @@ export const RECONNECT_REPLY = "Opening Spotify sign-in — approve it in your b
 
 /** What Rust's grammar makes of a line; null when it isn't a Spotify line (or off the desktop app / on any error). */
 export async function parseSpotifyLine(text: string): Promise<SpotifyIntent | null> {
-  if (!isTauri()) return null;
+  if (!isDesktopApp()) return null;
   try {
     const osName = useSettings.getState().osName || "Tony";
     return (await cmd("spotify_parse", { text, osName })) ?? null;
@@ -46,7 +46,7 @@ export function cueOwnsVolume(i: SpotifyIntent, cuePlaying: boolean, text: strin
 
 /** Run what `parseSpotifyLine` returned. Reads answer at once; writes may raise the approval card. */
 export async function runSpotifyIntent(i: SpotifyIntent, channel?: Channel): Promise<OsIntentResult> {
-  if (!isTauri()) return { reply: "Spotify control needs the desktop app." };
+  if (!isDesktopApp()) return { reply: "Spotify control needs the desktop app." };
   if (i.tool === "spotify.reconnect") {
     void connectSpotify(() => undefined).then((r) => {
       if (r.ok) useToasts.getState().push({ title: "Spotify connected", body: r.account ? `Signed in as ${r.account}.` : "Signed in.", tone: "info" });
@@ -72,7 +72,7 @@ export async function runSpotifyIntent(i: SpotifyIntent, channel?: Channel): Pro
  * `call(false)`); approving calls `spotify_tool(name, args, approved: true)` — never `os_turn`.
  */
 export async function runPendingSpotify(p: PendingSpotifyCall, channel?: Channel): Promise<OsIntentResult> {
-  if (!isTauri()) return { reply: "Spotify control needs the desktop app." };
+  if (!isDesktopApp()) return { reply: "Spotify control needs the desktop app." };
   const call = (approved: boolean) => cmd("spotify_tool", { name: p.name, args: p.args, approved });
   return askCard(p.summary, p.required, call, channel);
 }

@@ -183,6 +183,11 @@ pub fn memory_ledger(os: State<'_, OsState>) -> Vec<LedgerEntry> {
     out
 }
 
+/// Any Memory Book in the vault whose files passed the SHA-256 re-read (16.5 safety order).
+fn any_verified_ledger(cfg: &OsConfig) -> bool {
+    std::fs::read_dir(vault_dir(cfg)).into_iter().flatten().flatten().any(|e| load_ledger(cfg, &e.file_name().to_string_lossy()).is_ok_and(|l| l.verified))
+}
+
 fn valid_month(m: &str) -> bool {
     m.len() == 7 && m.as_bytes()[4] == b'-' && m[..4].chars().all(|c| c.is_ascii_digit()) && m[5..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n))
 }
@@ -669,11 +674,22 @@ pub async fn lifecycle_run(app: &tauri::AppHandle, period: &hygiene::Period, sch
     let os = app.state::<OsState>();
     let bridge = app.state::<BridgeState>();
     let _g = hygiene::begin_harvest()?;
+    // 16.5: was a harvest verified BEFORE this run? (read before this run writes its own ledger)
+    let prior_verified = {
+        let cfg = os.snapshot();
+        cfg.memory.last_verified_harvest_at > 0 || any_verified_ledger(&cfg)
+    };
     let res = harvest_period(&state, &os, &bridge, period, Some(app.clone())).await;
     let plan = {
         let cfg = os.snapshot();
-        hygiene::destructive_plan(&res.as_ref().map(|(_, s)| s.clone()).map_err(|e| e.clone()), cfg.memory.auto_flush, cfg.memory.prune_threads)
+        hygiene::destructive_plan(&res.as_ref().map(|(_, s)| s.clone()).map_err(|e| e.clone()), cfg.memory.auto_flush, cfg.memory.prune_threads, prior_verified)
     };
+    if !prior_verified && (plan == hygiene::DestructivePlan::default()) && res.is_ok() {
+        let cfg = os.snapshot();
+        if cfg.memory.auto_flush || cfg.memory.prune_threads {
+            lc_audit("flush", false, "first verified harvest: cloud flush / thread prune held until the next run (16.5 safety order)");
+        }
+    }
     let (entry, _) = res?;
     if scheduled {
         let kind = period.kind;

@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { badgeTone, cadenceLabel, cadencePeriod, presetOf, pressureFill, pressureLabel, pressureTone, relTime, SCROLLS_PRESETS } from "./hygiene-format";
+import { badgeTone, cadenceLabel, cadencePeriod, destructiveToggleLock, harvestVerified, presetOf, pressureFill, pressureLabel, pressureTone, relTime, SCROLLS_PRESETS } from "./hygiene-format";
+
+describe("16.5 safety order: auto-flush / prune locked until a verified harvest", () => {
+  it("counts a scheduled run's stamp or any verified Memory Book", () => {
+    expect(harvestVerified(null, null)).toBe(false);
+    expect(harvestVerified(0, [{ verified: false }])).toBe(false);
+    expect(harvestVerified(1_764_000_000, [])).toBe(true);
+    expect(harvestVerified(0, [{ verified: false }, { verified: true }])).toBe(true);
+  });
+
+  it("locks turning ON until verified, always allows turning OFF", () => {
+    expect(destructiveToggleLock(false, true, false)).toEqual({ disabled: true, why: expect.stringMatching(/Locked until a harvest has been verified/) });
+    expect(destructiveToggleLock(false, true, true)).toEqual({ disabled: false, why: null });
+    // Auto-regulate off: still disabled, but not for the harvest reason.
+    expect(destructiveToggleLock(false, false, true)).toEqual({ disabled: true, why: null });
+    // Already on (e.g. set before this lock existed): it can always be switched off.
+    expect(destructiveToggleLock(true, false, false)).toEqual({ disabled: false, why: null });
+  });
+});
 
 describe("hygiene format", () => {
   it("presets match the Rust table", () => {

@@ -366,10 +366,12 @@ pub struct DestructivePlan {
     pub prune_threads: bool,
 }
 
-/// The destructive steps a harvest may run (pure): none unless every file verified.
-pub fn destructive_plan(sealed: &Result<Sealed, String>, auto_flush: bool, prune_threads: bool) -> DestructivePlan {
+/// The destructive steps a harvest may run (pure): none unless every file verified, and none
+/// until an EARLIER harvest was verified too (16.5 safety order: `prior_verified` = a verified
+/// harvest existed before this run started), so the very first harvest never flushes or prunes.
+pub fn destructive_plan(sealed: &Result<Sealed, String>, auto_flush: bool, prune_threads: bool, prior_verified: bool) -> DestructivePlan {
     match sealed {
-        Ok(s) if !s.files.is_empty() && s.files.len() == s.sha256.len() => DestructivePlan { cloud_flush: auto_flush, prune_threads },
+        Ok(s) if prior_verified && !s.files.is_empty() && s.files.len() == s.sha256.len() => DestructivePlan { cloud_flush: auto_flush, prune_threads },
         _ => DestructivePlan::default(),
     }
 }
@@ -1015,7 +1017,7 @@ mod tests {
             let mut log: Vec<(String, bool)> = vec![];
             let r = seal_and_verify(&mut io, &artifacts(), &mut |step, ok, _| log.push((step.to_string(), ok)));
             assert!(r.is_err(), "{fail_write:?} {corrupt:?}");
-            let plan = destructive_plan(&r, true, true);
+            let plan = destructive_plan(&r, true, true, true);
             assert_eq!(plan, DestructivePlan::default(), "no flush / prune after a failed handshake");
             assert_eq!(log.last().unwrap(), &("abort".to_string(), false));
             // Destructive steps that would have run are gated by the plan alone.
@@ -1034,9 +1036,11 @@ mod tests {
         assert_eq!(s.sha256["raw"], sha256_hex(b"raw body"));
         assert!(steps.iter().all(|(_, ok)| *ok));
         assert_eq!(steps.iter().filter(|(s, _)| s == "verify").count(), 3, "every file is re-read");
-        assert_eq!(destructive_plan(&r, true, false), DestructivePlan { cloud_flush: true, prune_threads: false });
-        assert_eq!(destructive_plan(&r, false, false), DestructivePlan::default());
-        assert_eq!(destructive_plan(&Ok(Sealed::default()), true, true), DestructivePlan::default(), "nothing sealed, nothing destroyed");
+        assert_eq!(destructive_plan(&r, true, false, true), DestructivePlan { cloud_flush: true, prune_threads: false });
+        assert_eq!(destructive_plan(&r, false, false, true), DestructivePlan::default());
+        assert_eq!(destructive_plan(&Ok(Sealed::default()), true, true, true), DestructivePlan::default(), "nothing sealed, nothing destroyed");
+        // 16.5 safety order: the first verified harvest never flushes or prunes, consent or not.
+        assert_eq!(destructive_plan(&r, true, true, false), DestructivePlan::default(), "no earlier verified harvest");
     }
 
     #[test]

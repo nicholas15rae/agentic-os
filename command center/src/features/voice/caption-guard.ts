@@ -23,11 +23,14 @@ export interface CaptionTurn {
   packet?: { results?: { targetAgent?: string }[] } | null;
 }
 
-/** Sections whose talk never floats. */
-export const PRIVATE_SECTIONS: ReadonlySet<string> = new Set(["vault", "finance", "wallet"]);
+/** Sections whose talk never floats (the Trading desk too: positions and P&L without a $ sign). */
+export const PRIVATE_SECTIONS: ReadonlySet<string> = new Set(["vault", "finance", "wallet", "trading"]);
 
-/** Agents / threads whose turns are Finance by definition. */
-const PRIVATE_AGENTS: ReadonlySet<string> = new Set(["finance", "vault", "wallet"]);
+/**
+ * Agent / thread keys whose turns are Vault / ID / Finance / Trading by definition, matched per word
+ * of the key so "financer" (the dispatcher's id for Finance), "agent:vault" or "finance_tax" count.
+ */
+const PRIVATE_AGENT_WORD = /^(?:financ\w*|vault|wallet|ids?|identity|trading|trader)$/;
 
 /**
  * Words that mark a Vault / ID / Finance line: the vault, identity documents, card and account
@@ -57,7 +60,20 @@ export function isPrivateText(text: string | null | undefined): boolean {
   return PRIVATE_WORDS.test(text) || LONG_NUMBER.test(text) || MASKED_NUMBER.test(text) || MONEY.test(text) || ID_TOKEN.test(text);
 }
 
-const privateAgent = (k: string | null | undefined): boolean => !!k && PRIVATE_AGENTS.has(k.toLowerCase());
+/** Is this agent / thread key private? Each word of it is checked ("financer", "agent:vault", "finance"). */
+export const privateAgent = (k: string | null | undefined): boolean =>
+  !!k &&
+  k
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .some((w) => PRIVATE_AGENT_WORD.test(w));
+
+/**
+ * A turn still streaming (or cut off mid-stream) has not been routed yet: its tool, link, dispatch
+ * and final role arrive only when it finishes, and the tool events in between never reach it. So
+ * its route is unknown, and unknown counts as private.
+ */
+export const isUnroutedTurn = (t: CaptionTurn | null | undefined): boolean => !!t?.meta && /^(?:streaming|interrupted|cut)\b/i.test(t.meta.trim());
 
 /**
  * Is this turn Vault / ID / Finance material? By where it was routed (agent, thread, relay ends,
@@ -67,7 +83,7 @@ const privateAgent = (k: string | null | undefined): boolean => !!k && PRIVATE_A
 export function isPrivateTurn(t: CaptionTurn | null | undefined): boolean {
   if (!t) return false;
   for (const k of [t.thread, t.role, t.from, t.to, t.link]) if (privateAgent(k)) return true;
-  if (t.commsThread && PRIVATE_TOOL.test(t.commsThread)) return true;
+  if (t.commsThread && (PRIVATE_TOOL.test(t.commsThread) || privateAgent(t.commsThread))) return true;
   if (t.dispatch?.tasks?.some((x) => privateAgent(x.targetAgent))) return true;
   if (t.packet?.results?.some((x) => privateAgent(x.targetAgent))) return true;
   // `meta` is machine text (provider, latency): only its tool, privacy flag and words count.
@@ -91,19 +107,29 @@ export interface BubbleCaptionInput {
  * he speaks, else the state word. A Vault / ID / Finance line is replaced by the state word. Pure.
  */
 export function bubbleCaption(c: BubbleCaptionInput): string | null {
-  if (c.error) return c.error;
+  // An error can echo a failed Finance / Vault turn's request or its tool's output: guarded too.
+  if (c.error) return guardCaption(c.error, { section: c.section, turn: c.lastAgent }) ?? ERROR_FALLBACK;
   const busy = c.state !== "idle" ? c.stateLabel : null;
+  // A follow-up ("and last month?") right after a private reply belongs to that exchange.
+  const privateExchange = isPrivateTurn(c.lastAgent);
   if (c.partial) {
-    const said = guardCaption(c.partial, { section: c.section });
+    const said = privateExchange ? null : guardCaption(c.partial, { section: c.section });
     return said ? `“${said}”` : busy;
   }
   if (c.held?.length) {
-    const said = guardCaption(c.held.join(" "), { section: c.section });
+    const said = privateExchange ? null : guardCaption(c.held.join(" "), { section: c.section });
     return said ? `Holding · “${said}”` : "Holding";
   }
-  if (c.state === "speaking") return guardCaption(c.lastAgent?.text, { section: c.section, turn: c.lastAgent }) ?? c.stateLabel;
+  if (c.state === "speaking") {
+    // Mid-stream the turn's route is not known yet: the state word until it is.
+    if (isUnroutedTurn(c.lastAgent)) return c.stateLabel;
+    return guardCaption(c.lastAgent?.text, { section: c.section, turn: c.lastAgent }) ?? c.stateLabel;
+  }
   return busy;
 }
+
+/** Shown in place of an error line that is suppressed. */
+export const ERROR_FALLBACK = "Something went wrong";
 
 /**
  * The caption the bubble may show for a line, or null. On a private section nothing is captioned;

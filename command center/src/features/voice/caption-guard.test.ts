@@ -64,6 +64,45 @@ describe("caption guard: Vault, ID and Finance never float", () => {
     expect(bubbleCaption({ ...base, state: "listening", stateLabel: "Listening", partial: "pay the 40 bucks", lastAgent: null })).toBe("Listening");
   });
 
+  it("a streamed reply is not captioned until its route is known (tool events never reach the live turn)", () => {
+    const streaming = { text: "Groceries were your biggest category this month", thread: "auto", role: "general", meta: "streaming…" };
+    expect(bubbleCaption({ ...base, lastAgent: streaming })).toBe("Speaking");
+    // The phone / os_turn stream pushes no role at all.
+    expect(bubbleCaption({ ...base, lastAgent: { text: "Playing jazz now.", from: "os", thread: "auto", meta: "streaming…" } })).toBe("Speaking");
+    // Cut off mid-stream: still unrouted.
+    expect(bubbleCaption({ ...base, lastAgent: { ...streaming, meta: "interrupted" } })).toBe("Speaking");
+    // Once finished with an ordinary route it captions.
+    expect(bubbleCaption({ ...base, lastAgent: { text: "Playing jazz now.", thread: "auto", role: "general", meta: "lmstudio · 812ms" } })).toBe("Playing jazz now.");
+  });
+
+  it("the dispatcher's 'financer' id, agent:vault keys and the Trading desk are private", () => {
+    expect(isPrivateTurn({ text: "Done.", thread: "auto", dispatch: { tasks: [{ targetAgent: "financer" }] } })).toBe(true);
+    expect(isPrivateTurn({ text: "Done.", thread: "auto", packet: { results: [{ targetAgent: "financer" }] } })).toBe(true);
+    expect(isPrivateTurn({ text: "ok", from: "financer", to: "os" })).toBe(true);
+    expect(isPrivateTurn({ text: "ok", from: "os", to: "agent:vault" })).toBe(true);
+    expect(bubbleCaption({ ...base, section: "trading", lastAgent: { text: "You're up on the day.", thread: "auto" } })).toBe("Speaking");
+    // Ordinary agents are not.
+    expect(isPrivateTurn({ text: "ok", from: "os", to: "director", dispatch: { tasks: [{ targetAgent: "librarian" }] } })).toBe(false);
+  });
+
+  it("a bare private comms thread key is suppressed", () => {
+    for (const commsThread of ["finance", "agent:vault", "vault"]) expect(isPrivateTurn({ text: "Sent.", thread: "auto", commsThread }), commsThread).toBe(true);
+    expect(isPrivateTurn({ text: "Sent.", thread: "auto", commsThread: "whatsapp:booking" })).toBe(false);
+  });
+
+  it("an error is guarded: private words or a private turn's error show a neutral line", () => {
+    expect(bubbleCaption({ ...base, error: "vault.search failed: passport scan unreadable", lastAgent: null })).toBe("Something went wrong");
+    expect(bubbleCaption({ ...base, error: "Tool timed out", lastAgent: { text: "Checking.", thread: "auto", meta: "tool finance.ask" } })).toBe("Something went wrong");
+    expect(bubbleCaption({ ...base, error: "Tool timed out", section: "finance", lastAgent: null })).toBe("Something went wrong");
+  });
+
+  it("a follow-up or held line right after a private reply is not captioned", () => {
+    const fin = { text: "Sure.", thread: "auto", meta: "tool finance.ask" };
+    expect(bubbleCaption({ ...base, state: "listening", stateLabel: "Listening", partial: "and last month?", lastAgent: fin })).toBe("Listening");
+    expect(bubbleCaption({ ...base, state: "holding", stateLabel: "Holding", held: ["and last month?"], lastAgent: fin })).toBe("Holding");
+    expect(bubbleCaption({ ...base, state: "listening", stateLabel: "Listening", partial: "and last month?", lastAgent: { text: "Playing jazz.", thread: "auto" } })).toBe("“and last month?”");
+  });
+
   it("isPrivateTurn checks the relay ends", () => {
     expect(isPrivateTurn({ text: "ok", from: "os", to: "finance" })).toBe(true);
     expect(isPrivateTurn({ text: "ok", from: "os", to: "booking" })).toBe(false);

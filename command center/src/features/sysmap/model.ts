@@ -71,6 +71,19 @@ export const NODE_LABEL: Readonly<Record<RosterId, string>> = {
 
 export const isRoster = (id: string): id is RosterId => (ROSTER as readonly string[]).includes(id);
 
+/** The memtier namespace whose counts a node shows (one table for every view). */
+export const NAMESPACE_OF: Readonly<Partial<Record<RosterId, string>>> = {
+  tony: "tony",
+  prompter: "build_circle",
+  coder: "build_circle",
+  designer: "build_circle",
+  director: "director",
+  librarian: "librarian",
+  booking: "booking",
+  security: "security",
+  observer: "observer",
+};
+
 /**
  * Nodes off Tony's dispatch tree (arbiter::ISOLATED): no spine trace, only their allowlisted edges.
  * The Trading Agent's one peer is the Financer; its risk gate (the Security Detail) is part of the

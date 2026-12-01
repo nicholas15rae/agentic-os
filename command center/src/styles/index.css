@@ -373,7 +373,26 @@ html:is([data-motion="calm"], [data-motion="off"])
 /* ── System Map pages 2 + 3 (sysmap) ───────────────────────────────────────
  * Lit traces are CSS dash animations that exist only while a real hand-off is
  * live; nothing here animates while the system is idle. */
-.sysmap-mono { font-family: "JetBrains Mono Variable", ui-monospace, monospace; }
+/* One visual language for the three System Map views (Section 18.2 / 18.7): agent status colours,
+ * fonts and glow read the shared appearance tokens, so Settings → Appearance restyles all three.
+ * features/sysmap/agent-status.ts (STATUS_LOOK) is the only place these are referenced from TS.
+ * Re-declared on `.sysmap-view` so a per-page Appearance override (set below :root) reaches them. */
+:root, .sysmap-view {
+  --agent-busy: var(--color-teal);
+  --agent-idle: var(--color-ink-2);
+  --agent-queued: var(--color-amber-light);
+  --agent-frozen: #7dd3fc;
+  --agent-error: var(--color-alert);
+  --agent-off: #475569;
+  --sysmap-font: var(--font-sans);
+  --sysmap-mono: var(--font-mono);
+  /* The System Map's holo cyan, and how strongly it glows (Appearance → shadow strength). */
+  --sysmap-glow-rgb: 0, 210, 255;
+  --sysmap-glow: 0 0 calc(24px * var(--cc-shadow, 1)) -12px rgba(var(--sysmap-glow-rgb), 0.45);
+}
+.sysmap-view { font-family: var(--sysmap-font); }
+.sysmap-glow { box-shadow: var(--sysmap-glow); }
+.sysmap-mono { font-family: var(--sysmap-mono); }
 .sysmap-hit { cursor: pointer; }
 .sysmap-hit:hover > rect:first-of-type { stroke-opacity: 1; }
 .sysmap-flow { stroke-dasharray: 10 8; animation: sysmap-dash 0.9s linear infinite; }
@@ -407,7 +426,7 @@ html:is([data-motion="calm"], [data-motion="off"])
 @keyframes pinshake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 .sysmap-callout { pointer-events: none; transform: translate(-0.5px, -100%); white-space: nowrap; }
 .sysmap-callout .stem { width: 1px; margin: 0; background: linear-gradient(to top, rgba(251, 146, 60, 0.85), rgba(251, 146, 60, 0.15)); }
-.sysmap-callout .tag { pointer-events: auto; cursor: pointer; border-left: 1px solid rgba(251, 146, 60, 0.9); padding: 1px 0 1px 7px; font-family: "JetBrains Mono Variable", ui-monospace, monospace; }
+.sysmap-callout .tag { pointer-events: auto; cursor: pointer; border-left: 1px solid rgba(251, 146, 60, 0.9); padding: 1px 0 1px 7px; font-family: var(--sysmap-mono); }
 
 /*
  * Phone performance mode (the Android app, lib/phone-lite.ts): no live blur. ~35 backdrop-filter

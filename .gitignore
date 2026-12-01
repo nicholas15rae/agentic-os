@@ -81,3 +81,6 @@ data/snapshots/
 
 # Dev drive cleanup report (dev_drive_api.py): the gateway's last run (local paths)
 data/dev-drive/
+
+# Puzzle factory queue, logs, reports (local runtime state)
+data/puzzle/

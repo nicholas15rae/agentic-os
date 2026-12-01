@@ -1,0 +1,17 @@
+{
+  "id": "human-bytes",
+  "title": "human_bytes(): format a byte count for reports (dev-drive, disk preflight)",
+  "goal": "Write scripts/human_bytes.py with one function human_bytes(n, binary=True, precision=1) and write its own unit test tests/test_human_bytes.py (unittest, at least 3 test methods). Rules: n must be an int (bool and float raise TypeError) and n >= 0 (negative raises ValueError). Base is 1024 with units B, KiB, MiB, GiB, TiB, PiB when binary is True; base 1000 with units B, kB, MB, GB, TB, PB when binary is False. Below the base the result is the integer and ' B' with no decimals, e.g. '0 B', '1023 B'. Otherwise divide by the base until the value is below the base (stop at PiB / PB, which may then exceed 1024 / 1000) and format with exactly `precision` decimals and one space before the unit, e.g. human_bytes(1536) == '1.5 KiB', human_bytes(1234567, binary=False, precision=2) == '1.23 MB'. If rounding to `precision` decimals would show the base or more (e.g. 1048575 bytes would print '1024.0 KiB'), use the next unit instead: human_bytes(1048575) == '1.0 MiB'. Standard library only, no printing, no I/O at import.",
+  "allow": ["scripts/human_bytes.py", "tests/test_human_bytes.py"],
+  "locked": ["scripts/*.ps1", "scripts/update_status.py", "tests/test_puzzle_*.py", "engine/*", "command center/*"],
+  "contract": {
+    "signatures": ["def human_bytes(n: int, binary: bool = True, precision: int = 1) -> str"],
+    "files": ["puzzle/specs/passes/human_bytes_contract.py"]
+  },
+  "tests": [["{python}", "puzzle/specs/passes/human_bytes_unit.py"]],
+  "contract_tests": [["{python}", "puzzle/specs/passes/human_bytes_contract.py"]],
+  "max_attempts": 3,
+  "timeout_s": 60,
+  "size": {"max_files": 2, "max_lines": 90},
+  "notes": "The referee tests live under puzzle/ (locked). human_bytes_unit.py also runs your tests/test_human_bytes.py and needs it to have at least 3 passing tests."
+}

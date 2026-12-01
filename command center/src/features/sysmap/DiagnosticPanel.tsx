@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Activity, ChevronRight, Copy, Download, Play, RefreshCw, Repeat, Square, Trash2 } from "lucide-react";
 import { isTauri } from "@/lib/platform";
 import type { DiagSchedule, Footprint, HwPeak, Intensity, OrchestrationMode, PresetId, ProbeEvent } from "./diagnostics.contract";
@@ -391,6 +391,11 @@ export function DiagnosticPanel() {
   const probeList = useMemo(() => Object.values(s.probes).filter((p): p is ProbeEvent => !!p), [s.probes]);
   // Reports live on disk: a reload (or HMR) restores the last run and re-attaches to one in flight.
   useEffect(() => void useDiag.getState().hydrate(), []);
+  // Every mount starts closed (the store outlives the page): leaving the System Map and coming
+  // back never re-opens the overlay over the map. A run in flight keeps going; the button says so.
+  useLayoutEffect(() => {
+    if (useDiag.getState().panelOpen) useDiag.setState({ panelOpen: false });
+  }, []);
 
   if (!s.panelOpen) {
     return (

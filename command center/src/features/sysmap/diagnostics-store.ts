@@ -113,7 +113,8 @@ export const useDiag = create<DiagStore>((set, get) => {
     summary: null,
     history: [],
     error: null,
-    panelOpen: true,
+    // Closed until the Diagnostics button opens it (mobile pass item 9), on every device.
+    panelOpen: false,
     setIntensity: (intensity) => set({ intensity }),
     toggle: (n: ProbeNode) => {
       activePreset = undefined;

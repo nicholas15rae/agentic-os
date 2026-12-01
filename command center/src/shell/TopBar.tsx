@@ -15,6 +15,10 @@ import { ModePill } from "@/features/modes/ModePill";
 import { MicLockBadge, useMicIndicator } from "@/features/voice/MicLockBadge";
 import { isMicOff } from "@/features/voice/mic-indicator";
 import { BusinessSwitcher } from "@/features/ops/BusinessSwitcher";
+import { useModes } from "@/features/modes/modes-store";
+import { useOs } from "@/features/os/os-store";
+import { statusWithMode } from "@/widgets/mantra/mantra-lines";
+import { chipShown, type TopBarChipId } from "./top-bar-chips";
 
 export function TopBar() {
   const identity = useSettings((s) => s.identity);
@@ -29,7 +33,15 @@ export function TopBar() {
   const mic = useMicIndicator();
   // Derived on every render, never written back: the subtitle setting stays what the user typed.
   // "error" is a resting state (capture already stopped), so it reads STANDBY; the dot still shows red.
-  const status = headerSubtitle(identity.subtitle, wakeMode || (voiceState !== "idle" && voiceState !== "error"), voiceState === "holding");
+  const sub = headerSubtitle(identity.subtitle, wakeMode || (voiceState !== "idle" && voiceState !== "error"), voiceState === "holding");
+  // Section 23.5: the status line can name Tony's mode.
+  const statusFollowsMode = useSettings((s) => s.mantra.statusFollowsMode);
+  const modeName = useModes((s) => s.effective.name);
+  const status = { ...sub, text: statusWithMode(sub.text, modeName, statusFollowsMode) };
+  // Section 23.6: the status chips Nic chose (the kill switch and Lock now always show).
+  const chips = useSettings((s) => s.topBarChips);
+  const lockdown = useOs((s) => !!s.cfg?.privacy.killSwitch);
+  const show = (c: TopBarChipId) => chipShown(chips, c, lockdown);
 
   // The HUD's typed input autofocuses when the panel expands.
   const openCommand = () => useVoice.getState().setExpanded(true);
@@ -69,13 +81,14 @@ export function TopBar() {
           the picker now lives in the Living Weather widget), then Widgets on the Command page. */}
       <div className="ml-auto flex shrink-0 items-center gap-3">
         <div className="hidden md:flex md:items-center md:gap-2">
-          <BusinessSwitcher />
-          <AwayButton />
-          <ActiveSlotPill />
-          <ComputeModeSwitch compact />
-          <DropletBadge />
-          <ModePill />
-          <PrivacyPill />
+          {show("business") && <BusinessSwitcher />}
+          {show("away") && <AwayButton />}
+          {show("gpu") && <ActiveSlotPill />}
+          {show("compute") && <ComputeModeSwitch compact />}
+          {show("droplet") && <DropletBadge />}
+          {show("mode") && <ModePill />}
+          {show("shield") && <PrivacyPill />}
+          {/* Safety / security controls: never hideable (AGENTS.md). */}
           <LockNowButton />
           <KillSwitch />
         </div>

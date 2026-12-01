@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, migrateSensitivity } from "@/features/voice/vad-gate";
+import { DEFAULT_MANTRA_SETS, DEFAULT_MODE_MANTRAS, type MantraLines, type MantraSettings } from "@/widgets/mantra/mantra-lines";
+import { TOP_BAR_CHIP_DEFAULTS, type TopBarChips } from "@/shell/top-bar-chips";
 
 export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "autumn" | "midnight" | "fog";
 
@@ -56,7 +58,10 @@ export interface SettingsState {
   /** Null = ask the browser for geolocation. */
   weatherLocation: { lat: number; lon: number; label: string } | null;
   identity: { callsign: string; subtitle: string };
-  mantra: { lines: [string, string, string]; quote: [string, string, string] };
+  /** Section 23.5: `follow` fixed / rotate / Tony's mode, and the status line can name the mode (widgets/mantra/mantra-lines.ts). */
+  mantra: MantraSettings;
+  /** Section 23.6: which status chips the top bar shows (the kill switch and Lock now always show). */
+  topBarChips: TopBarChips;
   /** Microphone deviceId (empty = system default). */
   micDeviceId: string;
   /** Printed on invoices. Stays on this device + the local gateway. */
@@ -236,7 +241,13 @@ const defaults: Omit<SettingsState, "set"> = {
   mantra: {
     lines: ["FOCUS", "DISCIPLINE", "CONSISTENCY"],
     quote: ["Be patient.", "Progress takes time,", "but it changes everything."],
+    follow: "fixed",
+    rotateSec: 60,
+    sets: DEFAULT_MANTRA_SETS.map((l) => [...l] as MantraLines),
+    byMode: Object.fromEntries(Object.entries(DEFAULT_MODE_MANTRAS).map(([k, l]) => [k, [...l] as MantraLines])),
+    statusFollowsMode: false,
   },
+  topBarChips: { ...TOP_BAR_CHIP_DEFAULTS },
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

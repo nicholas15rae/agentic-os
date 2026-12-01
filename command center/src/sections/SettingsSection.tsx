@@ -32,6 +32,7 @@ import { panelShown, revealPanel } from "@/core/widgets/reveal";
 import { GmailInboxCard } from "./settings/CommsSettings";
 import { GlassOpacitySlider } from "@/features/os/OsControls";
 import { AppearanceStudio } from "./settings/AppearanceStudio";
+import { MantraModeCard, TopBarChipsCard } from "./settings/MantraAndTopBar";
 import { NavigationCard } from "./settings/NavigationSettings";
 import { PhoneNotificationsCard } from "./settings/NotifySettings";
 import { SaverCard } from "./settings/SaverSettings";
@@ -218,6 +219,8 @@ export function SettingsContent() {
           <EffectsCard />
           <LocationCard />
           <IdentityCard />
+          <MantraModeCard />
+          <TopBarChipsCard />
         </>
       )}
     </div>

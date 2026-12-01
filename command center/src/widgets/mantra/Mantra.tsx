@@ -2,9 +2,15 @@ import { useEffect, useState } from "react";
 import type { WidgetProps } from "@/core/widgets/types";
 import { useSettings } from "@/stores/settings";
 import { useAtmosphere, useWeather } from "@/features/weather/weather-store";
+import { useModes } from "@/features/modes/modes-store";
+import { mantraLinesFor, rotateSeconds } from "./mantra-lines";
 
 export default function Mantra({ config }: WidgetProps<{ showQuote: boolean }>) {
-  const { lines, quote } = useSettings((s) => s.mantra);
+  const mantra = useSettings((s) => s.mantra);
+  const { quote } = mantra;
+  const modeId = useModes((s) => s.effective.mode_id);
+  const tick = useRotation(mantra.follow === "rotate" ? rotateSeconds(mantra.rotateSec) : 0);
+  const lines = mantraLinesFor(mantra, modeId, tick);
   const now = useWeather((s) => s.now);
   const atmosphere = useAtmosphere();
   const clock = useClock();
@@ -31,6 +37,18 @@ export default function Mantra({ config }: WidgetProps<{ showQuote: boolean }>) 
       )}
     </div>
   );
+}
+
+/** Section 23.5: the time the rotation reads, refreshed once per set (0 s = no rotation, no timer). */
+function useRotation(sec: number) {
+  const [t, setT] = useState(() => Date.now());
+  useEffect(() => {
+    if (!sec) return;
+    setT(Date.now());
+    const id = setInterval(() => setT(Date.now()), sec * 1000);
+    return () => clearInterval(id);
+  }, [sec]);
+  return t;
 }
 
 function useClock() {

@@ -329,11 +329,16 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
             if token or attempt == 2:
                 break
             await asyncio.sleep(0.03)
-        if token:
-            device_registry.note_shared_token(token)
         sent = request.headers.get("authorization", "")
         sent = sent[7:].strip() if sent.lower().startswith("bearer ") else request.headers.get("x-gateway-token", "")
-        verdict, dev = await run_in_threadpool(device_registry.authorize, sent, token)
+
+        def _verdict(sent: str, token: str | None):
+            # Off the event loop: noting a rotated shared token reads and writes devices.json.
+            if token:
+                device_registry.note_shared_token(token)
+            return device_registry.authorize(sent, token)
+
+        verdict, dev = await run_in_threadpool(_verdict, sent, token)
         if verdict == "shared":
             device_registry.note_shared(host, ua)
             remote_presence.note("shared", "shared")

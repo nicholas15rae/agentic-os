@@ -65,6 +65,11 @@ function kindFromMessage(msg: string): GatewayErrorKind {
 }
 
 /** A failure that is only "can't reach the PC right now" (network or timeout): shown calmly. Pure. */
+/** Pairing never expires: the ONE refusal that means the desktop unpaired this device (its token was
+ *  revoked, or the shared token rotated). Any other 401 (no token sent yet, a token it can't place)
+ *  is never worded as "pair again". Pure. */
+export const isUnpairedError = (e: unknown): boolean => e instanceof GatewayError && e.status === 401 && e.code === "TOKEN_REVOKED";
+
 export const isOfflineError = (e: unknown): boolean => {
   const k = gatewayErrorKind(e);
   return k === "network" || k === "timeout";
@@ -156,7 +161,7 @@ export async function authCode(res: Response): Promise<string | undefined> {
   }
 }
 
-export const authHeader =(token: string): Record<string, string> => (token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {});
+export const authHeader = (token: string): Record<string, string> => (token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {});
 
 // ── Typed endpoints (see server.py) ──────────────────────────────────────────
 

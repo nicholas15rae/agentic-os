@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSignOut, seenAgo, unpairLabel, unpairPrompt } from "./Devices";
+import { canSignOut, canUnpairShared, seenAgo, unpairLabel, unpairPrompt, unpairSharedPrompt } from "./Devices";
 
 describe("where you're logged in", () => {
   it("phones get the Unpair this phone kill switch; the lock-screen row and others say Sign out", () => {
@@ -9,6 +9,13 @@ describe("where you're logged in", () => {
     expect(unpairPrompt({ kind: "phone", name: "S22" })).toMatch(/Pair this phone/);
     expect(canSignOut({ kind: "phone", revokedAt: null })).toBe(true);
     expect(canSignOut({ kind: "shared", revokedAt: null })).toBe(false);
+  });
+
+  it("a phone on the shared token still has an Unpair this phone kill switch (a new shared token)", () => {
+    expect(canUnpairShared({ kind: "shared", revokedAt: null })).toBe(true);
+    expect(canUnpairShared({ kind: "phone", revokedAt: null })).toBe(false);
+    expect(canUnpairShared({ kind: "local", revokedAt: null })).toBe(false);
+    expect(unpairSharedPrompt({ lastIp: "100.84.84.190" })).toMatch(/100\.84\.84\.190.*new shared token/);
   });
 
   it("says how long ago a device was seen", () => {

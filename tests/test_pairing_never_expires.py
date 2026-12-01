@@ -151,5 +151,90 @@ class MiddlewareCodesTests(unittest.TestCase):
         self.assertIn("device_registry.authorize", src)
 
 
+class MiddlewareEndToEndTests(unittest.TestCase):
+    """The real network lock over a temp token file + temp devices.json (review pass): what the
+    phone actually receives through restarts, rotation, unpair and a missing token."""
+
+    @classmethod
+    def setUpClass(cls):
+        import server
+
+        cls.server = server
+
+    def setUp(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.tok = d / "gateway.token"
+        self.path = d / "devices.json"
+        self.tok.write_text("shared-A-" + "x" * 40, encoding="utf-8")
+        fresh_process()
+        self.dev, self.dev_token = dr.add("Nic's S22", "phone", path=self.path)
+        app = FastAPI()
+
+        @app.api_route("/api/{rest:path}", methods=["GET"])
+        async def echo(rest: str):
+            return {"ok": True}
+
+        app.add_middleware(self.server.ZeroTrustMiddleware)
+        real_auth, real_note = dr.authorize, dr.note_shared_token
+        self.patches = [
+            mock.patch.object(self.server.ZeroTrustMiddleware, "TOKEN_FILE", self.tok),
+            mock.patch.object(self.server, "_in_mesh", return_value=True),
+            mock.patch.object(dr, "authorize", side_effect=lambda s, t: real_auth(s, t, path=self.path)),
+            mock.patch.object(dr, "note_shared_token", side_effect=lambda t: real_note(t, path=self.path)),
+            mock.patch.object(dr, "seen"),
+            mock.patch.object(dr, "note_shared"),
+            mock.patch.object(self.server.security_api, "note_unknown_device"),
+            mock.patch.object(self.server.remote_presence, "note"),
+        ]
+        for p in self.patches:
+            p.start()
+        self.c = TestClient(app)
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        fresh_process()
+        self.tmp.cleanup()
+
+    def get(self, token):
+        return self.c.get("/api/devices/me", headers={"Authorization": f"Bearer {token}"} if token else {})
+
+    def test_restart_rotation_unpair_and_missing_token(self):
+        old_shared = self.tok.read_text(encoding="utf-8")
+        self.assertEqual(self.get(old_shared).status_code, 200)
+        self.assertEqual(self.get(self.dev_token).status_code, 200)
+        # Gateway restart / PC reboot: only the files remain; both tokens still work.
+        fresh_process()
+        self.assertEqual(self.get(old_shared).status_code, 200)
+        self.assertEqual(self.get(self.dev_token).status_code, 200)
+        # A call that went out before the Keystore read finished: TOKEN_MISSING, never revoked.
+        r = self.get("")
+        self.assertEqual((r.status_code, r.json()["code"]), (401, "TOKEN_MISSING"))
+        # A token never issued here: TOKEN_UNKNOWN (the phone stays calm, no "Pair this phone").
+        r = self.get("never-issued")
+        self.assertEqual((r.status_code, r.json()["code"]), (401, "TOKEN_UNKNOWN"))
+        # The desktop rotates the shared token ("Unpair this phone" on a shared-token row), then the
+        # gateway restarts: the old one is TOKEN_REVOKED, the new one works.
+        self.tok.write_text("shared-B-" + "y" * 40, encoding="utf-8")
+        self.assertEqual(self.get("shared-B-" + "y" * 40).status_code, 200)
+        fresh_process()
+        r = self.get(old_shared)
+        self.assertEqual((r.status_code, r.json()["code"]), (401, "TOKEN_REVOKED"))
+        # "Unpair this phone" on a per-device row: TOKEN_REVOKED for that phone only.
+        self.assertTrue(dr.revoke(self.dev["id"], path=self.path))
+        r = self.get(self.dev_token)
+        self.assertEqual((r.status_code, r.json()["code"]), (401, "TOKEN_REVOKED"))
+        self.assertEqual(self.get("shared-B-" + "y" * 40).status_code, 200)
+
+    def test_an_empty_token_file_mid_write_is_busy_not_a_401(self):
+        self.tok.write_text("", encoding="utf-8")
+        r = self.get("shared-A-" + "x" * 40)
+        self.assertEqual((r.status_code, r.json()["code"]), (503, "GATEWAY_BUSY"))
+
+
 if __name__ == "__main__":
     unittest.main()

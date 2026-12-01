@@ -14,7 +14,13 @@ describe("Point and ask from the phone (11-29 bug: 127.0.0.1:8081 unreachable)",
   it("keeps the gateway's reason for a refusal, and says what to do about auth", () => {
     expect(lookErrorMessage(new Error("409 Vision is off (Settings → Engine / Models → Vision)"), true)).toBe("Vision is off (Settings → Engine / Models → Vision)");
     expect(lookErrorMessage(new GatewayError("Vision is off", 409), false)).toBe("Vision is off");
-    expect(lookErrorMessage(new GatewayError("401 Unauthorized", 401), false)).toMatch(/pair it again/);
+    // Pairing never expires: "pair it again" only for the desktop's explicit unpair.
+    const revoked = Object.assign(new GatewayError("401 Unauthorized", 401), { code: "TOKEN_REVOKED" });
+    expect(lookErrorMessage(revoked, false)).toMatch(/pair it again/);
+    for (const code of [undefined, "TOKEN_MISSING", "TOKEN_UNKNOWN"]) {
+      const e = Object.assign(new GatewayError("401 Unauthorized", 401), { code });
+      expect(lookErrorMessage(e, false)).not.toMatch(/pair/i);
+    }
     // A paired phone asking for a desktop-only look (a screenshot) is not a pairing problem.
     expect(lookErrorMessage(new GatewayError("403 Forbidden", 403), false)).toBe("That only works on the PC (screenshots are desktop-only).");
     expect(lookErrorMessage(new GatewayError("500 Internal", 500), false)).toBe("Mortadella couldn't look (500).");

@@ -2273,7 +2273,7 @@ pub fn ensure_gateway_token(state: &DispatchState) -> bool {
     let on_disk = std::fs::read_to_string(&path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     match token_bootstrap(os_secret_lookup("gateway-token"), on_disk) {
         TokenBootstrap::Keep(t) => {
-            write_token_file(state, &t);
+            let _ = write_token_file(state, &t);
             true
         }
         TokenBootstrap::Adopt(t) => {
@@ -2286,7 +2286,7 @@ pub fn ensure_gateway_token(state: &DispatchState) -> bool {
             if os_secret_store("gateway-token", &t).is_err() {
                 return false;
             }
-            write_token_file(state, &t);
+            let _ = write_token_file(state, &t);
             true
         }
         TokenBootstrap::Unavailable => false,
@@ -2322,16 +2322,31 @@ fn token_file(state: &DispatchState) -> PathBuf {
     PathBuf::from(state.snapshot().gateway.workdir).join("data").join("command-center").join("gateway.token")
 }
 
-fn write_token_file(state: &DispatchState, token: &str) {
-    let path = token_file(state);
-    if std::fs::read_to_string(&path).is_ok_and(|s| s.trim() == token) {
-        return; // unchanged: don't touch the file the gateway reads on every request
+fn write_token_file(state: &DispatchState, token: &str) -> std::io::Result<()> {
+    write_token_at(&token_file(state), token)
+}
+
+/// Write the gateway's token file atomically, retrying briefly. On Windows the rename over the file
+/// fails (access denied) while the gateway has it open for its per-request read, so one try could
+/// silently leave the OLD token in force after "New phone token" (the phone then got a token the
+/// gateway didn't know, and the old one kept working).
+pub(crate) fn write_token_at(path: &std::path::Path, token: &str) -> std::io::Result<()> {
+    if std::fs::read_to_string(path).is_ok_and(|s| s.trim() == token) {
+        return Ok(()); // unchanged: don't touch the file the gateway reads on every request
     }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    // Atomic: the gateway must never read a half-written (empty) token.
-    let _ = crate::security::shared::write_atomic(&path, token.as_bytes());
+    let mut last = None;
+    for i in 0..8u64 {
+        // Atomic: the gateway must never read a half-written (empty) token.
+        match crate::security::shared::write_atomic(path, token.as_bytes()) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25 * (i + 1)));
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("token file write failed")))
 }
 
 fn random_token() -> String {
@@ -2345,8 +2360,17 @@ fn random_token() -> String {
 #[tauri::command]
 pub fn gateway_token_rotate(state: State<'_, DispatchState>) -> Result<String, String> {
     let t = random_token();
-    os_entry("gateway-token")?.set_password(&t).map_err(|e| e.to_string())?;
-    write_token_file(&state, &t);
+    // The gateway's file first: a token shown here must be the one the gateway enforces. If the
+    // keychain then refuses, the file goes back to the old token (nothing changed).
+    let path = token_file(&state);
+    let old = std::fs::read_to_string(&path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    write_token_at(&path, &t).map_err(|e| format!("couldn't write the gateway token file ({e}); nothing changed"))?;
+    if let Err(e) = os_entry("gateway-token").and_then(|en| en.set_password(&t).map_err(|e| e.to_string())) {
+        if let Some(o) = old {
+            let _ = write_token_at(&path, &o);
+        }
+        return Err(e);
+    }
     Ok(t)
 }
 
@@ -2470,6 +2494,22 @@ pub fn gpu_slot_view(os: State<'_, OsState>) -> super::scheduler::SlotView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The token file is replaced atomically and left alone when unchanged.
+    #[test]
+    fn pairing_token_file_write_is_atomic_and_idempotent() {
+        let dir = std::env::temp_dir().join(format!("cc-gwtok-{}", &random_token()[..8]));
+        let p = dir.join("data").join("command-center").join("gateway.token");
+        write_token_at(&p, "abc").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "abc");
+        let before = std::fs::metadata(&p).unwrap().modified().unwrap();
+        write_token_at(&p, "abc").unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(), before, "unchanged: not rewritten");
+        write_token_at(&p, "def").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "def");
+        assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 1, "no temp files left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Pairing never expires: app start / PC reboot never rotates the shared gateway token.
     #[test]

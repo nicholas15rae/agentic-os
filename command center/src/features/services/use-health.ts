@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { api } from "@/lib/gateway";
 import { cc } from "@/lib/cc-api";
 import { cmd, type ServiceHealth } from "@/lib/platform";
-import { GatewayError } from "@/lib/gateway";
+import { GatewayError, isUnpairedError } from "@/lib/gateway";
 import { isDesktopApp } from "@/stores/settings";
 
 /**
@@ -37,7 +37,9 @@ export const useHealthStore = create<HealthState>((set) => ({
 
 /** Say which failure it is (token vs. network), not just "unreachable". */
 export function describeGatewayFailure(e: unknown): string {
-  if (e instanceof GatewayError && e.status === 401) return "token rejected (401): enter the gateway token from desktop → Settings → Integrations → New phone token";
+  // Pairing never expires: only an explicit unpair on the desktop asks for a new token.
+  if (isUnpairedError(e)) return "unpaired on the desktop (401): enter a new gateway token from desktop → Settings → Security";
+  if (e instanceof GatewayError && e.status === 401) return "the gateway didn't get this device's token just now (401); it retries by itself";
   if (e instanceof GatewayError && e.status === 403) return "refused (403): only localhost and the NetBird mesh may connect";
   return e instanceof Error ? e.message : "unreachable";
 }

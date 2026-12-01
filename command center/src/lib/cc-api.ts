@@ -308,8 +308,14 @@ export async function resyncCollections(): Promise<number> {
 }
 
 /** A background tick skips while the app is hidden or the gateway is down (the health store
- * resyncs once it is back). A view's own refresh and every write are never skipped. */
-const skipTick = (): boolean => (typeof document !== "undefined" && document.hidden) || isGatewayDown();
+ * resyncs once it is back). A view's own refresh and every write are never skipped. A collection's
+ * very first sync is tried even while the gateway looks down (only a hidden app waits), so a view
+ * with nothing cached still gets one real attempt and its own answer (data, or the error). */
+const skipTick = (s: Pick<CollState, "loaded">): boolean => {
+  const hidden = typeof document !== "undefined" && document.hidden;
+  if (!s.loaded) return hidden;
+  return hidden || isGatewayDown();
+};
 
 function startPolling(c: Collection) {
   const s = storeFor(c);
@@ -317,7 +323,7 @@ function startPolling(c: Collection) {
   s.running = true;
   const gen = (s.gen = (s.gen ?? 0) + 1);
   const loop = async () => {
-    if (!skipTick()) await sync(c);
+    if (!skipTick(s)) await sync(c);
     // Stopped (or restarted) while that sync ran: this loop ends.
     if (!s.running || s.gen !== gen) return;
     s.timer = setTimeout(loop, SYNC_MS);
@@ -326,7 +332,7 @@ function startPolling(c: Collection) {
   // One focus listener per running loop, removed when the last view leaves (it used to leak one
   // per start, so every focus re-synced a collection once per mount since launch).
   s.onFocus = () => {
-    if (!skipTick()) void sync(c);
+    if (!skipTick(s)) void sync(c);
   };
   if (typeof window !== "undefined") window.addEventListener("focus", s.onFocus);
 }

@@ -61,19 +61,37 @@ describe("cc-api sync loop", () => {
     b();
   });
 
-  it("skips background ticks and focus syncs while the gateway is down, and resyncs when it's back", async () => {
+  it("while the gateway is down: one first attempt, then skips background ticks and focus syncs, and resyncs when it's back", async () => {
     h.down = true;
     const off = watchCollection("reminders", () => undefined);
     await vi.advanceTimersByTimeAsync(0);
+    // A collection with nothing cached still tries once.
+    expect(calls("reminders")).toBe(1);
     await vi.advanceTimersByTimeAsync(6000 * 3);
     focus();
     await vi.advanceTimersByTimeAsync(0);
-    expect(calls("reminders")).toBe(0);
+    expect(calls("reminders")).toBe(1);
     h.down = false;
     h.back.forEach((f) => f());
     await vi.advanceTimersByTimeAsync(0);
-    expect(calls("reminders")).toBe(1);
+    expect(calls("reminders")).toBe(2);
     off();
+  });
+
+  it("a failed first attempt while down counts as tried (no retry storm); a hidden app waits for its first", async () => {
+    h.down = true;
+    gateway.mockImplementation(async () => {
+      throw new Error("Gateway unreachable");
+    });
+    const off = watchCollection("projects", () => undefined);
+    await vi.advanceTimersByTimeAsync(6000 * 3);
+    expect(calls("projects")).toBe(1);
+    off();
+    vi.stubGlobal("document", { hidden: true });
+    const off2 = watchCollection("cues", () => undefined);
+    await vi.advanceTimersByTimeAsync(6000 * 2);
+    expect(calls("cues")).toBe(0);
+    off2();
   });
 
   it("hasCachedData is true only while a view shows synced rows (memory only)", async () => {

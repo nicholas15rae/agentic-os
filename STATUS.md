@@ -28,6 +28,8 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
     - **Director self-tape stuck.** The phone ran the full Director studio itself (the Android app is Tauri too) and tried to create the project under G:i-hub\media on Android: 'Read-only file system'; the Start form swallowed the error (dead button). Fixed: the phone sends Director steps to the PC through the inbox (kind `director`, 20-command allowlist in Python/Rust/TS; render, approve-final, ingest, uploads stay PC-only); Director items run beside Tony's turns; Start shows Starting..., plain error + Retry, 90 s timeout.
     - **Phone UI.** Solid dark bottom bar (theme token) and the shell pads every page by the measured bar height; the MIC pill never shrinks (compact clock drops AM/PM, temperature drops when tight); raw ids like `populate_shot_list` shown as plain words, technical text only in Dev mode (Settings > Advanced); confirm cards never rewrite emails/handles.
     - Tests: tsc clean; vitest 4,671/4,671; Python gate 2,357 OK; cargo lib 1,873/1,873.
+    - **Live 12-01 17:10-17:30:** desktop app rebuilt from main 1c78df4 and restarted (came back signed in: `session_restored`); gateway restarted. Pairing fingerprint (token hash + 6 active devices) unchanged across both restarts; Tony answered over the phone path each time (0.8-2.4 s). Director phone path tested live through the inbox: project created on the PC (0.1 s) and a self-tape Director turn returned a `populate_shot_list` shot list (57 s, llamacpp). Test projects left: `zz-test-self-tape-12-01` and `-2` in G:i-hub\media\projects (delete when you like). **APK built 17:12, NOT installed yet** (phone not plugged in; an auto-install waits for it). Not run: Mortadella reboot (would end this session; covered by persistence tests), Wi-Fi/mobile switch (needs the phone on the new APK).
+    - **Queued:** Director 'Talk it through' brief assistant (`docs/director-talk-it-through.md`), after the current work.
   - **Remote readiness 12-01** (Nic's checklist; built + reviewed per item, merged here; NOT live until a rebuild + gateway restart, which wait for Nic's go):
     - **Desktop session:** the only auto-locks were the 15-min idle and 60-min re-verify timers (36 idle locks in the audit log); Windows screen lock never locked the app. New Settings > Security 'Stay signed in while away' (ON by default): the base session never idles out; phone activity counts; a restart signs back in only within 24 h of the last activity. Every step-up (vault, wallet, IDs, secrets, finance, kill switch off) is still required, proven by tests.
     - **Phone tokens:** none expire on a clock. New token keeper on the phone re-checks every 5 min / on resume / network back (`GET /api/devices/me`) and re-mints the lock-screen token; only a real 401 shows 'Pair this phone'.
@@ -600,27 +602,21 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 17:00 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 17:30 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 16 | `6e268f7` 2026-12-01 Merge branch 'urgent/phone-ui-review' into claude/gabagoul-section-... | 2 files |
-| `urgent/pairing-never-expires-review` | 4 | `e7c1d67` 2026-12-01 docs(status): pairing review pass | clean |
-| `urgent/director-selftape-review` | 3 | `f75ad2d` 2026-12-01 docs(status): Director self-tape review (concurrent phone Director ... | clean |
-| `urgent/phone-ui-review` | 6 | `86bf767` 2026-12-01 docs(status): phone UI review fixes on urgent/phone-ui-review | clean |
-| `urgent/pairing-never-expires` | 2 | `765d153` 2026-12-01 docs(status): phone pairing never expires branch | clean |
-| `urgent/director-selftape` | 1 | `0bc03aa` 2026-12-01 fix(director): phone Self-tape Start runs on the desktop; plain err... | clean |
-| `urgent/phone-ui` | 4 | `60a045b` 2026-12-01 docs(status): phone UI fixes (bottom nav, mic pill, plain words) on... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 1 | `3cdb119` 2026-12-01 docs: queue the Director 'Talk it through' brief assistant (after t... | 2 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `1c78df4` 2026-12-01 docs(status): urgent pass (pairing, Director, phone UI) merged, all suites green
+- `6e268f7` 2026-12-01 Merge branch 'urgent/phone-ui-review' into claude/gabagoul-section-pass-e3ade8
+- `51de9c9` 2026-12-01 Merge branch 'urgent/director-selftape-review' into claude/gabagoul-section-pass-e3ade8
+- `efecb64` 2026-12-01 Merge branch 'urgent/pairing-never-expires-review' into claude/gabagoul-section-pass-e3ade8
 - `f92c51c` 2026-12-01 docs(status): remote readiness live on the desktop and the S22; 30-min test skipped at Nic's request
 - `9f1a33b` 2026-12-01 docs: mask the paper account id in the trading report before it goes to the public fork
-- `b831acc` 2026-12-01 docs(status): remote readiness merged on the section-pass branch, all suites green
-- `fe959cf` 2026-12-01 test: the unittest gate isolates the phone-presence file like pytest's conftest
-- `650c08c` 2026-12-01 Merge branch 'remote/tws-check' into claude/gabagoul-section-pass-e3ade8
-- `8a6dbf9` 2026-12-01 Merge branch 'remote/crash-watchdog-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

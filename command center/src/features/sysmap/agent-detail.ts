@@ -8,11 +8,14 @@ import { isRemoved } from "./agent-status";
 
 const isMemory = (h: Pick<Handoff, "kind">) => h.kind === "memory_read" || h.kind === "memory_write";
 
+/** A hand-off to or from a removed role (Ops): never shown, so it never counts as a task or a timing. */
+export const touchesRemoved = (h: Pick<Handoff, "from" | "to">): boolean => isRemoved(h.from) || isRemoved(h.to);
+
 /** The newest non-memory hand-off this agent sent or received (the feed is newest first). */
 export function lastTask(feed: readonly Handoff[], id: string): Handoff | null {
   let best: Handoff | null = null;
   for (const h of feed) {
-    if (isMemory(h) || (h.from !== id && h.to !== id)) continue;
+    if (isMemory(h) || touchesRemoved(h) || (h.from !== id && h.to !== id)) continue;
     if (!best || h.at > best.at) best = h;
   }
   return best;
@@ -29,7 +32,7 @@ export interface AgentTimings {
 /** Hand-off durations for this agent (ms, from the arbiter feed). Pure. */
 export function agentTimings(feed: readonly Handoff[], id: string, max = 20): AgentTimings {
   const recent = [...feed]
-    .filter((h) => !isMemory(h) && (h.from === id || h.to === id) && h.ms != null && Number.isFinite(h.ms))
+    .filter((h) => !isMemory(h) && !touchesRemoved(h) && (h.from === id || h.to === id) && h.ms != null && Number.isFinite(h.ms))
     .sort((a, b) => b.at - a.at)
     .slice(0, max)
     .map((h) => h.ms as number);

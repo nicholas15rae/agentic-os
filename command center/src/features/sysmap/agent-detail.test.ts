@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Handoff } from "@/features/arbiter/api";
-import { agentTimings, lastTask, liveNeighbours, servedBusinesses, voiceText } from "./agent-detail";
+import { agentTimings, lastTask, liveNeighbours, servedBusinesses, touchesRemoved, voiceText } from "./agent-detail";
 
 const h = (at: number, from: string, to: string, ms: number | null = null, kind: Handoff["kind"] = "handoff", label = `${from}>${to}`): Handoff => ({ at, from, to, kind, ms, label });
 
@@ -15,6 +15,14 @@ describe("agent detail rows (Section 18.2)", () => {
     const feed = [h(1, "tony", "coder", 100), h(3, "coder", "tony", 300), h(2, "tony", "coder", null), h(4, "tony", "coder", 200), h(5, "coder", "x", 9, "memory_read")];
     expect(agentTimings(feed, "coder")).toEqual({ recent: [200, 300, 100], last: 200, p50: 200, max: 300 });
     expect(agentTimings([], "coder")).toEqual({ recent: [], last: null, p50: null, max: null });
+  });
+
+  it("hand-offs to or from the removed Ops role never count as a task or a timing", () => {
+    const feed = [h(50, "ops", "booking", 999), h(40, "booking", "Ops", 888), h(10, "tony", "booking", 70)];
+    expect(lastTask(feed, "booking")?.at).toBe(10);
+    expect(agentTimings(feed, "booking")).toEqual({ recent: [70], last: 70, p50: 70, max: 70 });
+    expect(touchesRemoved(feed[0])).toBe(true);
+    expect(touchesRemoved(feed[2])).toBe(false);
   });
 
   it("voice line", () => {

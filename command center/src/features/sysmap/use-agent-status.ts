@@ -1,15 +1,19 @@
 import { useMemo } from "react";
 import { useArbiter } from "@/features/arbiter/arbiter-store";
 import { useOs } from "@/features/os/os-store";
+import { isTauri } from "@/lib/platform";
 import { DEFAULT_OS_SWITCHBOARD, osSwitchboard, toggleFrozen } from "@/features/os/switchboard";
 import type { AgentView } from "@/features/trading/AgentPanel.contract";
 import { agentStatuses, isFreezable, type AgentStatusView, type TradingState } from "./agent-status";
 import type { RosterId } from "./model";
 
-/** The master switchboard's frozen agents (no config loaded yet = Rust's default set, which is
- * also what the router assumes until os.json arrives). */
-export function frozenAgentsOf(cfg: Parameters<typeof osSwitchboard>[0] | null | undefined): string[] {
-  return cfg ? osSwitchboard(cfg).frozenAgents : DEFAULT_OS_SWITCHBOARD.frozenAgents;
+/** The master switchboard's frozen agents. No config loaded yet: in the desktop / phone app that
+ * is Rust's default set (what the router assumes until os.json arrives); in a browser the os store
+ * never loads os.json, so the frozen set is unknown and nothing is drawn frozen (rather than
+ * always showing Booking frozen after Nic thawed it on the desktop). */
+export function frozenAgentsOf(cfg: Parameters<typeof osSwitchboard>[0] | null | undefined, app: boolean = isTauri()): string[] {
+  if (cfg) return osSwitchboard(cfg).frozenAgents;
+  return app ? DEFAULT_OS_SWITCHBOARD.frozenAgents : [];
 }
 
 export const tradingStateOf = (v: Pick<AgentView, "enabled" | "runs"> | null | undefined): TradingState | null =>

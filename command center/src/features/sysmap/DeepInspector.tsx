@@ -14,7 +14,7 @@ import { useTradingAgent } from "@/features/trading/useTradingAgent";
 import { agentFor, BOUNDARY, BUSES, hookupsFor, isRoster, modelName, NODE_BUS, NODE_LABEL, skillsFor, type RosterId } from "./model";
 import { useOs } from "@/features/os/os-store";
 import { AGENT_LOOK, isBackground, isFreezable, STATUS_LOOK, statusText, voiceKey } from "./agent-status";
-import { agentTimings, lastTask, liveNeighbours, servedBusinesses, voiceText } from "./agent-detail";
+import { agentTimings, lastTask, liveNeighbours, servedBusinesses, touchesRemoved, voiceText } from "./agent-detail";
 import { frozenAgentsOf, setAgentFrozen, useAgentStatuses } from "./use-agent-status";
 
 /** Refresh while the drawer is open and the window visible (usePoll skips hidden ticks). */
@@ -147,8 +147,9 @@ function InspectorBody({ id }: { id: RosterId }) {
   const hooks = hookupsFor(id, snap?.bus);
   const mem = d?.memory ?? null;
   const now = Date.now();
-  const memFeed = (d?.feed ?? []).filter((f) => f.kind === "memory_read" || f.kind === "memory_write");
-  const handoffs = (d?.feed ?? []).filter((f) => f.kind !== "memory_read" && f.kind !== "memory_write");
+  const liveFeed = (d?.feed ?? []).filter((f) => !touchesRemoved(f));
+  const memFeed = liveFeed.filter((f) => f.kind === "memory_read" || f.kind === "memory_write");
+  const handoffs = liveFeed.filter((f) => f.kind !== "memory_read" && f.kind !== "memory_write");
 
   return (
     <aside

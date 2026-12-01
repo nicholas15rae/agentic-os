@@ -41,10 +41,12 @@ describe("setAgentFrozen", () => {
 });
 
 describe("helpers", () => {
-  it("no config yet = Rust's default frozen set", () => {
-    expect(frozenAgentsOf(null)).toEqual(["booking", "librarian"]);
-    expect(frozenAgentsOf({ switchboard: { version: 1, frozenAgents: ["coder"], frozenTools: [] } })).toEqual(["coder"]);
-    expect(frozenAgentsOf({})).toEqual([]);
+  it("no config yet = Rust's default frozen set in the app; unknown (none) in a browser", () => {
+    expect(frozenAgentsOf(null, true)).toEqual(["booking", "librarian"]);
+    expect(frozenAgentsOf(null, false)).toEqual([]);
+    expect(frozenAgentsOf(undefined)).toEqual([]); // vitest is not the Tauri app
+    expect(frozenAgentsOf({ switchboard: { version: 1, frozenAgents: ["coder"], frozenTools: [] } }, false)).toEqual(["coder"]);
+    expect(frozenAgentsOf({}, true)).toEqual([]);
   });
 
   it("trading state from the agent view", () => {

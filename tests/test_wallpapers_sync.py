@@ -84,6 +84,19 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(cc.list_wallpapers()["items"]), 1)
         self.assertEqual(len(list((self.store.tmp / "wallpapers").glob("*.jpg"))), 1)
 
+    def test_missing_file_is_hidden_then_repaired_under_the_same_id(self):
+        row = cc.store_wallpaper(PNG, "a.png")
+        other = cc.store_wallpaper(JPEG, "b.jpg")
+        (self.store.tmp / "wallpapers" / f"{row['id']}.png").unlink()
+        # Not listed (devices would fail to download it on every sync), the rest still is.
+        self.assertEqual([i["id"] for i in cc.list_wallpapers()["items"]], [other["id"]])
+        again = cc.store_wallpaper(PNG, "a again.png")
+        self.assertEqual(again["id"], row["id"])
+        self.assertTrue(again["existing"])
+        self.assertEqual(len(cc._wp_index()), 2, "no second row for the same image")
+        self.assertEqual(cc.wallpaper_path(row["id"])[0].read_bytes(), PNG)
+        self.assertEqual({i["id"] for i in cc.list_wallpapers()["items"]}, {row["id"], other["id"]})
+
     def test_declared_type_is_ignored_bytes_decide(self):
         # A PNG named .jpg is stored as a PNG; an SVG named .png is refused.
         self.assertEqual(cc.store_wallpaper(PNG, "x.jpg")["mime"], "image/png")

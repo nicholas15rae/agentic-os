@@ -1898,9 +1898,15 @@ def _wp_public(i: dict) -> dict:
     return {k: i[k] for k in ("id", "name", "mime", "size", "sha256", "created") if k in i}
 
 
+def _wp_has_file(i: dict) -> bool:
+    return bool(i.get("file")) and (_wp_dir() / str(i["file"])).is_file()
+
+
 def list_wallpapers() -> dict:
+    # A row whose file went missing isn't listed: every device would try (and fail) to download it
+    # on every sync. The row stays in the index so the same image uploaded again repairs it.
     with _wp_lock:
-        items = _wp_index()
+        items = [i for i in _wp_index() if _wp_has_file(i)]
     return {"items": [_wp_public(i) for i in sorted(items, key=lambda i: i.get("created", 0))]}
 
 
@@ -1917,9 +1923,17 @@ def store_wallpaper(data: bytes, filename: str) -> dict:
     sha = hashlib.sha256(data).hexdigest()
     with _wp_lock:
         items = _wp_index()
-        for i in items:
-            if i.get("sha256") == sha and (_wp_dir() / i.get("file", "")).is_file():
-                return {**_wp_public(i), "existing": True}
+        same = next((i for i in items if i.get("sha256") == sha), None)
+        if same and _wp_has_file(same):
+            return {**_wp_public(same), "existing": True}
+        if same:
+            # Same image, file gone: write it back under the existing id (devices already hold that id).
+            d = _wp_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{same['id']}{ext}").write_bytes(data)
+            same.update({"mime": mime, "size": len(data), "file": f"{same['id']}{ext}"})
+            _wp_save_index(items)
+            return {**_wp_public(same), "existing": True}
         if len(items) >= WALLPAPER_MAX_ITEMS:
             raise HTTPException(507, f"The shared library is full ({WALLPAPER_MAX_ITEMS} wallpapers)")
         wid = uuid.uuid4().hex

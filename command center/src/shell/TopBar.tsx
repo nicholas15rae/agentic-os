@@ -35,7 +35,7 @@ export function TopBar() {
   }, []);
 
   return (
-    <header className="flex items-center gap-3 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-6 xl:px-8">
+    <header className="flex items-center gap-2 px-4 sm:gap-3 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-6 xl:px-8">
       {/* The status pill (every width): tap to talk / stop Tony (it brings a closed bubble back),
           hold for voice settings. Below md the callsign truncates; the state word always shows. */}
       <StatusPill />
@@ -49,7 +49,7 @@ export function TopBar() {
 
       {/* One right-side group: the OS pills (md+), the clock in the old atmosphere-picker slot (every width;
           the picker now lives in the Living Weather widget), then Widgets on the Command page. */}
-      <div className="ml-auto flex shrink-0 items-center gap-3">
+      <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
         <div className="hidden md:flex md:items-center md:gap-2">
           <BusinessSwitcher />
           <AwayButton />

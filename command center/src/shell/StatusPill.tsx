@@ -143,10 +143,10 @@ export function StatusPillView({ callsign, subtitle, label, mic, dotClass, name,
       aria-label={`${label}. Tap to talk to ${name} or stop. Hold for voice settings.`}
       title={`${label} · tap to talk or stop · hold for voice settings`}
       style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none", touchAction: "manipulation" }}
-      className="glass-thin flex h-11 min-h-11 min-w-0 shrink items-center gap-3 rounded-full px-4 text-left transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] max-sm:gap-2 max-sm:px-3"
+      className="glass-thin flex h-11 min-h-11 min-w-0 shrink items-center overflow-hidden gap-3 rounded-full px-4 text-left transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] max-sm:gap-1 max-sm:px-2"
     >
       {off ? <MicLockBadgeView kind={mic} variant="dot" /> : <span aria-hidden className={`size-2 shrink-0 rounded-full ${dotClass}`} />}
-      <span data-callsign className="min-w-[2.5ch] truncate font-mono fs-13 font-semibold tracking-wider text-ink">
+      <span data-callsign className="min-w-0 truncate font-mono fs-13 font-semibold tracking-wider text-ink">
         {callsign}
       </span>
       {subtitle && (
@@ -155,7 +155,7 @@ export function StatusPillView({ callsign, subtitle, label, mic, dotClass, name,
           <span className="label-caps hidden truncate text-teal sm:block">{subtitle}</span>
         </>
       )}
-      <span data-pill-label className={`label-caps shrink-0 rounded-full border px-2 py-0.5 ${off ? "border-alert/50 text-alert" : "border-teal/30 text-ink-2"}`}>
+      <span data-pill-label className={`label-caps shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 max-sm:border-0 max-sm:px-0 ${off ? "border-alert/50 text-alert" : "border-teal/30 text-ink-2"}`}>
         {label}
       </span>
     </button>

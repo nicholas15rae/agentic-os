@@ -11,6 +11,9 @@ import { requestSettingsTab } from "@/sections/settings/settings-tab";
  * Local cache pill that replaces the red "Gateway unreachable" banners. Never red. A tap while the
  * gateway is down tries again now; otherwise it opens the gateway details. It starts the
  * heartbeat itself (startHealth is idempotent), so it works wherever it is mounted.
+ *
+ * Below sm it is compact: the dot alone in a 44 px square tap target, its word kept for screen
+ * readers only (sr-only; the aria-label names the state too), so it never crowds the status pill.
  */
 export function ConnectionPill({ className = "" }: { className?: string }) {
   useEffect(startHealth, []);
@@ -55,10 +58,10 @@ export function ConnectionPill({ className = "" }: { className?: string }) {
         title={v.title}
         aria-expanded={v.down || v.kind === "pairing" ? undefined : open}
         aria-haspopup={v.down || v.kind === "pairing" ? undefined : "dialog"}
-        className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 fs-11 ${v.tone === "ok" ? "text-ink-2" : v.tone === "warn" ? "text-amber-light" : "text-ink-3"} ${className}`}
+        className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 fs-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-0${v.tone === "ok" ? "text-ink-2" : v.tone === "warn" ? "text-amber-light" : "text-ink-3"} ${className}`}
       >
         <span aria-hidden className={`size-2 shrink-0 rounded-full ${v.dot}`} />
-        <span className="whitespace-nowrap">{trying ? "Reconnecting" : v.label}</span>
+        <span data-connection-text className="whitespace-nowrap max-sm:sr-only">{trying ? "Reconnecting" : v.label}</span>
       </button>
       {open && !v.down && v.kind !== "pairing" && <GatewayPopover anchor={btn} health={health} onClose={() => setOpen(false)} onReset={() => void reconnect()} />}
     </>

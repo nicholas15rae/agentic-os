@@ -247,6 +247,20 @@ describe("StatusPillView markup", () => {
     expect(html).toContain(">Listening</span>");
   });
 
+  it("never draws over its neighbours: overflow-hidden, the label stays whole and the callsign truncates first", () => {
+    const html = view({ label: "Mic off", mic: "locked" });
+    const button = html.match(/<button[^>]*class="([^"]*)"/)?.[1] ?? "";
+    expect(button).toMatch(/\boverflow-hidden\b/);
+    expect(button).toMatch(/\bmin-w-0\b/);
+    const label = html.match(/<span data-pill-label="true" class="([^"]*)"/)?.[1] ?? "";
+    expect(label).toMatch(/\bshrink-0\b/);
+    expect(label).toMatch(/\bwhitespace-nowrap\b/);
+    const callsign = html.match(/<span data-callsign="true" class="([^"]*)"/)?.[1] ?? "";
+    expect(callsign).toMatch(/\btruncate\b/);
+    expect(callsign).toMatch(/\bmin-w-0\b/);
+    expect(callsign).not.toMatch(/\bshrink-0\b/);
+  });
+
   it("a locked mic shows the locked dot and Mic off", () => {
     const html = view({ label: "Mic off", mic: "locked" });
     expect(html).toContain('data-mic="locked"');

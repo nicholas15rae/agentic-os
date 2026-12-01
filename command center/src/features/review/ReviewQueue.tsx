@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronRight, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
-import { Card, Empty } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { gated } from "@/features/bridge/gate";
 import { useToasts } from "@/features/reminders/notify";
 import { ocmd } from "@/features/ops/api";
 import { digestLine, idsOf, reasonLabel } from "@/features/ops/logic";
 import { useOps } from "@/features/ops/ops-store";
+import { OpsNote } from "@/features/ops/OpsNote";
+import { mirrorPending } from "@/features/ops/mirror";
 import type { BatchResult, QItem } from "@/features/ops/types";
+import { isDesktopApp } from "@/lib/platform";
 
 const ago = (ms: number) => {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
@@ -57,14 +60,33 @@ export function ReviewQueue({ markSeen = true }: { markSeen?: boolean } = {}) {
   const review = useOps((s) => s.review);
   const refreshReview = useOps((s) => s.refreshReview);
   const markDigestSeen = useOps((s) => s.markDigestSeen);
+  const loaded = useOps((s) => s.loaded);
+  const error = useOps((s) => s.error);
 
   useEffect(() => {
     if (markSeen) markDigestSeen();
     void refreshReview();
   }, [markSeen, markDigestSeen, refreshReview]);
 
-  if (!review) return <Empty>Loading the review queue…</Empty>;
+  if (!review) {
+    if (isDesktopApp()) {
+      return (
+        <OpsNote tone="muted" center role="status">
+          Loading the review queue…
+        </OpsNote>
+      );
+    }
+    // Phone: a failed read says why instead of "Loading…" forever.
+    const p = mirrorPending("review queue", loaded, error);
+    return (
+      <OpsNote tone={p.alert ? "alert" : "muted"} center role={p.alert ? "alert" : "status"}>
+        {p.text}
+      </OpsNote>
+    );
+  }
   const all = idsOf(review.groups);
+  // Phone / browser: the PC's queue, read-only (purge and restore are decided on the desktop).
+  const readOnly = !isDesktopApp();
 
   return (
     <div className="space-y-4">
@@ -77,9 +99,10 @@ export function ReviewQueue({ markSeen = true }: { markSeen?: boolean } = {}) {
           </div>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-sm text-ink-2">{digestLine(review.groups)}</p>
-        {all.length > 1 && (
+      <div className="glass flex flex-wrap items-center gap-3 r-16 px-4 py-3">
+        <p className="text-sm font-semibold text-ink">{digestLine(review.groups)}</p>
+        {readOnly && all.length > 0 && <p className="w-full fs-12 font-medium text-ink-2">Purge or restore these on the desktop app.</p>}
+        {!readOnly && all.length > 1 && (
           <div className="ml-auto flex gap-2">
             <button onClick={() => void restore(all)} className="h-9 rounded-full border border-white/10 px-3 fs-12 text-ink-2 hover:text-ink">
               Restore all
@@ -106,14 +129,16 @@ export function ReviewQueue({ markSeen = true }: { markSeen?: boolean } = {}) {
             key={g.businessId}
             title={`${g.displayName} · ${g.count}`}
             action={
-              <>
-                <button onClick={() => void restore(ids)} className="fs-12 text-ink-3 hover:text-ink">
-                  Restore {ids.length > 1 ? "all" : ""}
-                </button>
-                <button onClick={() => void purge(ids, g.displayName)} className="fs-12 text-alert/80 hover:text-alert">
-                  Purge {ids.length > 1 ? "all" : ""}
-                </button>
-              </>
+              readOnly ? undefined : (
+                <>
+                  <button onClick={() => void restore(ids)} className="fs-12 text-ink-3 hover:text-ink">
+                    Restore {ids.length > 1 ? "all" : ""}
+                  </button>
+                  <button onClick={() => void purge(ids, g.displayName)} className="fs-12 text-alert/80 hover:text-alert">
+                    Purge {ids.length > 1 ? "all" : ""}
+                  </button>
+                </>
+              )
             }
           >
             <div className="space-y-4">
@@ -124,7 +149,7 @@ export function ReviewQueue({ markSeen = true }: { markSeen?: boolean } = {}) {
                   </p>
                   <ul className="divide-y divide-white/[0.05] r-12 border border-white/[0.06]">
                     {r.items.map((i) => (
-                      <ItemRow key={i.itemId} item={i} />
+                      <ItemRow key={i.itemId} item={i} readOnly={readOnly} />
                     ))}
                   </ul>
                 </div>
@@ -151,10 +176,12 @@ export function ReviewQueue({ markSeen = true }: { markSeen?: boolean } = {}) {
   );
 }
 
-function ItemRow({ item }: { item: QItem }) {
+/** `readOnly` (phone): the item's facts only; its preview, purge and restore stay on the desktop. */
+function ItemRow({ item, readOnly = false }: { item: QItem; readOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<string | null | undefined>(undefined);
   const toggle = async () => {
+    if (readOnly) return;
     const next = !open;
     setOpen(next);
     if (next && preview === undefined) {
@@ -168,8 +195,8 @@ function ItemRow({ item }: { item: QItem }) {
   return (
     <li className="px-3 py-2">
       <div className="flex items-center gap-2">
-        <button onClick={() => void toggle()} aria-expanded={open} aria-label={`Inspect ${item.rel}`} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          {open ? <ChevronDown size={14} className="shrink-0 text-ink-3" /> : <ChevronRight size={14} className="shrink-0 text-ink-3" />}
+        <button onClick={() => void toggle()} disabled={readOnly} aria-expanded={readOnly ? undefined : open} aria-label={`Inspect ${item.rel}`} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {readOnly ? null : open ? <ChevronDown size={14} className="shrink-0 text-ink-3" /> : <ChevronRight size={14} className="shrink-0 text-ink-3" />}
           <span className="min-w-0">
             <span className="block truncate font-mono fs-12 text-ink">{item.rel}</span>
             <span className="block truncate fs-11 text-ink-3">
@@ -177,14 +204,18 @@ function ItemRow({ item }: { item: QItem }) {
             </span>
           </span>
         </button>
-        <button onClick={() => void restore([item.itemId])} title={item.kind === "blocked_write" ? "Write it into this business anyway" : "Put it back"} className="grid size-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-white/5 hover:text-teal">
-          <RotateCcw size={14} />
-          <span className="sr-only">Reject and restore</span>
-        </button>
-        <button onClick={() => void purge([item.itemId], item.rel)} title="Approve purge (permanent)" className="grid size-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-alert/10 hover:text-alert">
-          <Trash2 size={14} />
-          <span className="sr-only">Approve purge</span>
-        </button>
+        {!readOnly && (
+          <>
+            <button onClick={() => void restore([item.itemId])} title={item.kind === "blocked_write" ? "Write it into this business anyway" : "Put it back"} className="grid size-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-white/5 hover:text-teal">
+              <RotateCcw size={14} />
+              <span className="sr-only">Reject and restore</span>
+            </button>
+            <button onClick={() => void purge([item.itemId], item.rel)} title="Approve purge (permanent)" className="grid size-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-alert/10 hover:text-alert">
+              <Trash2 size={14} />
+              <span className="sr-only">Approve purge</span>
+            </button>
+          </>
+        )}
       </div>
       {open && (
         <div className="mt-2 space-y-1.5 pl-6">

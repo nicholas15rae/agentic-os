@@ -168,6 +168,12 @@ import maps_api  # noqa: E402
 
 app.include_router(maps_api.router)
 
+# Operations mirror: the desktop's businesses, review queue and audit state for the phone
+# (PUT from the desktop publisher, loopback only; GET for the phone).
+import ops_mirror_api  # noqa: E402
+
+app.include_router(ops_mirror_api.router)
+
 # Section 26 built-in llama.cpp engine: /api/engine/* (desktop / loopback only). Optional: a
 # missing or broken engine package never stops the gateway.
 try:

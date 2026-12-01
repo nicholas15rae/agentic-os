@@ -101,4 +101,5 @@ pub mod trace;
 pub mod tony_dispatch;
 pub mod transcript;
 pub mod trips;
+pub mod ops_mirror;
 pub mod voice;

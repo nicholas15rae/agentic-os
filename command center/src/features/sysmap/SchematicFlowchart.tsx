@@ -4,7 +4,6 @@ import { usePoll } from "@/lib/use-poll";
 import { isTauri } from "@/lib/platform";
 import { useArbiter } from "@/features/arbiter/arbiter-store";
 import { shortModel, useTradingAgent } from "@/features/trading/useTradingAgent";
-import type { AgentView } from "@/features/trading/AgentPanel.contract";
 import { useMemmapData } from "@/features/memmap/use-memmap-data";
 import type { ArbiterNode, MemoryRow } from "@/features/arbiter/api";
 import { useSysMap, type InspectFocus } from "./sysmap-store";
@@ -23,6 +22,7 @@ import {
   linkPath,
   liveTraces,
   modelName,
+  NAMESPACE_OF,
   NODE_BUS,
   NODE_LABEL,
   pairKey,
@@ -30,8 +30,6 @@ import {
   siblingLinks,
   skillsFor,
   SPINE_X,
-  surfaceState,
-  SURFACE_TONE,
   TONY_BOX,
   USER_BOX,
   type RosterId,
@@ -41,6 +39,10 @@ import { SurfaceBackdropLayer, useBackdropActive } from "@/features/wallpaper/Su
 import { BackdropHudToggle } from "@/features/wallpaper/BackdropHudToggle";
 import { DiagnosticBadges, DiagnosticConduits } from "./DiagnosticOverlay";
 import { DiagnosticPanel } from "./DiagnosticPanel";
+import { useOps } from "@/features/ops/ops-store";
+import { AGENT_LOOK, agentOpacity, isBackground, STATUS_LOOK, statusText, type AgentStatusView } from "./agent-status";
+import { servedBusinesses } from "./agent-detail";
+import { useAgentStatuses } from "./use-agent-status";
 
 /** How long a hand-off keeps its trace lit (CSS dash animation only; no rAF loop). */
 const LIT_MS = 1600;
@@ -50,7 +52,7 @@ const POLL_MS = 3000;
 type View = { x: number; y: number; k: number };
 const FIT: View = { x: 0, y: 0, k: 1 };
 
-const NS_OF: Partial<Record<RosterId, string>> = { tony: "tony", prompter: "build_circle", coder: "build_circle", designer: "build_circle", director: "director", librarian: "librarian", booking: "booking", security: "security", observer: "observer" };
+const NS_OF = NAMESPACE_OF;
 
 function Port({ x, y, color }: { x: number; y: number; color: string }) {
   return <circle cx={x} cy={y} r={4} fill="#05080d" stroke={color} strokeWidth={1.5} />;
@@ -81,9 +83,9 @@ function AgentCard({
   vaultOpen,
   ragLit,
   open,
-  trading,
+  st,
+  businesses,
 }: {
-  trading?: AgentView | null;
   id: Exclude<RosterId, "tony">;
   node: ArbiterNode | undefined;
   mem: MemoryRow | undefined;
@@ -93,40 +95,61 @@ function AgentCard({
   vaultOpen: boolean;
   ragLit: boolean;
   open: (f: InspectFocus) => void;
+  /** The shared status model's view of this agent (agent-status.ts). */
+  st: AgentStatusView;
+  /** Biz Ops: the businesses it serves. */
+  businesses?: readonly string[];
 }) {
   const p = FLOW_NODES[id];
+  const look = AGENT_LOOK[id];
   const bus = BUSES[NODE_BUS[id]];
-  // The trading node's state comes from the agent itself (the arbiter only sees its hand-offs):
-  // running → ACTIVE, switched on → IDLE (armed), off → DORMANT.
-  const s = id === "trading" && trading ? (trading.runs[0]?.status === "running" ? "ACTIVE" : trading.enabled ? "IDLE" : "DORMANT") : surfaceState(node);
-  const tone = SURFACE_TONE[s];
+  const sl = STATUS_LOOK[st.status];
   const x = p.x - CARD_W / 2;
   const y = p.y - CARD_H / 2;
-  const hot = s === "ACTIVE";
+  const hot = sl.pulse;
+  const bg = isBackground(id);
   const rag = id === "finance" ? (vaultOpen ? "vault · open" : "vault · sealed") : id === "trading" ? "trading_rag" : mem ? `${mem.active} live` : id === "garbage" ? "stateless" : "—";
   const memory = id === "finance" ? "encrypted" : mem ? `${mem.activeKb}KB · ${mem.archived} disk` : "—";
   const sub = (CARD_W - 32) / 3;
+  // Line 3: Biz Ops lists its businesses; the Librarian says it's off the request path.
+  const third = id === "bizops" && businesses?.length ? `serves ${businesses.join(" · ")}` : bg ? "background storage · scheduled script · off the request path" : null;
   return (
-    <g className="sysmap-hit" onClick={() => open("rag")} role="button" aria-label={`${NODE_LABEL[id]}: ${s}`}>
-      {hot && <rect x={x - 4} y={y - 4} width={CARD_W + 8} height={CARD_H + 8} rx={12} fill="none" stroke={bus.color} strokeOpacity={0.35} className="sysmap-breathe" />}
-      <rect x={x} y={y} width={CARD_W} height={CARD_H} rx={9} fill="rgba(6,9,15,0.94)" stroke={hot ? bus.color : `rgba(${bus.rgb},0.28)`} strokeWidth={hot ? 1.5 : 1} style={{ filter: `drop-shadow(0 0 10px rgba(${bus.rgb},0.12))` }} />
-      <rect x={x} y={y + 10} width={3} height={30} fill={bus.color} />
-      <text x={x + 14} y={y + 24} fontSize={15} fontWeight={600} fill="#f1f5f9">
+    <g className="sysmap-hit" onClick={() => open("status")} role="button" aria-label={`${NODE_LABEL[id]}: ${statusText(st)}`} opacity={agentOpacity(st)}>
+      <title>{`${NODE_LABEL[id]}: ${statusText(st)}\n${st.detail}`}</title>
+      {hot && <rect x={x - 4} y={y - 4} width={CARD_W + 8} height={CARD_H + 8} rx={12} fill="none" style={{ stroke: look.color }} strokeOpacity={0.35} className="sysmap-breathe" />}
+      <rect
+        x={x}
+        y={y}
+        width={CARD_W}
+        height={CARD_H}
+        rx={9}
+        fill="rgba(6,9,15,0.94)"
+        strokeWidth={hot ? 1.5 : 1}
+        strokeDasharray={bg || st.status === "frozen" ? "6 4" : undefined}
+        style={{ stroke: hot ? look.color : look.tint(0.28), filter: `drop-shadow(0 0 calc(10px * var(--cc-shadow, 1)) ${look.tint(0.12)})` }}
+      />
+      <rect x={x} y={y + 10} width={3} height={30} style={{ fill: look.color }} />
+      <text x={x + 14} y={y + 24} fontSize={15} fontWeight={600} style={{ fill: "var(--color-ink)" }}>
         {NODE_LABEL[id]}
       </text>
       <g transform={`translate(${x + CARD_W - 12}, ${y + 20})`}>
-        <circle cx={-6} cy={-4} r={3.5} fill={tone} className={hot ? "sysmap-blink" : undefined} />
-        <text x={-14} y={0} textAnchor="end" className="sysmap-mono" fontSize={9.5} fill={tone} letterSpacing={1.4}>
-          {id === "finance" && !vaultOpen ? "SEALED" : s}
+        <circle cx={-6} cy={-4} r={3.5} style={{ fill: sl.color }} className={hot ? "sysmap-blink" : undefined} />
+        <text x={-14} y={0} textAnchor="end" className="sysmap-mono" fontSize={9.5} style={{ fill: sl.color }} letterSpacing={1.4}>
+          {statusText(st)}
         </text>
       </g>
-      <text x={x + 14} y={y + 42} className="sysmap-mono" fontSize={9.5} fill="#64748b">
+      <text x={x + 14} y={y + 42} className="sysmap-mono" fontSize={9.5} style={{ fill: "var(--color-ink-2)" }}>
         {id === "trading" ? "LOCAL LLM" : (node?.compute ?? "—").toUpperCase()} · {model ?? (node?.compute === "cpu" ? "deterministic" : "model —")}
       </text>
-      <text x={x + 14} y={y + 58} className="sysmap-mono" fontSize={9} fill="#475569">
+      <text x={x + 14} y={y + 58} className="sysmap-mono" fontSize={9} style={{ fill: "var(--color-ink-3)" }}>
         runs {node?.runs ?? 0} · {skills} skill{skills === 1 ? "" : "s"}
         {node?.error ? ` · ${node.error.slice(0, 24)}` : ""}
       </text>
+      {third && id !== "trading" && (
+        <text x={x + 14} y={y + 74} className="sysmap-mono" fontSize={8.5} style={{ fill: look.color }} textLength={Math.min(CARD_W - 28, third.length * 5.4)} lengthAdjust="spacingAndGlyphs">
+          {third}
+        </text>
+      )}
       {id === "trading" && (
         // The Security Detail is the trading module's own deterministic gate (not the mesh Security agent).
         <g aria-label="Security Detail gate: every proposal passes it before the IBKR paper bridge (localhost only)">
@@ -158,6 +181,9 @@ export function SchematicFlowchart() {
   const inspecting = useSysMap((s) => s.inspect);
   const { snap: sys } = useMemmapData();
   const { view: trading } = useTradingAgent();
+  const statuses = useAgentStatuses(trading);
+  const businesses = useOps((s) => s.businesses);
+  const served = useMemo(() => servedBusinesses(businesses), [businesses]);
   const backdrop = useBackdropActive("flowchart");
   useEffect(() => void useArbiter.getState().start(), []);
   usePoll(() => (isTauri() ? useArbiter.getState().refresh() : Promise.resolve()), POLL_MS);
@@ -222,12 +248,12 @@ export function SchematicFlowchart() {
   };
   const zoom = (f: number) => setView((v) => clampView({ k: v.k * f, x: FLOW_W / 2 - ((FLOW_W / 2 - v.x) * v.k * f) / v.k, y: FLOW_H / 2 - ((FLOW_H / 2 - v.y) * v.k * f) / v.k }));
 
-  const tony = nodes.get("tony");
-  const tonyState = surfaceState(tony);
+  const tonySt = statuses.tony;
+  const tonyState = statusText(tonySt);
   const top = TONY_BOX.y + TONY_BOX.h / 2;
 
   return (
-    <div className="sysmap-schematic relative h-full w-full overflow-hidden" data-inspecting={inspecting ? "" : undefined}>
+    <div className="sysmap-schematic sysmap-view relative h-full w-full overflow-hidden" data-inspecting={inspecting ? "" : undefined}>
       {/* Custom rolling backdrop (z-0, no pointer events); absent = Clean Minimal. */}
       <SurfaceBackdropLayer surface="flowchart" />
       <svg
@@ -277,6 +303,15 @@ export function SchematicFlowchart() {
             <text y={24 + Object.keys(BUSES).length * 17 + 6} fontSize={9.5} fill="#475569">
               traces light only on real hand-offs
             </text>
+            {/* The shared status language (agent-status.ts STATUS_LOOK), as every view draws it. */}
+            {(["busy", "idle", "queued", "frozen", "error", "off"] as const).map((k, i) => (
+              <g key={k} transform={`translate(${(i % 3) * 92} ${24 + Object.keys(BUSES).length * 17 + 26 + Math.floor(i / 3) * 16})`}>
+                <circle cx={4} cy={-3.5} r={3.5} style={{ fill: STATUS_LOOK[k].color }} opacity={STATUS_LOOK[k].dim ? 0.6 : 1} />
+                <text x={12} y={0} fontSize={9} style={{ fill: STATUS_LOOK[k].color }} letterSpacing={1}>
+                  {STATUS_LOOK[k].label}
+                </text>
+              </g>
+            ))}
           </g>
 
           {/* USER → TONY */}
@@ -294,9 +329,11 @@ export function SchematicFlowchart() {
             const hot = lit.get(`bus:${id}`);
             const d = busPath(id);
             const inbound = hot && hot.to === "tony";
+            // Off the request path (the Librarian's background job) or frozen: a faint dashed trace.
+            const quiet = isBackground(id) || STATUS_LOOK[statuses[id].status].dim;
             return (
               <g key={id}>
-                <path d={d} fill="none" stroke={b.color} strokeOpacity={0.28} strokeWidth={1.6} />
+                <path d={d} fill="none" stroke={b.color} strokeOpacity={quiet ? 0.14 : 0.28} strokeWidth={1.6} strokeDasharray={quiet ? "2 6" : undefined} />
                 {hot && <path key={`${hot.at}-${hot.from}`} d={d} fill="none" stroke={b.color} strokeWidth={3} className={inbound ? "sysmap-flow-rev" : "sysmap-flow"} style={{ filter: `drop-shadow(0 0 6px rgba(${b.rgb},0.9))` }} />}
               </g>
             );
@@ -339,15 +376,16 @@ export function SchematicFlowchart() {
 
           {/* TONY — the orchestrator / spine head */}
           <g className="sysmap-hit" onClick={() => open("tony")} role="button" aria-label={`Tony: ${tonyState}`}>
-            {tonyState === "ACTIVE" && <rect x={TONY_BOX.x - TONY_BOX.w / 2 - 6} y={TONY_BOX.y - TONY_BOX.h / 2 - 6} width={TONY_BOX.w + 12} height={TONY_BOX.h + 12} rx={14} fill="none" stroke={BUSES.core.color} strokeOpacity={0.4} className="sysmap-breathe" />}
+            <title>{`Tony: ${tonyState}\n${tonySt.detail}`}</title>
+            {STATUS_LOOK[tonySt.status].pulse && <rect x={TONY_BOX.x - TONY_BOX.w / 2 - 6} y={TONY_BOX.y - TONY_BOX.h / 2 - 6} width={TONY_BOX.w + 12} height={TONY_BOX.h + 12} rx={14} fill="none" stroke={BUSES.core.color} strokeOpacity={0.4} className="sysmap-breathe" />}
             <rect x={TONY_BOX.x - TONY_BOX.w / 2} y={TONY_BOX.y - TONY_BOX.h / 2} width={TONY_BOX.w} height={TONY_BOX.h} rx={10} fill="rgba(5,12,18,0.98)" stroke={BUSES.core.color} strokeWidth={1.6} />
-            <text x={TONY_BOX.x} y={TONY_BOX.y - 28} textAnchor="middle" fontSize={22} fontWeight={700} fill="#f8fafc" letterSpacing={4}>
+            <text x={TONY_BOX.x} y={TONY_BOX.y - 28} textAnchor="middle" fontSize={22} fontWeight={700} style={{ fill: "var(--color-ink)" }} letterSpacing={4}>
               TONY
             </text>
             <text x={TONY_BOX.x} y={TONY_BOX.y - 8} textAnchor="middle" className="sysmap-mono" fontSize={10} fill="#67e8f9" letterSpacing={2}>
               ORCHESTRATOR · {snap?.away ? "AWAY MODE" : tonyState}
             </text>
-            <text x={TONY_BOX.x} y={TONY_BOX.y + 10} textAnchor="middle" className="sysmap-mono" fontSize={10} fill="#64748b">
+            <text x={TONY_BOX.x} y={TONY_BOX.y + 10} textAnchor="middle" className="sysmap-mono" fontSize={10} style={{ fill: "var(--color-ink-2)" }}>
               {modelName(agentFor("tony", sys?.agents)) ?? "model —"} · token {snap?.holder ?? "free"}
             </text>
             <SubBox x={TONY_BOX.x - 138} y={TONY_BOX.y + 22} w={88} label="RAG" value={mems.get("tony") ? `${mems.get("tony")!.active} live` : "—"} color={BUSES.memory.color} lit={lit.has("rag:tony")} onClick={() => open("tony", "rag")} />
@@ -371,7 +409,8 @@ export function SchematicFlowchart() {
                 vaultOpen={vaultOpen}
                 ragLit={lit.has(`rag:${id}`)}
                 open={(f) => open(id, f)}
-                trading={id === "trading" ? trading : undefined}
+                st={statuses[id]}
+                businesses={id === "bizops" ? served : undefined}
               />
             );
           })}

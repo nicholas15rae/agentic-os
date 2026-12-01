@@ -344,6 +344,11 @@ export function boxesOverlap(a: ZoneVolume, b: ZoneVolume): boolean {
 /** A pulse runs this long along its path, then fades. */
 export const PULSE_MS = 900;
 
+/** The 3D blueprint's frame cap while the window is in use; 0 (parked) while calm, so the car
+ * stops turning when nobody is looking. Hidden never draws (lib/motion.ts frameLoop). */
+export const HOLO_FPS = 30;
+export const holoFps = (l: "full" | "calm"): number => (l === "full" ? HOLO_FPS : 0);
+
 /** How long a zone glows after its pulse arrives. */
 export const ZONE_FLASH_MS = 700;
 

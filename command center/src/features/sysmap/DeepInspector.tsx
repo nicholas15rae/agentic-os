@@ -1,13 +1,21 @@
-import { useEffect, useRef } from "react";
-import { Brain, Cpu, Database, HardDrive, Lock, Plug, ShieldCheck, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Activity, Brain, Cpu, Database, HardDrive, Lock, Plug, ShieldCheck, Sparkles, X } from "lucide-react";
 import { usePoll } from "@/lib/use-poll";
 import { isTauri } from "@/lib/platform";
+import { isDesktopApp } from "@/stores/settings";
 import { useMemmapData } from "@/features/memmap/use-memmap-data";
 import { fmtMs } from "@/features/arbiter/agent-graph";
+import { useArbiter } from "@/features/arbiter/arbiter-store";
+import { useOps } from "@/features/ops/ops-store";
+import { useProviders } from "@/sections/settings/use-providers";
 import { inspectAgent, isVault, useSysMap, type AgentInspect, type InspectFocus } from "./sysmap-store";
 import { TradingAgentStatusCard } from "@/features/trading/TradingAgentStatusCard";
 import { useTradingAgent } from "@/features/trading/useTradingAgent";
-import { agentFor, BOUNDARY, BUSES, hookupsFor, isRoster, modelName, NODE_BUS, NODE_LABEL, skillsFor, surfaceState, SURFACE_TONE } from "./model";
+import { agentFor, BOUNDARY, BUSES, hookupsFor, isRoster, modelName, NODE_BUS, NODE_LABEL, skillsFor, type RosterId } from "./model";
+import { useOs } from "@/features/os/os-store";
+import { AGENT_LOOK, isBackground, isFreezable, STATUS_LOOK, statusText, voiceKey } from "./agent-status";
+import { agentTimings, lastTask, liveNeighbours, servedBusinesses, touchesRemoved, voiceText } from "./agent-detail";
+import { frozenAgentsOf, setAgentFrozen, useAgentStatuses } from "./use-agent-status";
 
 /** Refresh while the drawer is open and the window visible (usePoll skips hidden ticks). */
 const POLL_MS = 3000;
@@ -47,18 +55,71 @@ function Row({ k, v, tone }: { k: string; v: React.ReactNode; tone?: string }) {
   );
 }
 
+/** The on / off switch: the master switchboard's freeze (the same action as Settings → Modes &
+ * Switchboard). Tony, the auditors and the isolated Trading Agent aren't on the switchboard. */
+function OnOffSwitch({ id }: { id: RosterId }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const frozen = useOs((s) => frozenAgentsOf(s.cfg).includes(id));
+  if (id === "trading") return <Row k="On / off" v="in the Trading Agent panel below" />;
+  if (!isFreezable(id)) return <Row k="On / off" v="always on (not on the switchboard)" />;
+  const on = !frozen;
+  const desktop = isDesktopApp();
+  const flip = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await setAgentFrozen(id, on);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-3 fs-11.5">
+        <span className="text-ink-3">{isBackground(id) ? "Chat agent (the script always runs)" : "On / off"}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={`${NODE_LABEL[id]} ${on ? "on: click to freeze" : "frozen: click to thaw"}`}
+          disabled={!desktop || busy}
+          onClick={() => void flip()}
+          title={desktop ? (on ? "Freeze on the master switchboard (every mode). Nothing is deleted." : "Thaw: it comes back exactly as it was") : "Switch agents in the desktop app"}
+          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-teal/80" : "bg-white/15"}`}
+        >
+          <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] duration-200 ${on ? "left-[18px]" : "left-0.5"}`} />
+        </button>
+      </div>
+      {err && <p className="font-mono fs-10.5 text-alert">{err}</p>}
+    </div>
+  );
+}
+
 /**
- * The Deep Inspector: a slide-over drawer shared by the Schematic Flowchart and the Orbital
- * Ecosystem. Everything is live — `agent_inspect` (state, memtier namespace detail, lifecycle,
- * contracts, recent hand-offs) and the System Map snapshot (model, skills, MCP status). A source
- * that is missing reads "—"; nothing is invented.
+ * The agent detail panel (Section 18.2): ONE slide-over drawer opened by clicking an agent in any of
+ * the three System Map views. Status (the shared model), tools, last task, timings, voice and the
+ * on / off switch first; then everything live from `agent_inspect` (memtier namespace detail,
+ * lifecycle, contracts, recent hand-offs) and the System Map snapshot (model, skills, MCP status).
+ * A source that is missing reads "—"; nothing is invented.
  */
 export function DeepInspector() {
   const id = useSysMap((s) => s.inspect);
+  // Closed: nothing mounted, so none of the panel's polls run.
+  return id && isRoster(id) ? <InspectorBody id={id} /> : null;
+}
+
+function InspectorBody({ id }: { id: RosterId }) {
   const focus = useSysMap((s) => s.focus);
   const close = useSysMap((s) => s.close);
   // The Trading Agent's state comes from the agent itself (the engine only sees its hand-offs).
   const { view: tradingView } = useTradingAgent(30_000);
+  const statuses = useAgentStatuses(tradingView);
+  const arbFeed = useArbiter((s) => s.snap?.feed);
+  const voices = useProviders((s) => s.view);
+  const businesses = useOps((s) => s.businesses);
   const { snap } = useMemmapData();
   const poll = usePoll<AgentInspect | null>(() => (id && isTauri() ? inspectAgent(id) : Promise.resolve(null)), POLL_MS, [id]);
   useEffect(() => {
@@ -67,40 +128,47 @@ export function DeepInspector() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [id, close]);
-  if (!id || !isRoster(id)) return null;
+  useEffect(() => {
+    if (!id) return;
+    if (!useProviders.getState().view) void useProviders.getState().load();
+    if (id === "bizops" && !useOps.getState().loaded) void useOps.getState().refresh();
+  }, [id]);
   const d = poll.data && poll.data.node.id === id ? poll.data : null;
   const bus = BUSES[NODE_BUS[id]];
-  const surface =
-    id === "trading" && tradingView
-      ? tradingView.runs[0]?.status === "running"
-        ? "ACTIVE"
-        : tradingView.enabled
-          ? "IDLE"
-          : "DORMANT"
-      : surfaceState(d?.live ?? undefined);
+  const look = AGENT_LOOK[id];
+  const AgentIcon = look.icon;
+  const st = statuses[id];
+  const tone = STATUS_LOOK[st.status].color;
+  const feed = d?.feed ?? arbFeed ?? [];
+  const last = lastTask(feed, id);
+  const times = agentTimings(feed, id);
   const agent = agentFor(id, snap?.agents);
   const skills = skillsFor(id, snap?.skills.items);
   const hooks = hookupsFor(id, snap?.bus);
   const mem = d?.memory ?? null;
   const now = Date.now();
-  const memFeed = (d?.feed ?? []).filter((f) => f.kind === "memory_read" || f.kind === "memory_write");
-  const handoffs = (d?.feed ?? []).filter((f) => f.kind !== "memory_read" && f.kind !== "memory_write");
+  const liveFeed = (d?.feed ?? []).filter((f) => !touchesRemoved(f));
+  const memFeed = liveFeed.filter((f) => f.kind === "memory_read" || f.kind === "memory_write");
+  const handoffs = liveFeed.filter((f) => f.kind !== "memory_read" && f.kind !== "memory_write");
 
   return (
     <aside
       role="dialog"
       aria-label={`Deep inspector: ${NODE_LABEL[id]}`}
-      className="sysmap-drawer absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] flex-col border-l border-holo/25 bg-[rgba(4,7,12,0.94)] shadow-[-20px_0_60px_rgba(0,0,0,0.55)]"
+      className="sysmap-drawer sysmap-view absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] flex-col border-l border-holo/25 bg-[rgba(4,7,12,0.94)] shadow-[-20px_0_60px_rgba(0,0,0,0.55)]"
     >
-      <header className="flex items-start gap-3 border-b border-white/[0.07] p-4" style={{ boxShadow: `inset 3px 0 0 ${bus.color}` }}>
+      <header className="flex items-start gap-3 border-b border-white/[0.07] p-4" style={{ boxShadow: `inset 3px 0 0 ${look.color}` }}>
+        <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full border" style={{ color: look.color, borderColor: look.tint(0.45), background: look.tint(0.08) }} aria-hidden>
+          <AgentIcon size={16} />
+        </span>
         <div className="min-w-0 flex-1">
           <p className="label-caps" style={{ color: bus.color }}>
-            {bus.label} bus
+            {isBackground(id) ? "Background storage · scheduled script" : `${bus.label} bus`}
           </p>
           <h2 className="truncate text-lg font-semibold text-ink">{d?.node.label ?? NODE_LABEL[id]}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-2 fs-11">
-            <span className="label-caps rounded-full border px-2 py-0.5" style={{ color: SURFACE_TONE[surface], borderColor: `${SURFACE_TONE[surface]}66` }}>
-              {surface}
+            <span className="label-caps rounded-full border px-2 py-0.5" style={{ color: tone, borderColor: tone }} title={st.detail}>
+              {statusText(st)}
             </span>
             <span className="flex items-center gap-1 font-mono text-ink-3">
               <Cpu size={11} aria-hidden /> {id === "trading" ? "LOCAL LLM" : d?.node.compute.toUpperCase() ?? "—"}
@@ -121,6 +189,22 @@ export function DeepInspector() {
         {!isTauri() && <p className="fs-12 text-ink-3">Live inspection needs the desktop engine.</p>}
         {poll.error && <p className="font-mono fs-11 text-alert">{poll.error}</p>}
         {d?.node.schedule && <p className="fs-11.5 leading-relaxed text-ink-3">{d.node.schedule}</p>}
+
+        <Section id="status" icon={Activity} title="Status & controls" focus={focus}>
+          <p className="mb-2 fs-11.5 leading-relaxed" style={{ color: tone }}>
+            {st.detail}
+          </p>
+          <dl className="space-y-1">
+            <OnOffSwitch id={id} />
+            <Row k="Tools (MCP servers)" v={snap ? hooks.length : "—"} />
+            <Row k="Last task" v={last ? `${last.label || `${last.from} → ${last.to}`} · ${ago(last.at, now)}` : "None this session"} />
+            <Row k="Last / median / slowest hand-off" v={times.last == null ? "—" : `${fmtMs(times.last)} / ${fmtMs(times.p50)} / ${fmtMs(times.max)}`} />
+            <Row k="Runs / last active" v={`${d?.live?.runs ?? 0} · ${ago(d?.live?.lastActiveAt, now)}`} />
+            {d?.live?.holdingMs != null && <Row k="Holding the GPU token" v={fmtMs(d.live.holdingMs)} />}
+            <Row k="Voice" v={voiceText(voices?.agentVoices[voiceKey(id)], { isTony: id === "tony", allTony: voices?.agentVoicesAllTony, loaded: !!voices })} />
+            {id === "bizops" && <Row k="Businesses" v={servedBusinesses(businesses).join(" · ") || "—"} />}
+          </dl>
+        </Section>
 
         <Section id="rag" icon={Database} title="1 · RAG memory" focus={focus}>
           {!mem ? (
@@ -240,8 +324,8 @@ export function DeepInspector() {
           <p className="fs-11.5 leading-relaxed text-ink-2">{BOUNDARY[id]}</p>
           <h4 className="label-caps mt-3 mb-1 fs-10 text-ink-3">Hand-off contracts</h4>
           <dl className="space-y-1">
-            <Row k="Upstream (receives from)" v={d?.upstream.map((u) => (isRoster(u) ? NODE_LABEL[u] : u)).join(", ") || "—"} />
-            <Row k="Downstream (hands to)" v={d?.downstream.map((u) => (isRoster(u) ? NODE_LABEL[u] : u)).join(", ") || "—"} />
+            <Row k="Upstream (receives from)" v={liveNeighbours(d?.upstream ?? []).map((u) => (isRoster(u) ? NODE_LABEL[u] : u)).join(", ") || "—"} />
+            <Row k="Downstream (hands to)" v={liveNeighbours(d?.downstream ?? []).map((u) => (isRoster(u) ? NODE_LABEL[u] : u)).join(", ") || "—"} />
           </dl>
           <h4 className="label-caps mt-3 mb-1 fs-10 text-ink-3">Recent hand-offs</h4>
           <ol className="space-y-0.5 font-mono fs-10.5">

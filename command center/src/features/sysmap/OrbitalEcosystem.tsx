@@ -20,7 +20,11 @@ import { useSpace } from "./space/space-store";
 import { Fleet3D } from "./space/fleet/Fleet3D";
 import { chaseOffset, FOLLOW, isShipKey } from "./space/fleet/follow";
 import { useTradingAgent } from "@/features/trading/useTradingAgent";
-import { agentFor, BUSES, hookupsFor, isIsolated, isRoster, modelName, moonSize, NODE_BUS, NODE_LABEL, orbitPos, ORBITS, ROSTER, surfaceState, SURFACE_TONE, type Orbit, type RosterId } from "./model";
+import { agentFor, BUSES, hookupsFor, isIsolated, isRoster, modelName, moonSize, NAMESPACE_OF, NODE_BUS, NODE_LABEL, orbitPos, ORBITS, ROSTER, type Orbit, type RosterId } from "./model";
+import { AGENT_LOOK, agentOpacity, isBackground, STATUS_LOOK, statusText, type AgentStatusView } from "./agent-status";
+import { servedBusinesses } from "./agent-detail";
+import { useAgentStatuses } from "./use-agent-status";
+import { useOps } from "@/features/ops/ops-store";
 import { ARC_FRAG, ARC_VERT, ATMO_FRAG, BODY_VERT, NEBULA_FRAG, NEBULA_VERT, PLANET_FRAG, RING_FRAG, RING_VERT, STAR_FRAG, STARS_FRAG, STARS_VERT } from "./orbital-shaders";
 
 /** Frame cap while visible (the RTX 3060 runs local inference: never more than this). */
@@ -31,7 +35,7 @@ const ARC_MS = 1600;
 const POLL_MS = 3000;
 const HOME_POS = new THREE.Vector3(0, 30, 46);
 const HOME_TARGET = new THREE.Vector3(0, 0, 0);
-const NS_OF: Partial<Record<RosterId, string>> = { tony: "tony", prompter: "build_circle", coder: "build_circle", designer: "build_circle", director: "director", librarian: "librarian", booking: "booking", security: "security", observer: "observer" };
+const NS_OF = NAMESPACE_OF;
 const MOONS = [
   { key: "rag", color: "#34d399", label: "RAG" },
   { key: "mem", color: "#38bdf8", label: "MEM" },
@@ -48,6 +52,10 @@ interface Live {
   models: Record<string, string | null>;
   vaultOpen: boolean;
   holder: string | null;
+  /** The shared status model (agent-status.ts): the same word and colour as the other views. */
+  statuses: Record<RosterId, AgentStatusView>;
+  /** Biz Ops' businesses (display names). */
+  businesses: string[];
 }
 
 // ── Frame driver ────────────────────────────────────────────────────────────
@@ -256,8 +264,7 @@ function Body({ id, live, time, positions, flashes, selected, onPick, glow }: Bo
   );
   useEffect(() => () => (surfaceMat.dispose(), atmoMat.dispose(), ringMat?.dispose()), [surfaceMat, atmoMat, ringMat]);
 
-  const node = live.nodes.get(id);
-  const s = surfaceState(node);
+  const st = live.statuses[id].status;
   const sealed = id === "finance" && !live.vaultOpen;
   const ns = NS_OF[id];
   const mem = ns ? live.mems.get(ns) : undefined;
@@ -275,9 +282,9 @@ function Body({ id, live, time, positions, flashes, selected, onPick, glow }: Bo
     if (spin.current) spin.current.rotation.y = t * (o.kind === "star" ? 0.03 : 0.12);
     const u = surfaceMat.uniforms;
     u.uTime.value = t;
-    u.uActive.value = s === "ACTIVE" ? 1 : 0;
-    u.uDim.value = s === "DORMANT" || s === "OFFLINE" ? 0.55 : s === "IDLE" ? 0.18 : 0;
-    if (u.uAlert) u.uAlert.value = s === "ERROR" ? 1 : 0;
+    u.uActive.value = st === "busy" ? 1 : 0;
+    u.uDim.value = STATUS_LOOK[st].dim ? 0.55 : st === "idle" ? 0.18 : 0;
+    if (u.uAlert) u.uAlert.value = st === "error" ? 1 : 0;
     if (ringMat) ringMat.uniforms.uSealed.value = sealed ? 1 : 0;
     const flash = flashes.current.get(id) ?? 0;
     const glowNow = Math.max(0, 1 - (performance.now() - flash) / 900);
@@ -305,7 +312,7 @@ function Body({ id, live, time, positions, flashes, selected, onPick, glow }: Bo
         {o.kind === "sentinel" ? (
           <mesh onClick={pick} onDoubleClick={pick} scale={o.size}>
             <octahedronGeometry args={[1, 0]} />
-            <meshStandardMaterial color={o.palette[1]} emissive={o.palette[1]} emissiveIntensity={s === "ACTIVE" ? 1.4 : 0.45} metalness={0.8} roughness={0.25} flatShading />
+            <meshStandardMaterial color={o.palette[1]} emissive={o.palette[1]} emissiveIntensity={st === "busy" ? 1.4 : STATUS_LOOK[st].dim ? 0.15 : 0.45} metalness={0.8} roughness={0.25} flatShading />
           </mesh>
         ) : (
           <mesh onClick={pick} onDoubleClick={pick} material={surfaceMat} scale={o.size}>
@@ -380,15 +387,13 @@ function CalloutSync({ positions, els }: { positions: Positions; els: MutableRef
 }
 
 function Callouts({ live, hud, els, onPick }: { live: Live; hud: "minimal" | "full"; els: MutableRefObject<Map<string, HTMLDivElement>>; onPick: (id: RosterId) => void }) {
-  // The Trading Agent's state comes from the agent itself (the engine only sees its hand-offs).
-  const { view: trading } = useTradingAgent();
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       {ROSTER.map((id) => {
         const o = ORBITS[id];
         const node = live.nodes.get(id);
-        const s =
-          id === "trading" && trading ? (trading.runs[0]?.status === "running" ? "ACTIVE" : trading.enabled ? "IDLE" : "DORMANT") : surfaceState(node);
+        const st = live.statuses[id];
+        const look = AGENT_LOOK[id];
         const sealed = id === "finance" && !live.vaultOpen;
         const ns = NS_OF[id];
         const mem = ns ? live.mems.get(ns) : undefined;
@@ -399,17 +404,19 @@ function Callouts({ live, hud, els, onPick }: { live: Live; hud: "minimal" | "fu
             key={id}
             ref={(el) => void (el ? els.current.set(id, el) : els.current.delete(id))}
             className="sysmap-callout absolute left-0 top-0"
-            style={{ visibility: "hidden", willChange: "transform" }}
+            style={{ visibility: "hidden", willChange: "transform", opacity: agentOpacity(st) }}
           >
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-              <button type="button" className="tag" onClick={() => onPick(id)} style={{ background: "transparent", border: 0, borderLeft: "1px solid rgba(251,146,60,0.9)", textAlign: "left", color: "inherit" }}>
+              <button type="button" className="tag" onClick={() => onPick(id)} title={`${NODE_LABEL[id]}: ${statusText(st)}\n${st.detail}`} style={{ background: "transparent", border: 0, borderLeft: `1px solid ${look.color}`, textAlign: "left", color: "inherit" }}>
                 <div style={{ fontSize: o.kind === "star" ? 12 : 10.5, letterSpacing: "0.14em", color: "#fde6d0", textTransform: "uppercase" }}>{NODE_LABEL[id]}</div>
-                <div style={{ fontSize: 9.5, letterSpacing: "0.12em", color: SURFACE_TONE[sealed ? "SEALED" : s] }}>{sealed ? "SEALED" : s}</div>
+                <div style={{ fontSize: 9.5, letterSpacing: "0.12em", color: STATUS_LOOK[st.status].color }}>{statusText(st)}</div>
                 {isIsolated(id) && <div style={{ fontSize: 9, letterSpacing: "0.12em", color: BUSES[NODE_BUS[id]].color }}>⛨ ISOLATED · FINANCER-ONLY</div>}
+                {isBackground(id) && <div style={{ fontSize: 9, letterSpacing: "0.12em", color: look.color }}>BACKGROUND · SCHEDULED SCRIPT</div>}
                 {hud === "full" && (
                   <>
-                    <div style={{ fontSize: 9.5, color: "#94a3b8" }}>{ragText}</div>
-                    <div style={{ fontSize: 9.5, color: "#64748b" }}>
+                    {id === "bizops" && live.businesses.length > 0 && <div style={{ fontSize: 9.5, color: look.color }}>{live.businesses.join(" · ")}</div>}
+                    <div style={{ fontSize: 9.5, color: "var(--color-ink-2)" }}>{ragText}</div>
+                    <div style={{ fontSize: 9.5, color: "var(--color-ink-3)" }}>
                       {id === "trading" ? "LOCAL LLM · paper only" : `${(node?.compute ?? "—").toUpperCase()} · ${live.models[id] ?? (node?.compute === "cpu" ? "deterministic" : "—")}`} · {live.tools[id] ?? 0} MCP
                     </div>
                   </>
@@ -680,6 +687,10 @@ export function OrbitalEcosystem() {
   const els = useRef(new Map<string, HTMLDivElement>());
   useEffect(() => void useArbiter.getState().start(), []);
   usePoll(() => (isTauri() ? useArbiter.getState().refresh() : Promise.resolve()), POLL_MS);
+  // The Trading Agent's state comes from the agent itself (the engine only sees its hand-offs).
+  const { view: trading } = useTradingAgent();
+  const statuses = useAgentStatuses(trading);
+  const bizList = useOps((s) => s.businesses);
 
   const live = useMemo<Live>(() => {
     const tools: Record<string, number> = {};
@@ -695,12 +706,14 @@ export function OrbitalEcosystem() {
       models,
       vaultOpen: !!snap?.vaultOpen,
       holder: snap?.holder ?? null,
+      statuses,
+      businesses: servedBusinesses(bizList),
     };
-  }, [snap, sys?.bus, sys?.agents]);
+  }, [snap, sys?.bus, sys?.agents, statuses, bizList]);
 
   const running = visible;
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#020308]" role="img" aria-label="Orbital ecosystem: the agent roster as a planetary system. Drag to orbit, scroll to zoom, click a planet to inspect it.">
+    <div className="sysmap-view relative h-full w-full overflow-hidden bg-[#020308]" role="img" aria-label="Orbital ecosystem: the agent roster as a planetary system. Drag to orbit, scroll to zoom, click a planet to inspect it.">
       <SurfaceBackdropLayer surface="orbital" />
       {spaceMode !== "minimal" && <DeepSpaceBackdrop mode={spaceMode} active={motion === "full"} reduced={reduced} view={view} wallpapers={!customBackdrop} />}
       <Canvas

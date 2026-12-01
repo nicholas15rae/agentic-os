@@ -26,6 +26,8 @@ export interface ThemeTokens {
   ink: string;
   ink2: string;
   ink3: string;
+  /** Frozen / paused agents (System Map views, Section 18): an icy colour, apart from busy and idle. */
+  frozen: string;
   /** Card background opacity (0-1) and blur (px). */
   glassAlpha: number;
   glassBlur: number;
@@ -66,6 +68,7 @@ export const DEFAULT_TOKENS: ThemeTokens = {
   ink: "#f8fafc",
   ink2: "#a1a8b8",
   ink3: "#5a6275",
+  frozen: "#7dd3fc",
   glassAlpha: 0.62,
   glassBlur: 20,
   cardStyle: "glass",
@@ -88,7 +91,7 @@ export const DEFAULT_TOKENS: ThemeTokens = {
 export type TokenKey = keyof ThemeTokens;
 export type TokenPatch = Partial<ThemeTokens>;
 
-const COLOR_KEYS = ["accent", "accentLight", "accent2", "canvas", "ink", "ink2", "ink3"] as const satisfies readonly TokenKey[];
+const COLOR_KEYS = ["accent", "accentLight", "accent2", "canvas", "ink", "ink2", "ink3", "frozen"] as const satisfies readonly TokenKey[];
 const RANGES: Partial<Record<TokenKey, [number, number]>> = {
   glassAlpha: [0, 1],
   glassBlur: [0, 40],
@@ -212,6 +215,7 @@ export function tokensToCss(t: ThemeTokens): Record<string, string> {
     "--color-ink": t.ink,
     "--color-ink-2": t.ink2,
     "--color-ink-3": t.ink3,
+    "--color-frozen": t.frozen,
     "--font-sans": FONT_STACK[t.font],
     "--spacing": `${r3(0.25 * t.density)}rem`,
     "--radius-card": `${t.radius}px`,

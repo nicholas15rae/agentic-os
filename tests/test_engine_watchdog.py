@@ -56,8 +56,10 @@ class WatchdogTests(unittest.TestCase):
         self.now = [1000.0]
         self.alive = {"v": True}
         self.held = {"v": False}
+        # backoff_s=0: these tests are about the limit and window; backoff has its own tests below.
         self.wd = Watchdog(self.eng, clock=lambda: self.now[0], alive=lambda pid: self.alive["v"],
-                           held=lambda: self.held["v"], log_path=self.d / "wd.jsonl", reload_settings=False)
+                           held=lambda: self.held["v"], log_path=self.d / "wd.jsonl", reload_settings=False,
+                           backoff_s=0)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -130,6 +132,128 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(self.wd.check(), "restart-failed")
         self.assertEqual(self.wd.check(), "limit")
         self.assertIn("restart-failed", self.events())
+
+
+class BackoffAndCooloffTests(unittest.TestCase):
+    """Backoff between restarts, the 30-min retry after a give-up, recovery, exit code, the text log."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        self.eng = FakeEngine(self.d)
+        self.now = [1000.0]
+        self.alive = {"v": True}
+        self.text = self.d / "watchdog.log"
+        self.wd = Watchdog(self.eng, clock=lambda: self.now[0], alive=lambda pid: self.alive["v"],
+                           held=lambda: False, log_path=self.d / "wd.jsonl", text_log_path=self.text,
+                           reload_settings=False, backoff_s=15, backoff_max_s=60, cooloff_s=1800,
+                           max_restarts=3, window_s=300)
+        self.eng.pid_file.write_text(json.dumps({"pid": 42, "model": "tony.gguf", "alias": "qwen/qwen3.5-9b"}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_backoff_for_doubles_and_caps(self):
+        from engine.watchdog import backoff_for
+        self.assertEqual([backoff_for(n, 15, 60) for n in range(5)], [0, 15, 30, 60, 60])
+        self.assertEqual(backoff_for(3, 0, 60), 0)
+
+    def test_exit_code_text(self):
+        from engine.watchdog import exit_code_text
+        self.assertEqual(exit_code_text(None), "exit code unknown")
+        self.assertEqual(exit_code_text(1), "exit code 1")
+        self.assertEqual(exit_code_text(3221225477), "exit code 3221225477 (0xC0000005)")
+
+    def test_restarts_that_dont_stick_back_off(self):
+        self.alive["v"] = False  # stays dead after every restart
+        self.assertEqual(self.wd.check(), "restarted")      # first: at once
+        self.now[0] += 10
+        self.assertEqual(self.wd.check(), "backoff")        # < 15 s
+        self.now[0] += 6
+        self.assertEqual(self.wd.check(), "restarted")      # 16 s
+        self.now[0] += 20
+        self.assertEqual(self.wd.check(), "backoff")        # < 30 s
+        self.now[0] += 11
+        self.assertEqual(self.wd.check(), "restarted")
+        self.assertEqual(len(self.eng.starts), 3)
+
+    def test_a_healthy_pass_resets_the_backoff(self):
+        self.alive["v"] = False
+        self.assertEqual(self.wd.check(), "restarted")
+        self.alive["v"] = True
+        self.assertEqual(self.wd.check(), "ok")
+        self.alive["v"] = False
+        self.now[0] += 1
+        self.assertEqual(self.wd.check(), "restarted", "a new crash after a healthy pass restarts at once")
+
+    def test_gives_up_then_retries_after_the_cooloff(self):
+        self.alive["v"] = False
+        for _ in range(3):
+            self.assertEqual(self.wd.check(), "restarted")
+            self.now[0] += 61
+        self.assertEqual(self.wd.check(), "limit")
+        self.now[0] += 600
+        self.assertEqual(self.wd.check(), "gave-up")
+        self.assertEqual(len(self.eng.starts), 3)
+        self.now[0] += 1300  # past 30 min since the give-up
+        self.assertEqual(self.wd.check(), "restarted")
+        self.assertEqual(len(self.eng.starts), 4)
+        events = [json.loads(x)["event"] for x in (self.d / "wd.jsonl").read_text().splitlines()]
+        self.assertIn("retry", events)
+
+    def test_a_human_restart_clears_the_give_up(self):
+        self.alive["v"] = False
+        for _ in range(3):
+            self.wd.check()
+            self.now[0] += 61
+        self.assertEqual(self.wd.check(), "limit")
+        self.alive["v"] = True  # Nic loads the model again from the Engine screen
+        self.assertEqual(self.wd.check(), "ok")
+        self.assertFalse(self.wd.gave_up)
+        self.alive["v"] = False
+        self.now[0] += 5
+        self.assertEqual(self.wd.check(), "restarted", "watched again from scratch, not stuck in gave-up")
+
+    def test_a_stop_still_wins_after_a_give_up(self):
+        self.alive["v"] = False
+        for _ in range(3):
+            self.wd.check()
+            self.now[0] += 61
+        self.wd.check()
+        self.eng.pid_file.unlink()  # unloaded on purpose
+        self.now[0] += 4000
+        self.assertEqual(self.wd.check(), "stopped")
+        self.assertEqual(len(self.eng.starts), 3)
+
+    def test_crash_logs_exit_code_and_text_line(self):
+        class P:
+            pid = 42
+
+            def poll(self):
+                return 3221225477
+        self.eng.proc = P()
+        self.alive["v"] = False
+        self.assertEqual(self.wd.check(), "restarted")
+        rec = [json.loads(x) for x in (self.d / "wd.jsonl").read_text().splitlines()][0]
+        self.assertEqual(rec["event"], "crash")
+        self.assertEqual(rec["exitCode"], 3221225477)
+        lines = self.text.read_text().splitlines()
+        self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[engine\] crash: pid 42, "
+                                   r"exit code 3221225477 \(0xC0000005\), model tony\.gguf, attempt 1$")
+        self.assertIn("[engine] restarted", lines[1])
+
+    def test_exit_code_only_for_the_pid_it_started(self):
+        class P:
+            pid = 7
+
+            def poll(self):
+                return 1
+        self.eng.proc = P()
+        self.assertIsNone(self.wd._exit_code(42))
+
+    def test_no_text_log_by_default_when_log_path_is_given(self):
+        wd = Watchdog(self.eng, log_path=self.d / "x.jsonl", reload_settings=False, held=lambda: False)
+        self.assertIsNone(wd.text_log_path)
 
 
 if __name__ == "__main__":

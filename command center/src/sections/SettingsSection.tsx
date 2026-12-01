@@ -3,6 +3,7 @@ import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
 import { DesktopMirrorCard } from "./settings/DesktopMirror";
 import { Waveform } from "@/features/voice/Waveform";
 import { VoiceOrb } from "@/features/voice/VoiceOrb";
+import { BubbleSettings } from "@/features/voice/BubbleSettings";
 import { isTauri } from "@/lib/platform";
 import { Card, Field, Input, SubTabs } from "@/components/ui";
 import { GatewayStatusCard, OrchestratorCard, VerifierCard } from "./settings/ServicesSettings";
@@ -150,6 +151,7 @@ export function SettingsContent() {
       {tab === "voice" && (
         <>
           <VoiceDetectionCard />
+          <BubbleSettings />
           <ConversationReflexesCard />
           {desktop && <TonyHonestyCard />}
           {desktop ? (

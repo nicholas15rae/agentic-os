@@ -51,4 +51,11 @@ describe("requestSettingsTab", () => {
     expect(read("../SettingsSection.tsx")).toMatch(/useSettingsTab/);
     expect(read("../../widgets/tony-mode/ModePanel.tsx")).toMatch(/requestSettingsTab\("modes"\)/);
   });
+
+  it("the bubble's settings card is mounted under Voice & Triggers (where the pill's long-press lands)", () => {
+    const src = readFileSync(fileURLToPath(new URL("../SettingsSection.tsx", import.meta.url)), "utf8");
+    const voice = src.slice(src.indexOf('{tab === "voice" && ('), src.indexOf('{tab === "modes"'));
+    expect(voice).toContain("<BubbleSettings />");
+    expect(src).toMatch(/import \{ BubbleSettings \} from "@\/features\/voice\/BubbleSettings";/);
+  });
 });

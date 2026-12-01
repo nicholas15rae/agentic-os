@@ -29,6 +29,7 @@ pub mod failsafe;
 pub mod gate;
 pub mod persist;
 pub mod pin;
+pub mod presence;
 pub mod session;
 pub mod shared;
 pub mod token;

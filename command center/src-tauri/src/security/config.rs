@@ -58,6 +58,13 @@ pub struct SessionCfg {
     /// Section pass: an unlocked session survives an app restart (signed snapshot, desktop only;
     /// the idle / re-verify windows and any lock or revocation still apply).
     pub persist_across_restarts: bool,
+    /// Remote readiness: the base desktop session stays signed in while Nic is away (no idle lock,
+    /// no hourly re-verification). It still ends on Lock now, the kill switch / remote failsafe, a
+    /// revocation, a PIN lockout or quitting the app. Step-ups (Trading / Finance / Settings), the
+    /// ID vault and the Finance vault keep their own short timers and always need their own PIN /
+    /// fingerprint. Desktop only: the phone app keeps its idle lock. Off: the timers above apply,
+    /// and activity from a signed-in remote device (the phone through the gateway) counts as input.
+    pub stay_signed_in_while_away: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -299,7 +306,7 @@ impl Default for SecurityConfig {
 }
 impl Default for SessionCfg {
     fn default() -> Self {
-        Self { idle_lock_minutes: 15.0, reauth_minutes: 60.0, persist_across_restarts: true }
+        Self { idle_lock_minutes: 15.0, reauth_minutes: 60.0, persist_across_restarts: true, stay_signed_in_while_away: true }
     }
 }
 impl Default for PinCfg {
@@ -382,6 +389,11 @@ impl SecurityConfig {
     /// Sessions survive a restart: on in the config, the lock layer on, and a desktop build.
     pub fn persist_enabled(&self) -> bool {
         self.enabled && self.session.persist_across_restarts && !cfg!(any(target_os = "android", target_os = "ios"))
+    }
+
+    /// The base session ignores the idle / re-verify timers: on in the config and a desktop build.
+    pub fn stay_signed_in(&self) -> bool {
+        self.session.stay_signed_in_while_away && !cfg!(any(target_os = "android", target_os = "ios"))
     }
 
     /// Bound every tunable to a sane range (pure).
@@ -595,6 +607,19 @@ mod tests {
         assert_eq!(w.module_for_invoke("secret_set", None), Some("settings"));
         assert_eq!(w.module_for_command("finance_ledger_write"), Some("finance"));
         assert_eq!(w.module_for_command("system_stats"), None);
+    }
+
+    #[test]
+    fn stay_signed_in_while_away_defaults_on_and_a_saved_off_sticks() {
+        // The live file predates the setting: no key = on (what Nic asked for).
+        let old: SecurityConfig = serde_json::from_str(r#"{"session":{"idleLockMinutes":15,"reauthMinutes":60}}"#).unwrap();
+        assert!(old.clamped().session.stay_signed_in_while_away);
+        let off: SecurityConfig = serde_json::from_str(r#"{"session":{"staySignedInWhileAway":false}}"#).unwrap();
+        assert!(!off.clamped().stay_signed_in());
+        // The timers form never touches it.
+        let s = session_from_ui(30.0, 120.0).unwrap();
+        let out = with_session(Some(r#"{"session":{"staySignedInWhileAway":false}}"#), &s).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&out).unwrap()["session"]["staySignedInWhileAway"], false);
     }
 
     #[test]

@@ -7,6 +7,12 @@
 //!   epoch change does the same (`Manual`, `Revoked`). Resuming needs DOUBLE verification:
 //!   biometric-or-companion (fresh within 2 min) AND the PIN, with a PIN-only fallback when no
 //!   second factor is reachable (if the config allows it).
+//! - Remote readiness (`staySignedInWhileAway`, on by default, desktop only): the base session
+//!   ignores the idle and re-verify windows, so it stays signed in while Nic uses the phone away
+//!   from the PC (Windows' own lock screen guards the desk). Manual lock, revocation, PIN lockout
+//!   and the hard lock still end it; step-ups keep their own timers either way.
+//! - Activity from a signed-in remote device (`touch_remote`) counts as input for the idle window,
+//!   but never refreshes a step-up: those lapse unless used here, on this desktop.
 //! - `HardLock` (remote failsafe) can't be lifted here at all.
 //! - Step-up elevation per module: the PIN again; it reverts to Read-Only after `idleMinutes`
 //!   unused or `maxMinutes` in any case, and every lock drops it.
@@ -75,6 +81,8 @@ pub struct Policy {
     pub pin_fallback: bool,
     /// A verified phone approval unlocks on its own (`companion.unlocksAlone`).
     pub companion_alone: bool,
+    /// The base session never idles out or needs re-verification (`staySignedInWhileAway`).
+    pub stay_signed_in: bool,
 }
 
 impl Policy {
@@ -90,6 +98,17 @@ impl Policy {
             resume_double: c.resume.require_double_verification,
             pin_fallback: c.resume.pin_fallback_when_offline,
             companion_alone: c.companion.enabled && c.companion.unlocks_alone,
+            stay_signed_in: c.stay_signed_in(),
+        }
+    }
+
+    /// The (idle, re-verify) windows in force for the base session, in seconds; infinite while
+    /// "stay signed in while away" is on.
+    pub fn base_windows(&self) -> (f64, f64) {
+        if self.stay_signed_in {
+            (f64::INFINITY, f64::INFINITY)
+        } else {
+            (self.idle_s, self.reauth_s)
         }
     }
 }
@@ -248,9 +267,10 @@ impl Sessions {
             }
             keep
         });
-        let r = if now - l.verified >= p.reauth_s {
+        let (idle_s, reauth_s) = p.base_windows();
+        let r = if now - l.verified >= reauth_s {
             Some(LockReason::Reauth)
-        } else if now - l.activity >= p.idle_s {
+        } else if now - l.activity >= idle_s {
             Some(LockReason::Idle)
         } else {
             None
@@ -271,6 +291,23 @@ impl Sessions {
                 e.used = now;
             }
         }
+    }
+
+    /// Activity from a signed-in remote device at `at` (the gateway's last-seen for the phone).
+    /// Counts for the base session's idle window only: step-up elevations are NOT refreshed, so a
+    /// phone in use never keeps a desktop step-up open. Never revives a locked session, ignores a
+    /// timestamp from the future (clamped to `now`) or one older than what is already recorded,
+    /// and ignores activity that came after the idle window had already run out (the session was
+    /// due to lock before it). Returns true when it moved the activity time.
+    pub fn touch_remote(&mut self, p: &Policy, at: f64, now: f64) -> bool {
+        let Some(l) = self.live.as_mut() else { return false };
+        let at = at.min(now);
+        let (idle_s, _) = p.base_windows();
+        if !at.is_finite() || at <= l.activity || at - l.activity >= idle_s {
+            return false;
+        }
+        l.activity = at;
+        true
     }
 
     /// Manual / revocation lock; true when a live session was locked. Never downgrades a hard lock.
@@ -454,8 +491,8 @@ impl Sessions {
             reason: self.reason(),
             session_id: l.map(|l| l.id.clone()),
             verified_at: l.map(|l| l.verified),
-            reauth_at: l.map(|l| l.verified + p.reauth_s),
-            idle_at: l.map(|l| l.activity + p.idle_s),
+            reauth_at: l.filter(|_| !p.stay_signed_in).map(|l| l.verified + p.reauth_s),
+            idle_at: l.filter(|_| !p.stay_signed_in).map(|l| l.activity + p.idle_s),
             needs_second_factor: l.is_none() && self.needs_second(p) && self.second_fresh(now).is_none(),
             second_factor: self.second_fresh(now),
             failures: self.failures,
@@ -469,8 +506,13 @@ impl Sessions {
 mod tests {
     use super::*;
 
+    /// The classic timers (stay signed in off), which most rules below are about.
     fn pol() -> Policy {
-        Policy::from_config(&SecurityConfig::default())
+        Policy { stay_signed_in: false, ..Policy::from_config(&SecurityConfig::default()) }
+    }
+
+    fn away() -> Policy {
+        Policy { stay_signed_in: true, ..pol() }
     }
 
     fn unlocked(at: f64) -> Sessions {
@@ -668,6 +710,63 @@ mod tests {
         assert_eq!(s.unlock_pin(true, true, &p, 2.0, "x".into()).unwrap_err(), Refusal::SecondFactorRequired);
         let v = s.view(&p, 2.0);
         assert!(v.locked && v.needs_second_factor && v.session_id.is_none());
+    }
+
+    #[test]
+    fn stay_signed_in_is_the_desktop_default() {
+        let p = Policy::from_config(&SecurityConfig::default());
+        assert_eq!(p.stay_signed_in, !cfg!(any(target_os = "android", target_os = "ios")));
+    }
+
+    #[test]
+    fn away_mode_keeps_the_base_session_for_hours_but_never_a_step_up() {
+        let p = away();
+        let mut s = unlocked(0.0);
+        s.elevate("finance", true, &p, 0.0).unwrap();
+        s.elevate("settings", true, &p, 0.0).unwrap();
+        // Eight hours out of the house, no input on the desktop at all: still signed in.
+        for m in (1..=480).step_by(7) {
+            assert_eq!(s.tick(&p, m as f64 * 60.0), None, "minute {m}");
+        }
+        assert!(s.is_live());
+        let v = s.view(&p, 8.0 * 3600.0);
+        assert!(!v.locked && v.idle_at.is_none() && v.reauth_at.is_none());
+        // …but the step-ups lapsed after 15 min unused, as always.
+        assert!(v.elevations.is_empty());
+        assert_eq!(s.use_elevation("finance", &p, 8.0 * 3600.0), None);
+        let mut expired = s.take_expired();
+        expired.sort();
+        assert_eq!(expired, vec!["finance".to_string(), "settings".to_string()]);
+        // Lock now, the failsafe and revocation still end it.
+        assert!(s.lock(LockReason::Manual));
+        assert!(!s.is_live());
+        let mut s = unlocked(0.0);
+        s.hard_lock();
+        assert!(s.is_hard_locked());
+        assert_eq!(s.tick(&p, 1.0), None);
+        let mut s = unlocked(0.0);
+        assert!(s.lock(LockReason::Revoked));
+    }
+
+    #[test]
+    fn phone_activity_counts_as_input_but_never_keeps_a_step_up_open() {
+        let p = pol(); // timers on: 15 min idle, 60 min re-verify
+        let mut s = unlocked(0.0);
+        s.elevate("trading", true, &p, 0.0).unwrap();
+        // The phone is used every 10 minutes; nobody touches the desktop.
+        for t in [600.0, 1200.0, 1800.0] {
+            assert!(s.touch_remote(&p, t, t + 5.0));
+            assert_eq!(s.tick(&p, t + 5.0), None, "phone activity at {t} keeps the base session");
+        }
+        assert_eq!(s.use_elevation("trading", &p, 1805.0), None, "the step-up lapsed: phone activity never refreshes it");
+        // Never revives a locked session, ignores the future, the past and post-deadline activity.
+        assert!(!s.touch_remote(&p, 1000.0, 1900.0), "older than what is recorded");
+        assert!(s.touch_remote(&p, 1e12, 1900.0), "a future stamp is clamped to now");
+        let mut idle = unlocked(0.0);
+        assert!(!idle.touch_remote(&p, 2000.0, 2000.0), "the idle window ran out before it");
+        assert_eq!(idle.tick(&p, 2000.0), Some(LockReason::Idle));
+        assert!(!idle.touch_remote(&p, 2001.0, 2001.0), "locked: never revived");
+        assert!(!idle.is_live());
     }
 
     #[test]

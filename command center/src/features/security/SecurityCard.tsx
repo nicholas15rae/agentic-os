@@ -72,7 +72,7 @@ export function SecurityCard() {
   return (
     <Card
       title="Security"
-      hint={`App lock after ${status.idleLockMinutes} min without input (talking to Tony counts) and every ${status.reauthMinutes} min regardless; Trading, Finance and Settings are read-only until a PIN step-up, which stays open while you're active (${status.elevationIdleMinutes} min unused, ${status.elevationMaxMinutes} min max). Admin: gabagool-cli.`}
+      hint={`${status.staySignedInWhileAway ? "Stays signed in while you're away (Lock now, the kill switch and the remote failsafe still lock it)" : `App lock after ${status.idleLockMinutes} min without input (talking to Tony or using the paired phone counts) and every ${status.reauthMinutes} min regardless`}; Trading, Finance and Settings are read-only until a PIN step-up, which stays open while you're active (${status.elevationIdleMinutes} min unused, ${status.elevationMaxMinutes} min max). Admin: gabagool-cli.`}
       action={
         <button className="pill-glass !h-8 fs-11" onClick={load} aria-label="Refresh audit">
           <RefreshCw size={12} />
@@ -89,7 +89,7 @@ export function SecurityCard() {
       {!phone && !status.companionDevice && <DevicesCard />}
 
       <TimeoutEditor
-        current={{ idleLockMinutes: status.idleLockMinutes, reauthMinutes: status.reauthMinutes, elevationIdleMinutes: status.elevationIdleMinutes, elevationMaxMinutes: status.elevationMaxMinutes, persistAcrossRestarts: status.persistAcrossRestarts ?? false }}
+        current={{ idleLockMinutes: status.idleLockMinutes, reauthMinutes: status.reauthMinutes, elevationIdleMinutes: status.elevationIdleMinutes, elevationMaxMinutes: status.elevationMaxMinutes, persistAcrossRestarts: status.persistAcrossRestarts ?? false, ...(phone ? {} : { staySignedInWhileAway: status.staySignedInSetting ?? true }) }}
         onSaved={setStatus}
       />
 
@@ -177,7 +177,7 @@ export function SecurityCard() {
   );
 }
 
-const TIMEOUT_FIELDS: { key: Exclude<keyof SessionTimeouts, "persistAcrossRestarts">; label: string; min: number; max: number; hint: string }[] = [
+const TIMEOUT_FIELDS: { key: Exclude<keyof SessionTimeouts, "persistAcrossRestarts" | "staySignedInWhileAway">; label: string; min: number; max: number; hint: string }[] = [
   { key: "idleLockMinutes", label: "Lock after idle", min: IDLE_LOCK_LIMITS.min, max: IDLE_LOCK_LIMITS.max, hint: "No input (or talk with Tony) for this long locks the app" },
   { key: "reauthMinutes", label: "Re-verify every", min: REAUTH_LIMITS.min, max: REAUTH_LIMITS.max, hint: "Locks after this long since you last unlocked, even while active" },
   { key: "elevationIdleMinutes", label: "Step-up unused", min: 1, max: 30, hint: "Trading / Finance / Settings go back to read-only after this long without activity" },
@@ -190,11 +190,11 @@ function TimeoutEditor({ current, onSaved }: { current: SessionTimeouts; onSaved
   const [draft, setDraft] = useState<SessionTimeouts>(current);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  useEffect(() => setDraft(current), [current.idleLockMinutes, current.reauthMinutes, current.elevationIdleMinutes, current.elevationMaxMinutes, current.persistAcrossRestarts]);
+  useEffect(() => setDraft(current), [current.idleLockMinutes, current.reauthMinutes, current.elevationIdleMinutes, current.elevationMaxMinutes, current.persistAcrossRestarts, current.staySignedInWhileAway]);
   // What will actually be saved: every field rounded and clamped to its range.
   const next: SessionTimeouts = { ...draft };
   for (const f of TIMEOUT_FIELDS) next[f.key] = clampMinutes(Number(draft[f.key]), f);
-  const dirty = TIMEOUT_FIELDS.some((f) => next[f.key] !== current[f.key]) || draft.persistAcrossRestarts !== current.persistAcrossRestarts;
+  const dirty = TIMEOUT_FIELDS.some((f) => next[f.key] !== current[f.key]) || draft.persistAcrossRestarts !== current.persistAcrossRestarts || draft.staySignedInWhileAway !== current.staySignedInWhileAway;
   const adjusted = TIMEOUT_FIELDS.some((f) => Number(draft[f.key]) !== next[f.key]);
   const save = async () => {
     setBusy(true);
@@ -202,7 +202,7 @@ function TimeoutEditor({ current, onSaved }: { current: SessionTimeouts; onSaved
     try {
       const s = await withStepUp(() => securityApi.setTimeouts(next));
       onSaved(s);
-      setNote(`Saved: lock after ${s.idleLockMinutes} min idle, re-verify every ${s.reauthMinutes} min.`);
+      setNote(s.staySignedInWhileAway ? "Saved: stays signed in while you're away; step-ups keep their own timers." : `Saved: lock after ${s.idleLockMinutes} min idle, re-verify every ${s.reauthMinutes} min.`);
     } catch (e) {
       setNote(errText(e));
     } finally {
@@ -232,6 +232,15 @@ function TimeoutEditor({ current, onSaved }: { current: SessionTimeouts; onSaved
         <input type="checkbox" checked={!!draft.persistAcrossRestarts} onChange={(e) => setDraft({ ...draft, persistAcrossRestarts: e.target.checked })} />
         Stay unlocked across app restarts
       </label>
+      {current.staySignedInWhileAway !== undefined && (
+        <label
+          className="mt-2 flex items-center gap-2 fs-11 text-ink-2"
+          title="For using Gabagoul from the phone while you're out: the desktop stays signed in with no idle lock or hourly re-verify (Windows' own lock screen guards the desk). Lock now, the kill switch, the remote failsafe and a PIN lockout still lock it. Trading, Finance, Settings, the ID vault and secrets still need their own PIN or fingerprint every time. Off: the two timers above apply, and using the paired phone counts as activity."
+        >
+          <input type="checkbox" checked={!!draft.staySignedInWhileAway} onChange={(e) => setDraft({ ...draft, staySignedInWhileAway: e.target.checked })} aria-label="Stay signed in while away" />
+          Stay signed in while away (the idle and re-verify timers above pause; step-ups still ask)
+        </label>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button className="pill-glass !h-8 fs-11" disabled={busy || !dirty} onClick={() => void save()} title="Needs your PIN (Settings step-up)">
           {busy ? <Loader2 size={12} className="animate-spin" /> : <TimerReset size={12} />} Save timeouts

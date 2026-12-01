@@ -47,12 +47,13 @@ export const gatewayUpPerHeartbeat = (): boolean => ["online", "slow"].includes(
 /** A window request answered this recently overrides a heartbeat that says down. */
 const REACH_FRESH_MS = 15_000;
 
-/** The PC's gateway is not answering (two misses in a row, or this device is offline), and no
+/** The PC's gateway is not answering (two misses in a row, or this phone / browser is offline), and no
  * request from this window got an answer in the last 15 s. Background pollers skip their tick
  * while this is true; approve / deny / stop calls are never gated on it. */
 export function isGatewayDown(): boolean {
   const { health: h, browserOnline, webview } = useHealth.getState();
-  if (!browserOnline) return true;
+  // The desktop app's gateway is loopback: no network (navigator.onLine false) never makes it down.
+  if (!browserOnline && !isDesktopApp()) return true;
   const failing = (h.state === "offline" || h.state === "timed_out") && h.consecutiveFailures >= RESET_AFTER;
   if (!failing) return false;
   return !(webview?.ok && Date.now() - webview.at < REACH_FRESH_MS);

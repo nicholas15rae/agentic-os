@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/native-ext", () => ({ xcmd: vi.fn(), onExtEvent: vi.fn() }));
+const desk = vi.hoisted(() => ({ app: false }));
+vi.mock("@/lib/platform-detect", async (orig) => ({ ...(await orig<typeof import("@/lib/platform-detect")>()), isDesktopApp: () => desk.app }));
 
 import { BACK_ONLINE_DEBOUNCE_MS, isGatewayDown, onBrowserOnline, onGatewayBack, useHealth } from "./health-store";
 import { foldProbe, UNKNOWN_HEALTH } from "./health";
@@ -30,6 +32,21 @@ describe("isGatewayDown and the back-online resync", () => {
     expect(isGatewayDown()).toBe(true);
     onBrowserOnline(true);
     expect(isGatewayDown()).toBe(false);
+  });
+
+  it("the desktop app's loopback gateway is never down just because the PC has no network", () => {
+    desk.app = true;
+    try {
+      onBrowserOnline(false);
+      expect(isGatewayDown()).toBe(false);
+      // Real heartbeat misses still count on the desktop.
+      fold(miss);
+      fold(miss);
+      expect(isGatewayDown()).toBe(true);
+    } finally {
+      desk.app = false;
+      onBrowserOnline(true);
+    }
   });
 
   it("a request from this window that got an answer in the last 15 s overrides the heartbeat", () => {

@@ -11,6 +11,7 @@ import { notifyIntegrationsChanged, useOnIntegrationsChanged } from "@/features/
 import { igRemindDays, instagramBadge, instagramReconnect, mapsBadge, tokenExpiryLine, type Tone } from "@/features/integrations/live-status";
 import { useSettings, type SettingsState } from "@/stores/settings";
 import { requestSettingsTab } from "./settings-tab";
+import { calendarRoute } from "@/features/integrations/calendar-route";
 import { useLayout } from "@/core/widgets/layout-store";
 import { MAPS_WIDGET_ID, pageWithWidget } from "@/core/widgets/pages";
 import { useToasts } from "@/features/reminders/notify";
@@ -142,7 +143,7 @@ export function GoogleCard() {
   };
 
   return (
-    <Card title="Google Calendar & n8n Gmail" hint="Route 1 (works today): n8n’s Google Calendar and Gmail nodes hold your Google sign-in; Jarvis calls their webhooks. Reads sync every 10 minutes; creating, cancelling or sending always asks first. For reading mail the Gmail card’s Apps Script backend comes first — gmail-recent is its fallback.">
+    <Card title="Google webhooks in n8n" hint="Route 1 (works today): n8n’s Google Calendar and Gmail nodes hold your Google sign-in; Jarvis calls their webhooks. The Google Calendar card above shows the calendar side and syncs it. Creating, cancelling or sending always asks first. For reading mail the Gmail card’s Apps Script backend comes first — gmail-recent is its fallback.">
       <div className="space-y-1.5">
         {GOOGLE_PRESETS.map((p) => (
           <div key={p.name} className="flex items-center gap-2 fs-13">
@@ -156,18 +157,6 @@ export function GoogleCard() {
       <div className="mt-3 flex flex-wrap gap-2">
         <button onClick={() => void addPresets()} className="pill-primary !h-9 text-xs" disabled={GOOGLE_PRESETS.every((p) => have.has(p.name))}>
           <Plus size={13} /> Add Google webhooks to n8n map
-        </button>
-        <button
-          onClick={async () => {
-            try {
-              setMsg(`Calendar sync: ${await syncCalendar()} events updated.`);
-            } catch (e) {
-              setMsg(`Calendar sync failed: ${String(e)}`);
-            }
-          }}
-          className="pill-glass !h-9 text-xs"
-        >
-          Sync calendar now
         </button>
       </div>
 
@@ -338,11 +327,82 @@ const GCAL_SOURCE: Record<CalendarStatus["source"], string> = {
 };
 
 /**
+ * 21.3: the one Google Calendar card. It shows n8n Route 1 (calendar-upcoming / create / cancel),
+ * the route that works today; the unused Apps Script backend card is hidden and comes back from
+ * this card's Advanced section (nothing is deleted).
+ */
+export function CalendarCard() {
+  const { view } = useProviders();
+  const [wfs, setWfs] = useState<WorkflowInfo[] | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const integrations = useSettings((s) => s.integrations);
+  const showAppsScript = integrations.showAppsScriptCalendar;
+  const loadWfs = () => void cmd("n8n_workflows").then(setWfs).catch(() => setWfs([]));
+  useEffect(loadWfs, []);
+  useOnIntegrationsChanged(loadWfs);
+  const n8n = view?.providers.find((p) => p.id === "n8n");
+  const route = calendarRoute(wfs);
+  const badge = wfs == null ? { label: "CHECKING…", tone: "text-ink-3" } : route.status === "ready" ? { label: "ROUTE 1 · n8n · READY", tone: "text-teal" } : route.status === "partial" ? { label: "ROUTE 1 · n8n · PARTLY SET UP", tone: "text-amber-soft" } : { label: "ROUTE 1 · n8n · NOT SET UP", tone: "text-ink-3" };
+  const sync = async () => {
+    setBusy(true);
+    try {
+      setMsg({ ok: true, text: `Calendar sync: ${await syncCalendar()} events updated.` });
+    } catch (e) {
+      setMsg({ ok: false, text: `Calendar sync failed: ${String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Card
+        title="Google Calendar"
+        hint="Route 1: n8n’s Google Calendar node holds your Google sign-in and the app calls its webhooks. Reads sync into your reminders every 10 minutes; adding or cancelling an event always shows a confirmation card first."
+        action={busy ? <Loader2 size={14} className="animate-spin text-ink-3" /> : null}
+      >
+        <div className="mb-2 flex flex-wrap items-center gap-2 r-12 border border-white/[0.07] px-3 py-2 text-sm">
+          <CalendarDays size={15} className={badge.tone} />
+          <span className={`label-caps ${badge.tone}`}>{badge.label}</span>
+          {n8n && <span className="truncate font-mono fs-11 text-ink-3">{n8n.baseUrl}</span>}
+          <button onClick={() => void sync()} disabled={busy || !route.canSync} className="pill-glass ml-auto !h-8 text-xs" title={route.canSync ? "Read upcoming events now" : "Map calendar-upcoming (read-only) in the n8n card first"}>
+            <RefreshCw size={13} /> Sync calendar now
+          </button>
+        </div>
+        <ul className="space-y-1" aria-label="Calendar webhooks">
+          {route.hooks.map(({ hook, mapped, tierOk }) => (
+            <li key={hook.name} className="flex items-center gap-2 fs-13">
+              <span className={`size-1.5 rounded-full ${mapped && tierOk ? "bg-teal" : mapped ? "bg-amber" : "bg-ink-3"}`} />
+              <span className="font-mono text-ink">{hook.name}</span>
+              <span className="truncate text-ink-3">— {hook.what}</span>
+              <span className={`label-caps ml-auto shrink-0 ${!mapped ? "text-ink-3" : !tierOk ? "text-amber-soft" : hook.mutating ? "text-amber-soft" : "text-teal"}`}>{!mapped ? "not mapped" : !tierOk ? (hook.mutating ? "should ask first" : "should be read-only") : hook.mutating ? "asks first" : "read-only"}</span>
+            </li>
+          ))}
+        </ul>
+        {route.status !== "ready" && <p className="mt-2 text-xs text-ink-3">Add the Google webhooks in the “Google webhooks in n8n” card below, then build matching Webhook-trigger workflows in n8n with its Google Calendar node.</p>}
+        {msg && <p className={`mt-2 text-xs ${msg.ok ? "text-ink-2" : "text-alert"}`}>{msg.text}</p>}
+        <details className="mt-3 border-t border-white/5 pt-2" open={showAppsScript}>
+          <summary className="cursor-pointer text-xs text-ink-3">Advanced</summary>
+          <Toggle
+            on={showAppsScript}
+            onChange={(v) => useSettings.getState().set({ integrations: { ...integrations, showAppsScriptCalendar: v } })}
+            label="Show the Apps Script calendar backend"
+            hint="The older route through AnythingLLM's Apps Script deployment. Hidden because n8n Route 1 is the one that works; Tony's calendar tools still read through it when it is set up."
+          />
+        </details>
+      </Card>
+      {showAppsScript && <AppsScriptCalendarCard />}
+    </>
+  );
+}
+
+/**
  * Google Calendar through the same Google Apps Script deployment AnythingLLM's Calendar agent uses
  * (imported read-only from AnythingLLM, also on first use). Reads run when Tony is asked; an event
  * is added only after the confirmation card: primary calendar, no guests, no invites.
+ * Hidden by default since 21.3 (Settings → Integrations → Google Calendar → Advanced shows it).
  */
-export function CalendarCard() {
+export function AppsScriptCalendarCard() {
   const { cfg } = useOsCfg();
   const [status, setStatus] = useState<CalendarStatus | null>(null);
   const [rev, setRev] = useState(0);
@@ -377,8 +437,8 @@ export function CalendarCard() {
 
   return (
     <Card
-      title="Google Calendar"
-      hint="Tony reads your calendar through the Google Apps Script deployment AnythingLLM's Calendar agent uses. Adding an event only happens after you approve the confirmation card: your primary calendar, no guests, no invites."
+      title="Google Calendar · Apps Script backend"
+      hint="Not the active route (n8n Route 1 is). Tony reads your calendar through the Google Apps Script deployment AnythingLLM's Calendar agent uses. Adding an event only happens after you approve the confirmation card: your primary calendar, no guests, no invites."
       action={busy ? <Loader2 size={14} className="animate-spin text-ink-3" /> : null}
     >
       <div className="mb-2 flex flex-wrap items-center gap-2 r-12 border border-white/[0.07] px-3 py-2 text-sm">

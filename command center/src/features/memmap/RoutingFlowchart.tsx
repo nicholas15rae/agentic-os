@@ -6,7 +6,8 @@ import { useMediaQuery, usePrefersReducedMotion } from "@/lib/use-media-query";
 import { useIpcRing } from "@/lib/ipc-ring";
 import { useSettings } from "@/stores/settings";
 import { useVoice } from "@/features/voice/voice-store";
-import { frameDue, type Tone } from "./format";
+import { frameLoop, type FrameLoop } from "@/lib/motion";
+import type { Tone } from "./format";
 import {
   EDGE_BY_ID,
   edgeSamples,
@@ -50,7 +51,9 @@ import { useZoneUi } from "./zone-store";
  * a single timeout clears it.
  */
 
-const FRAME_MS = 1000 / 30;
+/** Pulse frame rate when in use, and when calm (a pulse is live data, so it keeps moving, slower). */
+const FLOW_FPS = 30;
+const FLOW_CALM_FPS = 10;
 const TRAVEL_MS = 900;
 const STAGGER_MS = 140;
 const FLASH_MS = 1200;
@@ -91,8 +94,7 @@ function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | nu
     const st = live.current;
     const life = travel ? TRAVEL_MS : STATIC_MS;
     const flashLife = travel ? FLASH_MS : STATIC_MS;
-    let raf = 0;
-    let last = 0;
+    let loop: FrameLoop | null = null;
     let inView = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -101,14 +103,12 @@ function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | nu
       for (const [k, f] of st.flashes) if (t - f.at > flashLife) st.flashes.delete(k);
     };
     const alive = () => st.pulses.length > 0 || st.flashes.size > 0;
-    const tick = (t: number) => {
-      raf = 0;
-      if (frameDue(t, last, FRAME_MS)) {
-        last = t;
-        prune(t);
-        setNow(t);
-      }
-      if (alive() && !document.hidden && inView) raf = requestAnimationFrame(tick);
+    // The shared frame loop (lib/motion.ts): parks when the window is hidden or Motion is off,
+    // slows down when calm, and parks itself once nothing is live or the strip is off screen.
+    const draw = (t: number) => {
+      prune(t);
+      setNow(t);
+      return alive() && inView;
     };
     const kick = () => {
       if (!travel) {
@@ -121,9 +121,9 @@ function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | nu
         }, STATIC_MS + 20);
         return;
       }
-      if (raf || document.hidden || !inView) return;
-      last = 0;
-      raf = requestAnimationFrame(tick);
+      if (!inView) return;
+      if (loop) loop.kick();
+      else loop = frameLoop(draw, (l) => (l === "full" ? FLOW_FPS : FLOW_CALM_FPS));
     };
 
     const add = (hit: FlowHit, inferred: boolean, why: string, ms: number | null = null) => {
@@ -180,7 +180,7 @@ function useFlowActivity(travel: boolean, root: React.RefObject<HTMLElement | nu
       offTrace();
       offIpc();
       offSnap();
-      cancelAnimationFrame(raf);
+      loop?.stop();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVis);
       io?.disconnect();
@@ -362,7 +362,13 @@ function FlowSvg({
   const ui = useZoneUi.getState;
   const active = pulses.filter((p) => now - p.born >= 0 && now - p.born <= life);
   const litBy = new Map<FlowEdgeId, LivePulse>();
-  for (const p of active) litBy.set(p.edge, p);
+  // The hop-duration label keeps the newest MEASURED pulse per wire, so a later untimed pulse on
+  // the same wire (IPC / inferred, or an earlier wire of another hit) can't hide it while it's lit.
+  const timedBy = new Map<FlowEdgeId, LivePulse>();
+  for (const p of active) {
+    litBy.set(p.edge, p);
+    if (!p.inferred && p.ms != null) timedBy.set(p.edge, p);
+  }
 
   return (
     <svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} className="block max-w-full overflow-visible" role="group" aria-label="Sources, routing nodes and destinations">
@@ -385,8 +391,8 @@ function FlowSvg({
 
       {/* Hop timings: a measured hop's duration rides its wire while the wire is lit. */}
       <g pointerEvents="none">
-        {[...litBy.values()].map((p) => {
-          const label = !p.inferred ? hopMsLabel(p.ms) : null;
+        {[...timedBy.values()].map((p) => {
+          const label = hopMsLabel(p.ms);
           const mid = label ? samplePoint(samples[p.edge], 0.5) : null;
           if (!label || !mid) return null;
           return (

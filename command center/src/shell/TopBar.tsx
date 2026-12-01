@@ -6,6 +6,7 @@ import { useActiveSurface } from "@/core/widgets/surface-context";
 import { useLayout } from "@/core/widgets/layout-store";
 import { TopBarClock } from "./TopBarClock";
 import { StatusPill } from "./StatusPill";
+import { ConnectionPill } from "@/features/lifecycle/ConnectionPill";
 import { useVoice } from "@/features/voice/voice-store";
 import { ActiveSlotPill, ComputeModeSwitch, DropletBadge, KillSwitch, PrivacyPill } from "@/features/os/OsControls";
 import { LockNowButton } from "@/features/security/SecurityGate";
@@ -60,8 +61,9 @@ export function TopBar() {
           <LockNowButton />
           <KillSwitch />
         </div>
-        {/* Connection status slot (phone): the join step mounts Unit 3's
-            `<ConnectionPill />` (features/lifecycle/ConnectionPill.tsx, `md:hidden`) here, before the clock. */}
+        {/* Connection status (phone): the calm Online / Reconnecting / Local cache pill, before the clock.
+            An in-flow flex item in the right group, so it never covers the status pill or the kill switch. */}
+        <ConnectionPill className="shrink-0 md:hidden" />
         <TopBarClock />
         {(section === "command" || surface !== useLayout) && <EditToggle editing={editing} setEditing={setEditing} />}
       </div>

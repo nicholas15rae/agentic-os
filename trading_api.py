@@ -602,7 +602,9 @@ def autostart_bridge() -> str:
     log = open(LOG_DIR / "bridge.log", "ab")  # noqa: SIM115 — handed to the child process
     flags = 0
     if sys.platform == "win32":
-        flags = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        # No DETACHED_PROCESS: with it the venv's python.exe redirector opened its own (minimized)
+        # Windows Terminal window, and closing that window killed the bridge. Output goes to bridge.log.
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(  # noqa: S603 — fixed interpreter + script path
         [str(VENV_PY), str(TRADING_DIR / "ibkr_bridge.py")],
         cwd=str(BASE_DIR),

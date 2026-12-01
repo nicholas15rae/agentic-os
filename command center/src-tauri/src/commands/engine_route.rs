@@ -451,7 +451,9 @@ pub fn spawn_keeper(app: tauri::AppHandle) {
                             #[cfg(windows)]
                             {
                                 use std::os::windows::process::CommandExt;
-                                cmd.creation_flags(0x0800_0000 | 0x0000_0008); // CREATE_NO_WINDOW | DETACHED_PROCESS
+                                // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP. No DETACHED_PROCESS: the
+                                // sidecar's watchdog runs tasklist, which flashes a window without a console.
+                                cmd.creation_flags(0x0800_0000 | 0x0000_0200);
                             }
                             match cmd.spawn() {
                                 Ok(c) => eprintln!("[engine] started the engine sidecar (pid {}) from {}", c.id(), root.display()),

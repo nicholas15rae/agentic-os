@@ -109,9 +109,21 @@ def fit(request: Request, path: str):
         raise HTTPException(400, str(e))
 
 
+BOOTING_DETAIL = "the built-in engine is still loading at gateway start-up; try again shortly"
+
+
+def _refuse_while_booting() -> None:
+    """409 while boot() is starting the engine. Until llama-server opens its port its health reads
+    "down", so a reclaim would start a second llama-server next to the boot's, and an unload or a
+    yield would stop the process boot() is waiting on."""
+    if booting():
+        raise HTTPException(409, BOOTING_DETAIL)
+
+
 @router.post("/load")
 def load(request: Request, body: dict):
     _guard(request)
+    _refuse_while_booting()  # a second start would race the gateway's start-up load
     try:
         return _manager().load(str(body.get("path") or ""))
     except EngineRefused as e:
@@ -123,6 +135,7 @@ def load(request: Request, body: dict):
 @router.post("/unload")
 def unload(request: Request):
     _guard(request)
+    _refuse_while_booting()
     return {"unloaded": _manager().unload()}
 
 
@@ -181,6 +194,7 @@ def delete(request: Request, body: dict):
 def yield_gpu(request: Request, body: dict):
     """A GPU borrower (ComfyUI, training) asks the engine to step aside; reclaim brings it back."""
     _guard(request)
+    _refuse_while_booting()
     from engine import baton
     return baton.yield_gpu(str(body.get("holder") or "unknown"), Engine(load_settings()))
 
@@ -188,6 +202,7 @@ def yield_gpu(request: Request, body: dict):
 @router.post("/reclaim")
 def reclaim_gpu(request: Request):
     _guard(request)
+    _refuse_while_booting()
     from engine import baton
     try:
         return baton.reclaim_gpu(Engine(load_settings()))
@@ -357,24 +372,39 @@ def run_agent(request: Request, agent: str, body: dict):
 
 
 _booted = False
+# Set while boot() starts the engine. server.py runs boot() on a background thread so the gateway
+# answers within seconds instead of after the ~100 s model load; until llama-server opens its port
+# (it answers 503 "loading" after that) nothing answers /health, so callers ask booting() instead
+# of reading "down" as "nobody is starting it" and starting a second llama-server.
+_booting = threading.Event()
+
+
+def booting() -> bool:
+    return _booting.is_set()
 
 
 def boot() -> dict:
-    """Gateway start-up. Idempotent. Off by default: only an idle watchdog."""
+    """Gateway start-up. Idempotent. Off by default: only an idle watchdog. The watchdog starts only
+    after the engine's start returns, so it never restarts an engine that is still loading."""
     global _booted
-    if _booted:
-        return {"booted": "already"}
-    _booted = True
-    from engine.watchdog import Watchdog
-    s = load_settings()
-    started = None
-    if s.enabled:
-        eng = Engine(s)
-        if eng.health() == "down":
-            try:
-                started = eng.start()
-            except Exception as e:
-                started = {"error": str(e)[:300]}
+    with _lock:
+        if _booted:
+            return {"booted": "already"}
+        _booted = True
+        _booting.set()
+    try:
+        from engine.watchdog import Watchdog
+        s = load_settings()
+        started = None
+        if s.enabled:
+            eng = Engine(s)
+            if eng.health() == "down":
+                try:
+                    started = eng.start()
+                except Exception as e:
+                    started = {"error": str(e)[:300]}
+    finally:
+        _booting.clear()
     threading.Thread(target=Watchdog().run, daemon=True, name="engine-watchdog").start()
     return {"enabled": s.enabled, "started": started}
 

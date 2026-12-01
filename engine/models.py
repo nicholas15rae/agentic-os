@@ -88,8 +88,14 @@ def list_models(roots: Optional[Iterable[str]] = None, max_depth: int = 6) -> di
     return out
 
 
+# Console tools run with no window: these run on a timer from the gateway, and a parent without a
+# console of its own would otherwise flash a new terminal window each time (0 off Windows).
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def _nvsmi(args: list[str], run: Callable = subprocess.run) -> list[list[str]]:
-    r = run(["nvidia-smi", *args, "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10)
+    r = run(["nvidia-smi", *args, "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10,
+            creationflags=_NO_WINDOW)
     if r.returncode != 0:
         raise RuntimeError(f"nvidia-smi failed: {r.stderr.strip()[:200]}")
     return [[c.strip() for c in line.split(",")] for line in r.stdout.strip().splitlines() if line.strip()]
@@ -145,7 +151,8 @@ def wddm_mib(pid: int, run: Callable = subprocess.run) -> int:
     cmd = (f"(Get-Counter '\GPU Process Memory(pid_{int(pid)}_*)\Dedicated Usage' -ErrorAction Stop).CounterSamples"
            " | Measure-Object -Property CookedValue -Sum | ForEach-Object { [int64]$_.Sum }")
     try:
-        out = run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=15).stdout.strip()
+        out = run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=15,
+                  creationflags=_NO_WINDOW).stdout.strip()
         return int(out) // MIB if out.isdigit() else 0
     except (OSError, subprocess.SubprocessError, ValueError):
         return 0

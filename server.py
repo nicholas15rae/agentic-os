@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -26,6 +27,30 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 _scheduler_instance = None
+
+
+def start_engine_boot(boot=None) -> threading.Thread:
+    """Run engine.api.boot() on a background thread and return at once. The engine load waits for
+    llama-server (~100 s for Tony's model); inside lifespan that kept the gateway silent long past
+    the logon launcher's 60 s wait, so the desktop app started a second gateway on the same ports
+    (startup-glitch report, cause 2). boot() is idempotent, a Tony turn meanwhile sees the engine
+    as "loading" (engine.api.booting()), and boot() starts the watchdog only after the engine."""
+    def run():
+        try:
+            if boot is None:
+                import engine.api
+                result = engine.api.boot()
+            else:
+                result = boot()
+            print(f"Built-in engine: {result}", flush=True)
+        except Exception as e:
+            print(f"Built-in engine not available: {e}", flush=True)
+
+    t = threading.Thread(target=run, daemon=True, name="engine-boot")
+    t.start()
+    print("Built-in engine: booting in the background", flush=True)
+    return t
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -49,11 +74,7 @@ async def lifespan(app: FastAPI):
             print(f"Gateway Tony not available: {e}")
         # Section 26 built-in engine: off by default (engine.json enabled=false), so this starts only
         # an idle watchdog; with the engine on it starts llama-server with Tony's model at boot.
-        try:
-            import engine.api
-            print(f"Built-in engine: {engine.api.boot()}")
-        except Exception as e:
-            print(f"Built-in engine not available: {e}")
+        start_engine_boot()
         # Rolling system snapshots + what-happened reports (read-only; data/snapshots/).
         try:
             import system_snapshots
@@ -202,7 +223,8 @@ def mesh_ip() -> str | None:
         pass
     try:  # fall back to the NetBird CLI
         import subprocess
-        out = subprocess.run(["netbird", "status"], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(["netbird", "status"], capture_output=True, text=True, timeout=5,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         for line in out.splitlines():
             if "NetBird IP" in line:
                 ip = line.split(":", 1)[1].strip().split("/")[0]
@@ -500,7 +522,19 @@ def get_status():
         "agents": agents,
         "skills_count": len(skills),
         "uptime": time.time(),
+        # True while the built-in engine's start-up load runs on its background thread. The gateway
+        # answers within seconds now, so a launcher that should wait for Tony's model (before it
+        # starts other GPU users) waits until this is false.
+        "engine_booting": _engine_booting(),
     }
+
+
+def _engine_booting() -> bool:
+    try:
+        import engine.api
+        return engine.api.booting()
+    except Exception:
+        return False
 
 # ─── Routes: Brain ────────────────────────────────────────────────
 
@@ -1201,7 +1235,7 @@ def run_cli(args: list, timeout: int = 30, stdin_text: str | None = None) -> tup
     exe = resolve_cli(args[0]) or args[0]
     r = subprocess.run(safe_argv([exe, *args[1:]]), capture_output=True, text=True, timeout=timeout,
                        input=stdin_text, stdin=None if stdin_text is not None else subprocess.DEVNULL,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return r.returncode, r.stdout, r.stderr
 
 def execute_agent(agent: str, message: str) -> str:
@@ -2148,6 +2182,28 @@ def service_worker():
 # A long-poll cut here reads to its client like any gateway restart.
 GRACEFUL_SHUTDOWN_SECS = 3
 
+
+def bind_gateway_socket(host: str, port: int):
+    """Bind one gateway listener. On Windows exclusively: two SO_REUSEADDR sockets can both bind
+    and both listen on 127.0.0.1:8080, so a second `python server.py` (the logon launcher's next to
+    the app's) ran next to the first with every scheduler and watchdog doubled. With
+    SO_EXCLUSIVEADDRUSE the second one fails here, before lifespan starts anything. A fresh bind
+    after a restart still works on Windows without SO_REUSEADDR (TIME_WAIT doesn't block it).
+    POSIX keeps SO_REUSEADDR, which there only allows the TIME_WAIT rebind. OSError if taken."""
+    import socket as _socket
+    sk = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+    try:
+        if os.name == "nt":
+            sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        sk.bind((host, port))
+    except OSError:
+        sk.close()
+        raise
+    return sk
+
+
 if __name__ == "__main__":
     import uvicorn
     parser = argparse.ArgumentParser()
@@ -2161,17 +2217,19 @@ if __name__ == "__main__":
     parser.add_argument("--https-port", type=int, default=HTTPS_PORT, help="Also serve HTTPS here when data/certs/gateway.{crt,key} exist (0 = off)")
     args = parser.parse_args()
     # Strict binding: loopback + (if NetBird is up) the mesh address — never 0.0.0.0.
-    import socket as _socket
     hosts = [args.host]
     mip = None if args.no_mesh or args.host not in ("127.0.0.1", "localhost") else mesh_ip()
     if mip:
         hosts.append(mip)
     socks = []
     for h in hosts:
-        sk = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-        sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
-        sk.bind((h, args.port))
-        socks.append(sk)
+        try:
+            socks.append(bind_gateway_socket(h, args.port))
+        except OSError as _e:
+            for sk in socks:
+                sk.close()
+            print(f"[gateway] {h}:{args.port} is already in use ({_e}); another gateway is running. Exiting.", flush=True)
+            raise SystemExit(1)
     print(f"[gateway] listening on {', '.join(f'{h}:{args.port}' for h in hosts)}")
     # Second listener: HTTPS on the same hosts when the local cert exists (phone mic needs it).
     # Same app; lifespan off so the scheduler doesn't start twice. A failure here never
@@ -2181,10 +2239,7 @@ if __name__ == "__main__":
     if not args.ssl_certfile and args.https_port and crt.is_file() and key.is_file():
         try:
             for h in hosts:
-                sk = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-                sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
-                sk.bind((h, args.https_port))
-                tls_socks.append(sk)
+                tls_socks.append(bind_gateway_socket(h, args.https_port))
             print(f"[gateway] HTTPS on {', '.join(f'{h}:{args.https_port}' for h in hosts)}")
         except OSError as _e:
             for sk in tls_socks:

@@ -317,7 +317,9 @@ mod tests {
         }
         let services = include_str!("services.rs");
         let ensure = services.split("pub async fn gateway_ensure(").nth(1).unwrap().split("async fn tokio_sleep").next().unwrap();
-        assert!(ensure.contains("DETACHED_PROCESS"), "the gateway outlives the app");
+        assert!(ensure.contains("CREATE_BREAKAWAY_FROM_JOB") && ensure.contains("CREATE_NEW_PROCESS_GROUP"), "the gateway outlives the app");
+        // DETACHED_PROCESS left the gateway with no console, so its watchdog's tasklist flashed a window every ~10 s.
+        assert!(!ensure.contains("DETACHED_PROCESS") && ensure.contains("CREATE_NO_WINDOW"), "the gateway gets a hidden console");
         assert!(!ensure.contains("kill_on_close"), "the gateway is never in a kill-on-close job");
     }
 

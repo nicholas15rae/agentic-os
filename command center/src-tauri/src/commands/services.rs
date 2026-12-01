@@ -298,16 +298,51 @@ pub async fn gateway_ensure(state: State<'_, DispatchState>) -> Result<GatewaySt
             detail: format!("server.py not found in {} — set gateway.workdir in providers.json", workdir.display()),
         });
     }
-    let mut cmd = std::process::Command::new(&gw.command);
-    cmd.args(&gw.args).current_dir(&workdir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+    // One probe + spawn at a time: the startup task, gateway_reconnect and the Settings buttons can
+    // overlap, and two callers that both saw the port free would both spawn. A caller that waited
+    // here finds the gateway the first one started.
+    let _one_at_a_time = ENSURE_LOCK.lock().await;
+    if gateway_up(&state, &gw.url).await {
+        return Ok(GatewayStatus { up: true, started: false, url: gw.url, detail: "running".into() });
     }
-    cmd.spawn().map_err(|e| format!("could not start gateway ({}): {e}", gw.command))?;
+    // A gateway that is still booting (the logon launcher's, inside its lifespan) holds the port
+    // before it answers /api/status. Spawning a second one doubled every scheduler and watchdog and
+    // split the phone's requests between two processes. Wait for it while it holds the port; if
+    // the holder lets go (it died in its lifespan), start ours as usual.
+    if let Some(port) = gateway_port(&gw.url).filter(|p| port_held(*p)) {
+        match wait_on_held_port(|| gateway_up(&state, &gw.url), || port_held(port), HELD_POLL, HELD_WAIT).await {
+            HeldWait::Up => {
+                eprintln!("[gateway] waited for the gateway already booting on 127.0.0.1:{port}");
+                return Ok(GatewayStatus { up: true, started: false, url: gw.url, detail: "running (waited for a booting gateway)".into() });
+            }
+            HeldWait::TimedOut => {
+                eprintln!("[gateway] 127.0.0.1:{port} is held but nothing answers; did not start a second gateway");
+                return Ok(GatewayStatus { up: false, started: false, url: gw.url, detail: format!("port {port} held by another process, not answering") });
+            }
+            HeldWait::Freed => eprintln!("[gateway] 127.0.0.1:{port} was let go without a gateway answering; starting one"),
+        }
+    }
+    // Not started detached (console-less): a gateway with no console made every console tool it runs (the engine
+    // watchdog's tasklist every ~10 s) open a new Windows Terminal window. CREATE_NO_WINDOW gives it
+    // a hidden console its children share. It still outlives the app: a new process group (no
+    // Ctrl+C from us), out of the app's job when the job allows it, and never kill-on-close.
+    let spawn = |flags: u32| {
+        let mut cmd = std::process::Command::new(&gw.command);
+        cmd.args(&gw.args).current_dir(&workdir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(flags);
+        }
+        #[cfg(not(windows))]
+        let _ = flags;
+        cmd.spawn()
+    };
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    const FLAGS: u32 = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+    spawn(FLAGS | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(FLAGS)).map_err(|e| format!("could not start gateway ({}): {e}", gw.command))?;
     for _ in 0..30 {
         tokio_sleep(Duration::from_millis(500)).await;
         if gateway_up(&state, &gw.url).await {
@@ -319,6 +354,58 @@ pub async fn gateway_ensure(state: State<'_, DispatchState>) -> Result<GatewaySt
 
 async fn tokio_sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+/// How often, and for how long, `gateway_ensure` waits on a gateway that holds the port but isn't
+/// answering yet (the engine load in its lifespan took ~108 s on 12-01).
+const HELD_POLL: Duration = Duration::from_secs(2);
+const HELD_WAIT: Duration = Duration::from_secs(180);
+
+/// The gateway's port from its URL (`http://127.0.0.1:8080` → 8080).
+fn gateway_port(url: &str) -> Option<u16> {
+    reqwest::Url::parse(url).ok()?.port_or_known_default()
+}
+
+/// Another process holds 127.0.0.1:`port`, even one that has bound it but isn't listening or
+/// answering yet. Rust's std never sets SO_REUSEADDR, so this bind fails while a gateway holds it.
+pub(crate) fn port_held(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
+}
+
+/// Serialises `gateway_ensure`'s probe + spawn (see there).
+static ENSURE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// How a wait on a held gateway port ended.
+#[derive(Debug, PartialEq)]
+enum HeldWait {
+    /// The gateway holding the port answered.
+    Up,
+    /// The port was let go with nothing answering: the holder died (e.g. in its lifespan).
+    Freed,
+    /// Still held and still not answering after `max`: something else owns the port.
+    TimedOut,
+}
+
+/// Poll every `every`, up to `max`: stop when `up` says yes or `held` says the port is free.
+async fn wait_on_held_port<F, Fut, H>(mut up: F, mut held: H, every: Duration, max: Duration) -> HeldWait
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+    H: FnMut() -> bool,
+{
+    let deadline = std::time::Instant::now() + max;
+    loop {
+        if up().await {
+            return HeldWait::Up;
+        }
+        if !held() {
+            return HeldWait::Freed;
+        }
+        if std::time::Instant::now() >= deadline {
+            return HeldWait::TimedOut;
+        }
+        tokio_sleep(every).await;
+    }
 }
 
 // ── Local model fit guard ────────────────────────────────────────────────────
@@ -666,8 +753,9 @@ fn spawn_detached(l: &Launch) -> Result<(), String> {
         let _ = flags;
         cmd.spawn().map(|_| ())
     };
-    // CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP (+ CREATE_BREAKAWAY_FROM_JOB).
-    const FLAGS: u32 = 0x0800_0000 | 0x0000_0008 | 0x0000_0200;
+    // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP (+ CREATE_BREAKAWAY_FROM_JOB). No DETACHED_PROCESS:
+    // a server with no console makes each console tool it runs flash a new terminal window.
+    const FLAGS: u32 = 0x0800_0000 | 0x0000_0200;
     attempt(FLAGS | 0x0100_0000).or_else(|_| attempt(FLAGS)).map_err(|e| e.to_string())
 }
 
@@ -809,6 +897,61 @@ mod tests {
     use crate::commands::allm::mock::{start, Req, Resp};
     use serde_json::json;
     use std::sync::Arc;
+
+    #[test]
+    fn a_held_gateway_port_is_seen_even_before_it_answers() {
+        // A gateway inside its lifespan has bound the port (here: a listener nobody accepts on).
+        let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = held.local_addr().unwrap().port();
+        assert!(port_held(port), "a bound port must stop a second gateway");
+        drop(held);
+        assert!(!port_held(port), "a free port lets the gateway start");
+        assert_eq!(gateway_port(&format!("http://127.0.0.1:{port}")), Some(port));
+        assert_eq!(gateway_port("https://127.0.0.1"), Some(443));
+        assert_eq!(gateway_port("not a url"), None);
+    }
+
+    #[test]
+    fn waiting_on_a_held_port_stops_when_it_answers_is_let_go_or_times_out() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        tauri::async_runtime::block_on(async {
+            let ms = Duration::from_millis;
+            // Answers on the third probe.
+            let calls = AtomicUsize::new(0);
+            let r = wait_on_held_port(|| { let n = calls.fetch_add(1, SeqCst); async move { n >= 2 } }, || true, ms(5), Duration::from_secs(5)).await;
+            assert_eq!(r, HeldWait::Up);
+            assert_eq!(calls.load(SeqCst), 3, "stops polling once it answers");
+            // The holder dies before it answers: stop waiting at once so the caller starts a gateway.
+            let probes = AtomicUsize::new(0);
+            let t0 = std::time::Instant::now();
+            let r = wait_on_held_port(|| async { false }, || probes.fetch_add(1, SeqCst) < 1, ms(5), Duration::from_secs(5)).await;
+            assert_eq!(r, HeldWait::Freed);
+            assert!(t0.elapsed() < Duration::from_secs(2), "does not wait out the 180 s");
+            // A real held listener that never answers (another program on the port) times out.
+            let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = held.local_addr().unwrap().port();
+            let t0 = std::time::Instant::now();
+            assert_eq!(wait_on_held_port(|| async { false }, || port_held(port), ms(5), ms(60)).await, HeldWait::TimedOut);
+            assert!(t0.elapsed() < Duration::from_secs(2), "gives up at the deadline");
+            drop(held);
+            assert_eq!(wait_on_held_port(|| async { false }, || port_held(port), ms(5), Duration::from_secs(5)).await, HeldWait::Freed);
+        });
+    }
+
+    #[test]
+    fn gateway_ensure_never_spawns_next_to_a_held_port() {
+        let src = include_str!("services.rs");
+        let body = src.split("pub async fn gateway_ensure(").nth(1).unwrap().split("async fn tokio_sleep").next().unwrap();
+        let (check, spawn) = (body.find("port_held(").unwrap(), body.find(".spawn()").unwrap());
+        assert!(check < spawn, "the held-port check comes before any spawn");
+        assert!(body.contains("held by another process, not answering"));
+        assert!(body.contains("HeldWait::Freed"), "a let-go port falls through to the normal start");
+        assert!(body.contains("HELD_POLL") && body.contains("HELD_WAIT"));
+        // Probe + spawn run under one lock, and the probe is repeated inside it.
+        let lock = body.find("ENSURE_LOCK.lock().await").expect("gateway_ensure takes ENSURE_LOCK");
+        assert!(lock < check && body[lock..check].contains("gateway_up("), "re-probes after taking the lock");
+        assert_eq!((HELD_POLL, HELD_WAIT), (Duration::from_secs(2), Duration::from_secs(180)));
+    }
 
     #[test]
     fn local_fit_takes_the_slot_before_unloading() {

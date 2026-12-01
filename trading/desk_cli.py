@@ -651,7 +651,9 @@ async def cmd_overseer(deps: Deps, args: argparse.Namespace) -> int:
         logf = open(deps.d / "overseer.log", "ab")  # noqa: SIM115 — handed to the child
         flags = 0
         if sys.platform == "win32":
-            flags = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            # No DETACHED_PROCESS: a console-less venv python opens its own terminal window (closing it
+            # kills the overseer). CREATE_NO_WINDOW gives it a hidden console instead.
+            flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         cmd = [exe, str(Path(__file__).resolve()), "overseer"] + (["--interval", str(args.interval)] if args.interval else [])
         p = subprocess.Popen(cmd, cwd=str(Path(__file__).resolve().parent.parent), stdout=logf, stderr=logf, stdin=subprocess.DEVNULL,  # noqa: S603
                              creationflags=flags, close_fds=True, env={**os.environ, "TRADING_DATA_DIR": str(deps.d)})

@@ -68,6 +68,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sys
 import threading
 import time
 import unicodedata
@@ -804,6 +805,15 @@ def _engine_root(root: str) -> bool:
     return bool(r) and bionic_root(r[1]) == (root or "").rstrip("/")
 
 
+def _engine_booting() -> bool:
+    """server.py's background engine.api.boot() is starting the engine (False when never imported)."""
+    api = sys.modules.get("engine.api")
+    try:
+        return bool(api and api.booting())
+    except Exception:
+        return False
+
+
 def _engine_state(root: str, model: str) -> Optional[str]:
     """model_state for the built-in engine: 'loaded' (healthy and serving `model`), 'loading' (503
     while it loads), 'not-loaded' (nothing answers: a cold load starts it), 'absent' (it serves
@@ -813,7 +823,9 @@ def _engine_state(root: str, model: str) -> Optional[str]:
     except urllib.error.HTTPError as e:
         return "loading" if e.code == 503 else None
     except Exception:
-        return "not-loaded"
+        # The gateway's start-up load runs in the background: before llama-server opens its port
+        # nothing answers, but a cold load request now would start a second one.
+        return "loading" if _engine_booting() else "not-loaded"
     try:
         data = cc._http_json(f"{root}/v1/models", timeout=4)
     except Exception:

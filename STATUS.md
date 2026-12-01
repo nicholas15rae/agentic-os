@@ -23,6 +23,11 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
     - **4 Trading watch:** gateway watcher (read-only GETs to the bridge, no model, no trading tools on Tony) sends fills, stops and the day's P&L to the phone ('Trading watch' notification category). Off by default: Settings â†’ Comms â†’ Trading watch, or say "watch the trades" / "watch mode off".
     - **5 Coins:** audit `docs/reports/coins-audit-2026-12-01.md` (before: a chat-regex loop, no Tony tool, live balance 0). Now: the gateway owns the ledger (`coins_api.py`, idempotent payouts for receipts, estimates, invoices sent, to-dos done, streaks); `tony.award_coins` with a fixed table (Settings â†’ Business â†’ Coins); unbacked "I awarded" claims are corrected; unverifiable claims raise a confirm card; gym = 20+ min geofence once a day, backup LA Fitness notification listener (needs Notification access on the S22); optional nightly wrap-up, off by default.
     - Tests: tsc clean; vitest 4,589/4,589; Python gate 2,282 OK; cargo lib 1,838/1,838.
+  - **URGENT pass 12-01 (Nic):** each fix built and independently reviewed, merged here (6e268f7).
+    - **Pairing never expires.** No single token timeout; the phone kept asking because (1) the phone app's OWN session locked after 15 min idle / 60 min re-verify and on every cold start (persistence off on Android; 'Stay signed in' was desktop-only), (2) the companion QR pairing never completed (needed an approval within 120 s that nothing sent: 10 `companion_pair_qr` events, all `replaced:false`), (3) any 401 (e.g. a call before the Keystore read finished: 18 today) showed 'Pair this phone', plus latent paths (keychain error rotated the shared token, decrypt error deleted the phone token, gateway URL only in localStorage, unreadable devices.json = no devices). Fixed: phone base session never locks and survives restarts (step-ups unchanged); 401s carry TOKEN_MISSING/REVOKED/UNKNOWN and only REVOKED unpairs; 503 GATEWAY_BUSY instead of 401 while files are rewritten; token never rotates on its own; pairing record in the Keystore with a versioned silent migration; QR pairing confirms itself; per-phone 'Unpair this phone' in desktop Settings > Devices. Note: the S22 uses the SHARED token, so unpairing it rotates that token for every device on it.
+    - **Director self-tape stuck.** The phone ran the full Director studio itself (the Android app is Tauri too) and tried to create the project under G:i-hub\media on Android: 'Read-only file system'; the Start form swallowed the error (dead button). Fixed: the phone sends Director steps to the PC through the inbox (kind `director`, 20-command allowlist in Python/Rust/TS; render, approve-final, ingest, uploads stay PC-only); Director items run beside Tony's turns; Start shows Starting..., plain error + Retry, 90 s timeout.
+    - **Phone UI.** Solid dark bottom bar (theme token) and the shell pads every page by the measured bar height; the MIC pill never shrinks (compact clock drops AM/PM, temperature drops when tight); raw ids like `populate_shot_list` shown as plain words, technical text only in Dev mode (Settings > Advanced); confirm cards never rewrite emails/handles.
+    - Tests: tsc clean; vitest 4,671/4,671; Python gate 2,357 OK; cargo lib 1,873/1,873.
   - **Remote readiness 12-01** (Nic's checklist; built + reviewed per item, merged here; NOT live until a rebuild + gateway restart, which wait for Nic's go):
     - **Desktop session:** the only auto-locks were the 15-min idle and 60-min re-verify timers (36 idle locks in the audit log); Windows screen lock never locked the app. New Settings > Security 'Stay signed in while away' (ON by default): the base session never idles out; phone activity counts; a restart signs back in only within 24 h of the last activity. Every step-up (vault, wallet, IDs, secrets, finance, kill switch off) is still required, proven by tests.
     - **Phone tokens:** none expire on a clock. New token keeper on the phone re-checks every 5 min / on resume / network back (`GET /api/devices/me`) and re-mints the lock-screen token; only a real 401 shows 'Pair this phone'.
@@ -595,13 +600,14 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 16:53 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 17:00 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `urgent/pairing-never-expires-review` | 3 | `4bf2ee7` 2026-12-01 fix(pairing): review pass, no "pair again" on a plain 401, shared-t... | 1 files |
+| `claude/gabagoul-section-pass-e3ade8` | 16 | `6e268f7` 2026-12-01 Merge branch 'urgent/phone-ui-review' into claude/gabagoul-section-... | 2 files |
+| `urgent/pairing-never-expires-review` | 4 | `e7c1d67` 2026-12-01 docs(status): pairing review pass | clean |
 | `urgent/director-selftape-review` | 3 | `f75ad2d` 2026-12-01 docs(status): Director self-tape review (concurrent phone Director ... | clean |
 | `urgent/phone-ui-review` | 6 | `86bf767` 2026-12-01 docs(status): phone UI review fixes on urgent/phone-ui-review | clean |
 | `urgent/pairing-never-expires` | 2 | `765d153` 2026-12-01 docs(status): phone pairing never expires branch | clean |

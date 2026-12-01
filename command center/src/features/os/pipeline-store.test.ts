@@ -13,7 +13,7 @@ vi.hoisted(() => {
 });
 const h = vi.hoisted(() => ({ cmd: vi.fn(), gateway: vi.fn(), toast: vi.fn(), cfg: { feedback: { sensitivity: 1, narrationEngine: "roster" } } as { feedback: { sensitivity: number; narrationEngine: string } } }));
 
-vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => true, onNativeEvent: async () => () => undefined }));
+vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => true, isDesktopApp: () => true, onNativeEvent: async () => () => undefined }));
 vi.mock("@/lib/gateway", () => ({ gateway: h.gateway }));
 vi.mock("@/features/reminders/notify", () => ({ useToasts: { getState: () => ({ push: h.toast }) } }));
 vi.mock("./os-store", () => ({ useOs: { getState: () => ({ cfg: h.cfg }) }, osName: () => "Tony" }));

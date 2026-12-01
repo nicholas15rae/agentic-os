@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { gateway } from "@/lib/gateway";
+import { isGatewayDown, onGatewayBack } from "@/features/lifecycle/health-store";
 import { isTauri } from "@/lib/platform";
 import { useVoice, type VoiceTurn } from "@/features/voice/voice-store";
 import { useSettings } from "@/stores/settings";
@@ -38,6 +39,12 @@ export function mirrorThreads(turns: readonly VoiceTurn[]): Record<string, Voice
   return threads;
 }
 
+export const THREAD_PULL_MS = 30_000;
+
+/** The phone's background pull skips while the app is hidden or the gateway is down (it pulls
+ * once when the gateway is back). */
+export const skipPull = (): boolean => (typeof document !== "undefined" && document.hidden) || isGatewayDown();
+
 /**
  * Mobile companion readiness:
  *   desktop → pushes its isolated threads to the gateway (`PUT /api/os/threads`)
@@ -65,13 +72,21 @@ export function useOsBoot() {
         clearTimeout(timer);
       };
     }
+    // Phone. (The isTauri → isDesktopApp switch here waits for the on-phone check: the Android
+    // app keeps the desktop's push branch until then.)
     const pull = () =>
       gateway<{ threads: Record<string, VoiceTurn[]> }>("/api/os/threads")
         .then((r) => useVoice.getState().mergeRemote(Object.values(r.threads ?? {}).flat()))
         .catch(() => undefined);
     void pull();
-    const iv = setInterval(pull, 30_000);
-    return () => clearInterval(iv);
+    const iv = setInterval(() => {
+      if (!skipPull()) void pull();
+    }, THREAD_PULL_MS);
+    const offBack = onGatewayBack(() => void pull());
+    return () => {
+      clearInterval(iv);
+      offBack();
+    };
   }, []);
 
   const name = useSettings((s) => s.osName);

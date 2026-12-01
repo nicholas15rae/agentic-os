@@ -7,7 +7,7 @@ import { OFFER_SETTLE_MS, mayOfferToday, offerText, shouldOfferDaily, type Offer
 vi.mock("@/stores/nav", () => ({ useNav: { getState: () => ({ section: "command", go: () => undefined }) } }));
 vi.mock("@/features/voice/voice-store", () => ({ useVoice: { getState: () => ({ state: "idle" }) } }));
 vi.mock("@/features/reminders/notify", () => ({ useToasts: { getState: () => ({ push: () => "" }) } }));
-import { checkDailyOffer, lessonDeck } from "./daily-offer-runtime";
+import { checkDailyOffer, lessonDeck, resetDailyOfferCache, voiceBusy } from "./daily-offer-runtime";
 import { useHub } from "./store";
 import { useSettings } from "@/stores/settings";
 
@@ -73,6 +73,26 @@ describe("checkDailyOffer", () => {
   beforeEach(() => {
     useHub.setState({ dailyOfferDay: null, dailyDoneDay: null, dailySnoozedUntil: 0, trackLang: "it", libraryLoaded: false, library: [] });
     useSettings.setState({ dailyLessonOffer: true });
+    resetDailyOfferCache();
+  });
+
+  it("a leftover voice error doesn't count as busy; a live conversation does", () => {
+    expect(voiceBusy("idle")).toBe(false);
+    expect(voiceBusy("error")).toBe(false);
+    for (const s of ["listening", "transcribing", "thinking", "confirming", "speaking", "holding"]) expect(voiceBusy(s)).toBe(true);
+  });
+
+  it("nothing due: the library is read once that day, again when Learning mode switches on", async () => {
+    const library = vi.fn(async () => [] as LangEntry[]);
+    const d = { ...deps(), library };
+    expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, d)).toBe(false);
+    expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, d)).toBe(false);
+    expect(library).toHaveBeenCalledTimes(1);
+    expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, { ...d, learningMode: () => true })).toBe(false);
+    expect(library).toHaveBeenCalledTimes(2);
+    // A changed library (the hub loaded it) is read again.
+    useHub.setState({ library: [entry("a")] });
+    expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, { ...d, library: async () => [entry("a")] })).toBe(true);
   });
   const deps = (push = vi.fn(() => "id")) => ({
     now: () => T0,

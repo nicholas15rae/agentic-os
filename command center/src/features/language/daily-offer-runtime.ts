@@ -52,6 +52,18 @@ export function windowLooking(): boolean {
   return document.visibilityState === "visible" && document.hasFocus();
 }
 
+/** Tony is mid-conversation. "idle" and "error" (a leftover mic/engine error nobody cleared) aren't. */
+export function voiceBusy(state: string): boolean {
+  return state !== "idle" && state !== "error";
+}
+
+/** "Nothing due today" from the last library read, so the library isn't re-read every ten minutes. */
+let notDue: { day: string; library: LangEntry[]; lang: string; learningMode: boolean } | null = null;
+/** Tests: forget the cached "nothing due today". */
+export function resetDailyOfferCache(): void {
+  notDue = null;
+}
+
 /** One check: makes the offer when it should. Returns whether it did. */
 export async function checkDailyOffer(startedAt: number, d: DailyOfferDeps = {}): Promise<boolean> {
   const now = (d.now ?? Date.now)();
@@ -60,10 +72,13 @@ export async function checkDailyOffer(startedAt: number, d: DailyOfferDeps = {})
   if (!mayOfferToday(enabled, hub.dailyOfferDay, hub.dailyDoneDay, hub.dailySnoozedUntil, now)) return false;
   const learningMode = (d.learningMode ?? (() => useModes.getState().activeId === LEARNING_MODE_ID))();
   const busy =
-    (d.busy ?? (() => useVoice.getState().state !== "idle" || ["trading", "language"].includes(useNav.getState().section)))() ||
+    (d.busy ?? (() => voiceBusy(useVoice.getState().state) || ["trading", "language"].includes(useNav.getState().section)))() ||
     !(d.looking ?? windowLooking)();
   // Don't read the library for an offer that can't be made yet.
   if (!shouldOfferDaily({ enabled, lastOfferDay: hub.dailyOfferDay, lessonDue: true, learningMode, busy, sinceStartMs: now - startedAt, now })) return false;
+  // Already found nothing due today: skip the read unless the library, the language or Learning mode changed.
+  const today = dayKey(now);
+  if (notDue && notDue.day === today && notDue.library === hub.library && notDue.lang === hub.trackLang && (notDue.learningMode || !learningMode)) return false;
   let entries: LangEntry[];
   try {
     entries = d.library ? await d.library() : hub.libraryLoaded ? hub.library : await langApi.list();
@@ -73,6 +88,7 @@ export async function checkDailyOffer(startedAt: number, d: DailyOfferDeps = {})
   const lang = hub.trackLang;
   const cur = useHub.getState();
   const lessonDue = dailyLessonDue({ entries, lang, snoozedUntil: cur.dailySnoozedUntil, doneDay: cur.dailyDoneDay }, now);
+  notDue = lessonDue ? null : { day: today, library: hub.library, lang, learningMode };
   if (!shouldOfferDaily({ enabled, lastOfferDay: cur.dailyOfferDay, lessonDue, learningMode, busy, sinceStartMs: now - startedAt, now })) return false;
   const lesson = buildDailyLesson(entries, lang, now);
   const { title, body } = offerText(lesson, langName(lang));

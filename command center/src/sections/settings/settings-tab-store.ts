@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { SETTINGS_TAB_EVENT, SETTINGS_TAB_KEY } from "./settings-tab";
+import { SETTINGS_SUB_KEY, SETTINGS_TAB_EVENT, SETTINGS_TAB_KEY } from "./settings-tab";
 
 /**
  * The open Settings tab (and each tab's open sub-tab), shared by the tab bar and the content
@@ -32,7 +32,7 @@ export const SUBTABS: Record<string, readonly { id: string; label: string }[]> =
   ],
 };
 
-export const SETTINGS_SUB_KEY = "cc.settings.sub";
+export { SETTINGS_SUB_KEY };
 
 /** True when `sub` is one of `tab`'s sub-tabs. Pure. */
 export const isSubOf = (tab: string, sub: unknown): sub is string => typeof sub === "string" && !!SUBTABS[tab]?.some((s) => s.id === sub);

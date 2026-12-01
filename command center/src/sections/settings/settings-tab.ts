@@ -10,6 +10,8 @@
  */
 export const SETTINGS_TAB_KEY = "cc.settings.tab";
 export const SETTINGS_TAB_EVENT = "cc-settings-tab";
+/** Each tab's chosen sub-tab, as JSON { [tab]: sub } (the store validates the ids on read). */
+export const SETTINGS_SUB_KEY = "cc.settings.sub";
 
 /** A deep link's event detail: the tab id alone (old callers) or the tab and a sub-tab id. */
 export type SettingsTabDetail = string | { tab: string; sub: string };
@@ -19,6 +21,22 @@ export function requestSettingsTab(tab: string, sub?: string): void {
     sessionStorage.setItem(SETTINGS_TAB_KEY, tab);
   } catch {
     /* private mode */
+  }
+  // The sub-tab is remembered too: a Settings view that mounts after the event (it was not open,
+  // or its chunk was still loading) reads it from storage on mount instead of losing it.
+  if (sub) {
+    try {
+      let subs: Record<string, unknown> = {};
+      try {
+        const raw = JSON.parse(sessionStorage.getItem(SETTINGS_SUB_KEY) ?? "{}") as unknown;
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) subs = raw as Record<string, unknown>;
+      } catch {
+        /* corrupt: start over */
+      }
+      sessionStorage.setItem(SETTINGS_SUB_KEY, JSON.stringify({ ...subs, [tab]: sub }));
+    } catch {
+      /* private mode */
+    }
   }
   const detail: SettingsTabDetail = sub ? { tab, sub } : tab;
   try {

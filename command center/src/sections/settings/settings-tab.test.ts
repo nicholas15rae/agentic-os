@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SETTINGS_TAB_EVENT, SETTINGS_TAB_KEY, requestSettingsTab } from "./settings-tab";
+import { SETTINGS_SUB_KEY, SETTINGS_TAB_EVENT, SETTINGS_TAB_KEY, requestSettingsTab } from "./settings-tab";
 
 /** Fix pass: "Manage modes…" must switch a Settings view that is already open on another tab. */
 describe("requestSettingsTab", () => {
@@ -17,14 +17,25 @@ describe("requestSettingsTab", () => {
     expect(events).toEqual([{ type: SETTINGS_TAB_EVENT, detail: "modes" }]);
   });
 
-  it("a sub-tab rides along as { tab, sub } (the tab alone is still what is stored)", () => {
-    const store = new Map<string, string>();
+  it("a sub-tab rides along as { tab, sub } and is remembered too (merged with other tabs' subs)", () => {
+    const store = new Map<string, string>([[SETTINGS_SUB_KEY, JSON.stringify({ appearance: "nav" })]]);
     const events: unknown[] = [];
-    vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => store.set(k, v) });
+    vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => store.set(k, v), getItem: (k: string) => store.get(k) ?? null });
     vi.stubGlobal("window", { dispatchEvent: (e: CustomEvent) => (events.push(e.detail), true) });
     requestSettingsTab("business", "ids");
     expect(store.get(SETTINGS_TAB_KEY)).toBe("business");
+    expect(JSON.parse(store.get(SETTINGS_SUB_KEY)!)).toEqual({ appearance: "nav", business: "ids" });
     expect(events).toEqual([{ tab: "business", sub: "ids" }]);
+  });
+
+  it("a corrupt sub-tab record is replaced, and a tab-only call leaves it alone", () => {
+    const store = new Map<string, string>([[SETTINGS_SUB_KEY, "not json"]]);
+    vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => store.set(k, v), getItem: (k: string) => store.get(k) ?? null });
+    vi.stubGlobal("window", { dispatchEvent: () => true });
+    requestSettingsTab("business", "coins");
+    expect(JSON.parse(store.get(SETTINGS_SUB_KEY)!)).toEqual({ business: "coins" });
+    requestSettingsTab("voice");
+    expect(JSON.parse(store.get(SETTINGS_SUB_KEY)!)).toEqual({ business: "coins" });
   });
 
   it("never throws without storage or a window", () => {

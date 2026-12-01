@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SUBTABS, applySettingsTabDetail, isSubOf, subOf, useSettingsTab } from "./settings-tab-store";
 
 describe("Settings sub-tabs (UI redesign Phase 1: nothing buried)", () => {
@@ -59,6 +59,22 @@ describe("Settings sub-tabs (UI redesign Phase 1: nothing buried)", () => {
     expect(subOf({}, "integrations")).toBe("os");
     expect(subOf({ integrations: "bogus" }, "integrations")).toBe("os");
     expect(subOf({}, "voice")).toBeNull();
+  });
+
+  it("a deep link made before Settings loads keeps its sub-tab (read from storage on mount)", async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => mem.set(k, v), getItem: (k: string) => mem.get(k) ?? null });
+    try {
+      // The deep link fires first, while the store module is not loaded (no listener yet).
+      const { requestSettingsTab } = await import("./settings-tab");
+      requestSettingsTab("business", "ids");
+      vi.resetModules();
+      const fresh = await import("./settings-tab-store");
+      expect(fresh.useSettingsTab.getState().tab).toBe("business");
+      expect(fresh.subOf(fresh.useSettingsTab.getState().sub, "business")).toBe("ids");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("deep-link event details: a string (old) or { tab, sub } (new); junk is ignored", () => {

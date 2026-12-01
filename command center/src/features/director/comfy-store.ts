@@ -203,6 +203,22 @@ export async function setPolicy(policy: ComfyPolicy): Promise<boolean> {
   }
 }
 
+/** Phone guard minutes (0 = off): while the phone is connected, no batch unloads Tony. */
+export async function setPhoneGuard(minutes: number): Promise<boolean> {
+  setBusy({ policy: true });
+  try {
+    const settings = await api.comfySettingsSet({ patch: { phoneGuardMinutes: Math.max(0, Math.round(minutes)) } });
+    set((s) => ({ status: s.status ? { ...s.status, settings } : s.status }));
+    refreshStatusSoon();
+    return true;
+  } catch (e) {
+    toast("Couldn't change the phone guard", errText(e), "error");
+    return false;
+  } finally {
+    setBusy({ policy: false });
+  }
+}
+
 const jobFor = (asset: MediaAsset): ComfyJob | undefined => (asset.generation ? get().jobs.find((j) => j.id === asset.generation!.comfyJobId) : undefined);
 
 /** Re-roll: the same params with a new seed (seed omitted, Rust picks one). Needs the source job for img2img templates. */

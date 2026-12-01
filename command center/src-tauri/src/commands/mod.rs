@@ -25,6 +25,7 @@ pub mod clihub;
 pub mod comfy_templates;
 pub mod comfy;
 pub mod compaction;
+pub mod remote_presence;
 pub mod devqueue;
 pub mod diagnostics;
 pub mod lease;

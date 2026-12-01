@@ -4,7 +4,7 @@ import { Card, Select } from "@/components/ui";
 import { useToasts } from "@/features/reminders/notify";
 import { api } from "./api";
 import type { ComfyPolicy } from "./contract";
-import { cancelJob, runNow, setPolicy, useComfy } from "./comfy-store";
+import { cancelJob, runNow, setPhoneGuard, setPolicy, useComfy } from "./comfy-store";
 import { POLICY_LABEL, capFinished, queueRows, runNowBlocker, type QueueDisplayInfo, type QueueRow } from "./comfy-ui";
 import { select, useDirector } from "./director-store";
 
@@ -19,6 +19,9 @@ export interface RenderQueueProps {
   onCancel: (row: QueueRow) => void; // export → api.renderCancel; comfy → cancelJob
   onRunNow: () => void;
   onPolicy: (p: ComfyPolicy) => void;
+  /** Phone guard minutes (null: this build doesn't report it, the picker hides). */
+  phoneGuard?: number | null;
+  onPhoneGuard?: (minutes: number) => void;
   onShowOutput: (assetId: string) => void; // select({kind:"asset"}) in the bin
 }
 
@@ -31,6 +34,9 @@ const TONE: Record<QueueDisplayInfo["tone"], string> = {
 };
 
 const POLICIES: ComfyPolicy[] = ["idle", "overnight", "manual"];
+/** Phone guard choices in minutes (0 = off). A saved value not in the list is shown as well. */
+export const PHONE_GUARD_CHOICES = [0, 5, 10, 30, 60, 240];
+export const phoneGuardLabel = (m: number): string => (m <= 0 ? "Phone guard off" : `Phone keeps Tony loaded · ${m} min`);
 
 /** Centre column, under GeneratePanel: the CPU export and this project's ComfyUI jobs. Null when empty. */
 export function RenderQueueView(p: RenderQueueProps) {
@@ -48,6 +54,22 @@ export function RenderQueueView(p: RenderQueueProps) {
               {POLICIES.map((x) => (
                 <option key={x} value={x}>
                   {POLICY_LABEL[x]}
+                </option>
+              ))}
+            </Select>
+          )}
+          {p.phoneGuard != null && p.onPhoneGuard && (
+            <Select
+              value={String(p.phoneGuard)}
+              disabled={p.busy.policy}
+              onChange={(e) => p.onPhoneGuard?.(Number(e.target.value))}
+              className="!h-8 !w-auto !py-0 fs-12 disabled:opacity-50"
+              aria-label="Phone guard"
+              title="While your phone used the PC in the last N minutes, no batch starts (it would unload Tony), and a phone request stops a running one so Tony is put back"
+            >
+              {[...new Set([...PHONE_GUARD_CHOICES, p.phoneGuard])].sort((a, b) => a - b).map((m) => (
+                <option key={m} value={m}>
+                  {phoneGuardLabel(m)}
                 </option>
               ))}
             </Select>
@@ -132,6 +154,8 @@ export function RenderQueue() {
       }}
       onRunNow={() => void runNow()}
       onPolicy={(x) => void setPolicy(x)}
+      phoneGuard={live?.settings.phoneGuardMinutes ?? null}
+      onPhoneGuard={(m) => void setPhoneGuard(m)}
       onShowOutput={(id) => select({ kind: "asset", id })}
     />
   );

@@ -111,6 +111,15 @@ describe("RenderQueueView", () => {
     expect(h).toContain("Only on Run now");
     expect(h).not.toMatch(/disabled=""[^>]*title="Start the ComfyUI batch now"/);
   });
+  it("the phone guard picker shows the saved minutes, and hides when the build doesn't report it", () => {
+    const rows = ui.queueRows("demo", null, [comfyJob()], comfyStatus());
+    const h = html(createElement(RenderQueueView, props(rows, { phoneGuard: 10, onPhoneGuard: noop })));
+    expect(h).toContain('aria-label="Phone guard"');
+    expect(h).toMatch(/<option value="10" selected="">Phone keeps Tony loaded · 10 min<\/option>/);
+    expect(h).toContain("Phone guard off");
+    expect(html(createElement(RenderQueueView, props(rows, { phoneGuard: 15, onPhoneGuard: noop })))).toContain("Phone keeps Tony loaded · 15 min");
+    expect(html(createElement(RenderQueueView, props(rows)))).not.toContain('aria-label="Phone guard"');
+  });
   it("Run now disabled with its reason; export row has a bar; done row links its output", () => {
     const rows = ui.queueRows("demo", { slug: "demo", jobId: "j-1", status: "running", pct: 30, etaSec: null, stage: "encoding" }, [comfyJob({ status: "done", outputs: [{ path: "p", filename: "f", kind: "image", assetId: "a-1", gen: gen() }] })], comfyStatus());
     const h = html(createElement(RenderQueueView, props(rows, { runNowBlocked: "Nothing queued" })));

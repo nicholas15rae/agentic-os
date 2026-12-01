@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, FileDown, Loader2, Mail, Plus, Printer, Send, Trash2, X } from "lucide-react";
 import { Card, Field, Input, Select, money } from "@/components/ui";
 import { cc, useCollection, type Item } from "@/lib/cc-api";
-import { cmd, isTauri } from "@/lib/platform";
+import { cmd, isDesktopApp } from "@/lib/platform";
 import { invoiceTotals, PAY_METHODS, type Invoice, type InvoiceLine } from "@/features/finance/types";
 import { useSettings } from "@/stores/settings";
 import { ensureProfiles, profileFor, useProfiles } from "@/features/business/profiles-store";
@@ -394,7 +394,7 @@ function EmailDraftCard({ inv, onClose, onDrafted }: { inv: Invoice; onClose: ()
   const [subject, setSubject] = useState(`Invoice ${inv.number}${b.name ? ` from ${b.name}` : ""}`);
   const [body, setBody] = useState(() => emailBody(inv, b));
   const [state, setState] = useState<{ s: "idle" | "working" | "done" | "error"; msg?: string }>({ s: "idle" });
-  const desktop = isTauri();
+  const desktop = isDesktopApp();
   return (
     <Card
       title={`Email ${inv.number} · Gmail draft`}

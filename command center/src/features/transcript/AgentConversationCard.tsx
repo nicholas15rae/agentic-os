@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, Loader2, MessagesSquare } from "lucide-react";
-import { isTauri } from "@/lib/platform";
+import { isDesktopApp } from "@/lib/platform";
 import { agentBadge } from "@/features/os/os-store";
 import { useSettings } from "@/stores/settings";
 import { ensureConv, loadBody, loadMore, loadPage, useTranscripts } from "./transcript-store";
@@ -77,7 +77,7 @@ export function AgentConversationCard({ convId, fallback }: { convId: string; fa
     if (show && !conv) void ensureConv(convId);
   }, [show, conv, convId]);
   if (!show) return null;
-  if (!conv || !isTauri()) return <p className="font-mono fs-11 text-teal">— {fallback}</p>;
+  if (!conv || !isDesktopApp()) return <p className="font-mono fs-11 text-teal">— {fallback}</p>;
   if (conv.parentConvId) return null;
   return (
     <div className="r-12 border border-teal/25 bg-teal/[0.04] px-3 py-2 fs-13" data-conv={convId}>

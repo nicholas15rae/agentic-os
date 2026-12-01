@@ -3,7 +3,7 @@ import { BookUser, Cable, Grid3x3, Inbox, MessageSquare, MessagesSquare, PhoneIn
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
-import { isTauri, type Platform } from "@/lib/platform";
+import { isTauri, type UiPlatform } from "@/lib/platform";
 import { isDesktopApp } from "@/stores/settings";
 
 /**
@@ -14,7 +14,7 @@ import { isDesktopApp } from "@/stores/settings";
  */
 export const COMMS_SURFACE = "comms";
 
-const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: { w: number; h: number }, compactOrder: number, platforms?: Platform[]): WidgetDefinition => ({
+const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: { w: number; h: number }, compactOrder: number, platforms?: UiPlatform[]): WidgetDefinition => ({
   id,
   title,
   description,

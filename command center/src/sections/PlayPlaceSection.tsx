@@ -4,7 +4,7 @@ import { Archive, BookMarked, Code2, Copy, Eye, Hammer, Lightbulb, Loader2, Maxi
 import { Card, Empty } from "@/components/ui";
 import { useCollection } from "@/lib/cc-api";
 import { gateway } from "@/lib/gateway";
-import { cmd, isTauri, type Idea, type PlayCard } from "@/lib/platform";
+import { cmd, isDesktopApp, type Idea, type PlayCard } from "@/lib/platform";
 import { xcmd } from "@/lib/native-ext";
 import { useSettings } from "@/stores/settings";
 import { ideaAction, runForIdea, stagingPath, usePipelines, type PipelineRun } from "@/features/os/pipeline-store";
@@ -127,7 +127,7 @@ export function PipelineBars({ showEmpty = false }: { showEmpty?: boolean } = {}
       title="Build runners"
       hint={runs.length ? `${runs.length} running` : "Recent runs"}
       action={
-        stale.length > 0 && isTauri() ? (
+        stale.length > 0 && isDesktopApp() ? (
           <button className="pill-glass !h-7 !px-2.5 fs-11" disabled={clearing} onClick={() => void clearStale()} title="Remove finished runs whose Staging Hub build already decided (kept in the Trash)">
             {clearing ? <Loader2 size={11} className="animate-spin" /> : <Archive size={11} />} Clear settled ({stale.length})
           </button>
@@ -174,12 +174,12 @@ function RunRow({ r }: { r: PipelineRun }) {
         {truth.note ?? (failed && r.error ? r.error : r.label)}
       </p>
       {ready && <StagingLink slug={r.slug} />}
-      {truth.canRetry && isTauri() && (
+      {truth.canRetry && isDesktopApp() && (
         <button onClick={() => void retryTask(r.id, r.title)} className="pill-glass !h-7 !px-3 fs-11">
           <RotateCcw size={11} /> Retry
         </button>
       )}
-      {isTauri() && <RunnerControls r={r} live={!ready && !failed} />}
+      {isDesktopApp() && <RunnerControls r={r} live={!ready && !failed} />}
       {!ready && !failed && (
         <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
           <div className="h-full rounded-full bg-gradient-to-r from-amber to-teal transition-[width] duration-500" style={{ width: `${r.pct}%` }} />
@@ -339,7 +339,7 @@ function LiveCardView({ card, compact, focused, onArchive, onDiscard }: { card: 
   const [target, setTarget] = useState<"designer" | "coder">("coder");
   const [busy, setBusy] = useState<string | null>(null);
   const [full, setFull] = useState(false);
-  const desktop = isTauri();
+  const desktop = isDesktopApp();
   const src = `${gw}/api/play-place/${card.id}/preview?v=${Math.round(card._updated ?? 0)}`;
 
   const act = async (label: string, desktopRun: () => Promise<unknown>, phonePayload: Record<string, unknown>) => {
@@ -488,7 +488,7 @@ export function IdeasLedger({ compact = false }: { compact?: boolean }) {
           <ShapeIdeaButton />
           <IdeasList compact={compact} />
         </>
-      ) : !isTauri() ? (
+      ) : !isDesktopApp() ? (
         <Empty>{devFixMode(false).message}</Empty>
       ) : (
         <Suspense fallback={<p className="py-3 text-center text-xs text-ink-3">Loading…</p>}>
@@ -588,12 +588,12 @@ function IdeasList({ compact }: { compact: boolean }) {
                     <Play size={11} /> {action === "rebuild" ? "Rebuild prototype" : i.status === "prototyping" || i.status === "failed" ? "Retry build" : "Run pipeline"}
                   </button>
                 )}
-                {action === "retry" && i.taskId && isTauri() && (
+                {action === "retry" && i.taskId && isDesktopApp() && (
                   <button onClick={() => void retryTask(i.taskId!, i.title)} className="pill-primary !h-7 !px-3 fs-11" title="Re-run the failed step (the earlier steps' work is kept)">
                     <RotateCcw size={11} /> Retry
                   </button>
                 )}
-                {action === "retry" && !isTauri() && (
+                {action === "retry" && !isDesktopApp() && (
                   <button
                     onClick={() => void requestPipeline(i.id, i.title, "general")}
                     disabled={solo}

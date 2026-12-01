@@ -11,7 +11,7 @@
  */
 import { collections } from "@/lib/cc-api";
 import { gateway } from "@/lib/gateway";
-import { cmd, isTauri, type FeedbackLevel } from "@/lib/platform";
+import { cmd, isDesktopApp, isTauri, type FeedbackLevel } from "@/lib/platform";
 import { useNav } from "@/stores/nav";
 import { useSettings } from "@/stores/settings";
 import { fireCue } from "@/features/cues/cue-runtime";
@@ -85,7 +85,7 @@ export async function runOsIntent(intent: OsIntent, channel?: string): Promise<O
  * store is loaded on demand so the System Map chunk stays out of the main bundle.
  */
 async function queueFixAction(title: string, source: "voice" | "typed"): Promise<OsIntentResult> {
-  if (!isTauri()) return { reply: "The dev queue lives in the desktop app." };
+  if (!isDesktopApp()) return { reply: "The dev queue lives in the desktop app." };
   try {
     const { queueFix } = await import("@/features/memmap/dev-queue");
     const t = await queueFix({ title, source });
@@ -101,7 +101,7 @@ async function queueFixAction(title: string, source: "voice" | "typed"): Promise
  * runs before its yes (and Rust refuses the run without `approved: true` anyway).
  */
 async function dispatchFixAction(query: string, channel: "voice" | "text"): Promise<OsIntentResult> {
-  if (!isTauri()) return { reply: "Claude Code fix runs start from the desktop app." };
+  if (!isDesktopApp()) return { reply: "Claude Code fix runs start from the desktop app." };
   try {
     const { dispatchFix, matchFix } = await import("@/features/memmap/dev-queue");
     const t = matchFix(await cmd("dev_task_list", {}), query);
@@ -119,7 +119,7 @@ async function dispatchFixAction(query: string, channel: "voice" | "text"): Prom
  * dock), so no confirmation card — and nothing is sent to Tony or any agent.
  */
 async function devTaskAction(kind: DevNoteKind, title: string, source: "voice" | "typed"): Promise<OsIntentResult> {
-  if (!isTauri()) return { reply: "The dev queue lives in the desktop app." };
+  if (!isDesktopApp()) return { reply: "The dev queue lives in the desktop app." };
   try {
     const ui = uiState({
       voiceState: useVoice.getState().state,
@@ -170,7 +170,7 @@ function workspaceAction(thread: WorkspaceId): OsIntentResult {
 }
 
 async function modelAction(query: string): Promise<OsIntentResult> {
-  if (!isTauri()) return { reply: "Model switching needs the desktop app." };
+  if (!isDesktopApp()) return { reply: "Model switching is on the desktop." };
   try {
     const models = await cmd("provider_models", { id: "lmstudio" });
     const id = resolveModel(query, models);
@@ -236,7 +236,7 @@ type AgentStatusIntent = Extract<OsIntent, { kind: "agent-status" }>;
 export async function agentStatusAction(i: AgentStatusIntent): Promise<OsIntentResult | null> {
   const voice = i.addressed && i.agent ? i.agent : undefined;
   try {
-    if (isTauri()) {
+    if (isDesktopApp()) {
       let r = await cmd("task_status", { agent: i.agent, slug: i.slug });
       // "status of my audition tracker": try the name without "my" too.
       for (const alt of i.slug ? slugCandidates(i.slug).slice(1) : []) if (!r.task_id) r = await cmd("task_status", { agent: i.agent, slug: alt });
@@ -263,7 +263,7 @@ const NARRATION_WORDS: Record<FeedbackLevel, string> = { 0: "off (toasts only)",
 
 /** "Narration off" / "narrate everything" / "quieter narration": os.json `feedback.sensitivity`. */
 async function narrationAction(i: Extract<OsIntent, { kind: "narration" }>): Promise<OsIntentResult> {
-  if (!isTauri()) return { reply: "Narration is set on the desktop app." };
+  if (!isDesktopApp()) return { reply: "Narration is set on the desktop app." };
   const cur = feedbackLevel(useOs.getState().cfg);
   const next = (i.level ?? Math.max(0, Math.min(3, cur + (i.step ?? 0)))) as FeedbackLevel;
   try {

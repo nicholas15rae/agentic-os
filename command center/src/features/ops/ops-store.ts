@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { isTauri, onNativeEvent } from "@/lib/platform";
+import { isDesktopApp, onNativeEvent } from "@/lib/platform";
 import { ocmd } from "./api";
 import { keepActive } from "./logic";
 import type { Business, ReviewDigestEvent, ReviewList } from "./types";
@@ -30,7 +30,7 @@ export const useOps = create<OpsState>()(
       error: null,
       loaded: false,
       refresh: async () => {
-        if (!isTauri()) return;
+        if (!isDesktopApp()) return;
         try {
           const { businesses } = await ocmd("business_list");
           set({ businesses, activeBusinessId: keepActive(get().activeBusinessId, businesses), error: null, loaded: true });
@@ -39,7 +39,7 @@ export const useOps = create<OpsState>()(
         }
       },
       refreshReview: async () => {
-        if (!isTauri()) return;
+        if (!isDesktopApp()) return;
         try {
           set({ review: await ocmd("review_list") });
         } catch (e) {
@@ -61,7 +61,7 @@ export function activeBusinessForTurn(): string | undefined {
 let booted = false;
 /** Load once and follow `review-digest` events (App boot). */
 export function bootOps(): void {
-  if (booted || !isTauri()) return;
+  if (booted || !isDesktopApp()) return;
   booted = true;
   void useOps.getState().refresh();
   void useOps.getState().refreshReview();

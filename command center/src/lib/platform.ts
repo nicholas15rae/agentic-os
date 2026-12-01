@@ -16,10 +16,16 @@ import type { Curiosity, DispatchPolicy, ModesView, TonyMode, Verbosity } from "
 import type { EngineSwitchView, FastPathSettings } from "@/features/engine/engine";
 import type { TonyFixes } from "@/features/honesty/tony-fixes";
 
-export type Platform = "desktop" | "pwa";
+import { isTauri } from "./platform-detect";
 
-export const isTauri = (): boolean =>
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export { isAndroidApp, isDesktopApp, isTauri, uiPlatform, UI_PLATFORMS, type UiPlatform } from "./platform-detect";
+
+/**
+ * Which shell this is, as a device label (brainstorm segments, reminder device ids, the
+ * `ui.<platform>` kv key). "desktop" here means any Tauri shell, the Android app too. For layouts,
+ * widgets and themes use `uiPlatform()`; for "PC-only" decisions use `isDesktopApp()`.
+ */
+export type Platform = "desktop" | "pwa";
 
 export const platform: Platform = isTauri() ? "desktop" : "pwa";
 

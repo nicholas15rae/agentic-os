@@ -3,7 +3,7 @@ import { BrainCircuit, HardDriveDownload, ListOrdered, Search } from "lucide-rea
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
-import { isTauri, type Platform } from "@/lib/platform";
+import { isTauri, type UiPlatform } from "@/lib/platform";
 
 /**
  * The Vault page on the shared layout system (AGENTS.md, "Everything Is Customizable"): the search
@@ -13,7 +13,7 @@ export const VAULT_SURFACE = "vault";
 
 type Size = { w: number; h: number };
 
-const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: Size, compactOrder: number, platforms?: Platform[], minSize: Size = { w: 3, h: 1 }): WidgetDefinition => ({
+const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: Size, compactOrder: number, platforms?: UiPlatform[], minSize: Size = { w: 3, h: 1 }): WidgetDefinition => ({
   id,
   title,
   description,

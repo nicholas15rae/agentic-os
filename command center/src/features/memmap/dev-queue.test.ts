@@ -13,7 +13,7 @@ const h = vi.hoisted(() => {
   return { cmd: vi.fn(), requestConfirmation: vi.fn(), toast: vi.fn(), ls, events: [] as string[] };
 });
 
-vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => true, onNativeEvent: async (e: string) => (h.events.push(e), () => undefined), platform: "desktop" }));
+vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => true, isDesktopApp: () => true, onNativeEvent: async (e: string) => (h.events.push(e), () => undefined), platform: "desktop" }));
 vi.mock("@/features/voice/voice-controller", () => ({ requestConfirmation: h.requestConfirmation }));
 vi.mock("@/features/reminders/notify", () => ({ useToasts: { getState: () => ({ push: h.toast }) } }));
 vi.mock("@/features/orchestrator/plan", () => ({

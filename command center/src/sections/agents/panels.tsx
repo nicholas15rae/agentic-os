@@ -3,7 +3,7 @@ import { Inbox, Library, MessagesSquare, PanelTop } from "lucide-react";
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
-import { isTauri, type Platform } from "@/lib/platform";
+import { isTauri, type UiPlatform } from "@/lib/platform";
 
 /**
  * The Agents page on the shared layout system (AGENTS.md, "Everything Is Customizable"): thread
@@ -11,7 +11,7 @@ import { isTauri, type Platform } from "@/lib/platform";
  */
 export const AGENTS_SURFACE = "agents";
 
-const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: { w: number; h: number }, compactOrder: number, platforms?: Platform[]): WidgetDefinition => ({
+const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: { w: number; h: number }, compactOrder: number, platforms?: UiPlatform[]): WidgetDefinition => ({
   id,
   title,
   description,

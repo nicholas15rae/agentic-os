@@ -96,7 +96,8 @@ mod tests {
 
     #[test]
     fn locked_hard_locked_and_step_up() {
-        let cfg = SecurityConfig::default();
+        let mut cfg = SecurityConfig::default();
+        cfg.session.stay_signed_in_while_away = false; // the classic timers (the away mode is below)
         let p = Policy::from_config(&cfg);
         let mut s = Sessions::default();
         assert!(decide_with(&cfg, false, &mut s, "security_status", None, 0.0).is_ok());
@@ -119,5 +120,43 @@ mod tests {
         let off = SecurityConfig { enabled: false, ..SecurityConfig::default() };
         assert!(decide_with(&off, false, &mut Sessions::default(), "finance_ledger_write", None, 0.0).is_ok());
         assert!(decide_with(&off, true, &mut Sessions::default(), "system_stats", None, 0.0).unwrap_err().starts_with("HARD_LOCKED"), "the failsafe works even with the layer off");
+    }
+
+    /// Item 8 (remote readiness): with the base session kept alive for hours while Nic is away,
+    /// every protected write still needs its OWN step-up, and phone activity never grants one.
+    #[test]
+    fn away_mode_keeps_the_session_but_every_step_up_is_still_required() {
+        let cfg = SecurityConfig::default();
+        assert!(cfg.session.stay_signed_in_while_away, "on by default");
+        let p = Policy::from_config(&cfg);
+        let mut s = Sessions::default();
+        s.unlock_pin(true, true, &p, 0.0, "s".into()).unwrap();
+        let later = 6.0 * 3600.0; // six hours out, no desktop input
+        assert!(decide_with(&cfg, false, &mut s, "system_stats", None, later).is_ok(), "still signed in");
+        s.touch_remote(&p, later, later);
+        for (cmd, module) in [("finance_ledger_write", "finance"), ("os_secret_set", "settings"), ("secret_set", "settings"), ("secret_delete", "settings"), ("gateway_token_rotate", "settings"), ("providers_update", "settings")] {
+            let e = decide_with(&cfg, false, &mut s, cmd, None, later).unwrap_err();
+            assert!(e.starts_with(&format!("STEP_UP_REQUIRED:{module}")), "{cmd}: {e}");
+        }
+        let privacy = json!({"patch": {"privacy": {"killSwitch": false}}});
+        assert!(decide_with(&cfg, false, &mut s, "os_config_update", Some(&privacy), later).unwrap_err().starts_with("STEP_UP_REQUIRED:settings"), "turning the kill switch off needs a step-up");
+        // A step-up taken earlier has lapsed by now (15 min unused) even though the session lives.
+        let mut s2 = Sessions::default();
+        s2.unlock_pin(true, true, &p, 0.0, "s".into()).unwrap();
+        s2.elevate("finance", true, &p, 1.0).unwrap();
+        assert!(decide_with(&cfg, false, &mut s2, "finance_ledger_write", None, 2.0).is_ok());
+        for t in [600.0, 1200.0, 1800.0] {
+            s2.touch_remote(&p, t, t);
+        }
+        assert!(decide_with(&cfg, false, &mut s2, "finance_ledger_write", None, 1801.0).unwrap_err().starts_with("STEP_UP_REQUIRED:finance"));
+        // The ID vault's PIN check still spends from the shared attempt counter and locks out.
+        let mut t = 1900.0;
+        for _ in 1..p.max_attempts {
+            assert!(matches!(s2.check_pin(false, &p, t), Err(super::super::session::Refusal::BadPin { .. })));
+            t += 600.0;
+        }
+        assert!(matches!(s2.check_pin(false, &p, t), Err(super::super::session::Refusal::LockedOut { .. })));
+        // The remote failsafe still wins over a kept session.
+        assert!(decide_with(&cfg, true, &mut s, "system_stats", None, later).unwrap_err().starts_with("HARD_LOCKED"));
     }
 }

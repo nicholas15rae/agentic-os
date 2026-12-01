@@ -7,6 +7,7 @@ import { handleInput, startListening } from "@/features/voice/voice-controller";
 import { accentHex, useQuickConfig } from "./config";
 import { exitQuick, takePendingAsk, useQuick } from "./quick-store";
 import { ensureLockscreenToken } from "./token";
+import { startTokenKeeper } from "@/features/lifecycle/token-keeper";
 
 /**
  * Lock-screen quick launch, in the unlocked app (MainApp): keep the Android side's copy of the
@@ -25,6 +26,10 @@ export function useQuickLaunch(): void {
   useEffect(() => {
     void ensureLockscreenToken();
   }, []);
+
+  // Remote readiness: keep the gateway tokens working while Nic is out (resume, back online and
+  // every 5 min), silently; "Pair this phone" only when the PC really signed this phone out.
+  useEffect(() => (isAndroidApp() ? startTokenKeeper() : undefined), []);
 
   const view = useQuick((s) => s.view);
   useEffect(() => {

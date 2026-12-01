@@ -193,6 +193,8 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Remote readiness 1/5/8 review: away-mode restart restore bounded to 24 h since the last desktop or phone activity (a snapshot left by quitting no longer signs back in forever; phone activity now saved into it); token keeper no longer re-mints the lock-screen token on a Keystore read error | remote/session-tokens-review | see branch | No |
+| Remote readiness 1/5/8: desktop stays signed in while away (setting, default on; step-ups, ID / Finance vaults keep their own timers); phone use counts as activity when it's off; phone token keeper (silent check on resume / 5 min, Pair this phone only on a real 401), GET /api/devices/me | remote/session-tokens | 89cbae7 | No |
 | Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
 | Unit 0 review: the phone's switch shows "unknown" (not a stale Lockdown / off) once a read fails or the gateway is down, and re-reads on mount and when the gateway is back; at 360 px the calm Online dot steps aside while the connection is fine so Tony's status pill (his stop) keeps its room; ConnectionPill tone class fixed (was glued to max-sm:px-0) | mobile/killswitch-review | see branch | No |
 | Section pass wave 2: "Just listen" mode (3b) | section-pass-just-listen â†’ claude/gabagoul-section-pass-e3ade8 | 9b8de92 | No |
@@ -341,6 +343,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **Remote readiness (remote/session-tokens):** merge, then rebuild the desktop app and the APK and restart the gateway (for /api/devices/me). Until then the live app still locks after 15 min idle / 60 min. Stay signed in is ON by default; turn it off in Settings > Security if you want the old timers. Then the 30-minute locked-screen test from the phone.
 - **Trading heartbeat (feat/trading-heartbeat-review, on top of feat/trading-heartbeat):** merge the review branch, then restart the gateway (starts the 5-minute checks and the route) and rebuild the app / APK (Heartbeat strip, "Trading health" notification category). It changes no strategy, rule, limit, mode or kill-switch setting.
 - **Phone kill switch (mobile/killswitch, review in mobile/killswitch-review):** at 360 px the top bar couldn't hold status pill + kill switch + connection dot + clock + Widgets (Tony's status pill fell to ~16-20 px on Command). The review picked the reversible option: below sm the calm Online dot hides while the connection is fine (it comes back for Slow / Reconnecting / Local cache / Blocked / Pair), giving the status pill ~48 px back (estimate ~65-70 px on Command, ~110 px elsewhere). It still gets squeezed while the connection pill shows. Say if you'd rather drop the clock temperature or show Widgets only while editing instead. Needs a look on the S22.
 - **Section pass wave 2 reports ready to read:** `docs/reports/startup-audit-2026-11-30.md` and `docs/reports/dev-drive-report-2026-11-30.md`. Read-only; nothing was removed. Every delete waits for your OK. The monthly dev-drive reminder starts only after a gateway restart.
@@ -479,6 +482,8 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| remote/session-tokens-review | cargo security:: 56/56, session 34/34, gate 75/75, timeout 13/13, presence 2/2 (new away-restore test); pytest remote_readiness + lockscreen 18/18; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
+| remote/session-tokens | cargo security:: 49/49 + id_vault 6/6; pytest remote_readiness + device_registry + security_layer + lockscreen 40/40; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | feat/trading-heartbeat-review | test_trading_heartbeat 30/30 + test_trading_watch (gateway Python); trading/.venv test_trading_rules + engines + heartbeat 189 pass (route test needs httpx there); vitest trading + notify 169/169; tsc clean. Live read-only smoke 13:47 ET: same line, no limit blocker (P&L 0, no positions) | worktree, 12-01 |
 | feat/trading-heartbeat | pytest -k trading 795 passed (27 new in test_trading_heartbeat.py); trading/.venv: rules/engines/health/desk/regressions/followups 251 pass, 1 route test needs httpx (passes with the gateway's Python); vitest src/features/trading + sections/trading + notify + settings 294/294; tsc clean. Live read-only smoke 13:32 ET: 7 symbols, data fresh (delayed feed), 0 signals, all "trend, breakout, volume" | worktree, 12-01 |
 | fix/trading-no-orders | pytest tests/test_trading*.py 744 passed, 3 skipped; 2 track-record route tests fail only in trading/.venv (no httpx), 17/17 pass with the gateway's Python; vitest src/features/trading 107/107; tsc clean | worktree, 12-01 |
@@ -576,20 +581,27 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 14:08 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 14:53 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `remote/session-tokens-review` | 5 | `5ca456e` 2026-12-01 fix(phone): token keeper no longer re-mints the lock-screen token o... | 1 files |
+| `remote/no-idle-unload-review` | 4 | `ac80dea` 2026-12-01 fix(presence): tests never write the real remote-presence.json | 3 files |
+| `remote/crash-watchdog` | 3 | `53f942b` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | clean |
+| `remote/crash-watchdog-review` | 3 | `53f942b` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | 3 files |
+| `remote/no-idle-unload` | 3 | `87df053` 2026-12-01 docs(status): remote readiness item 4, phone keeps Tony loaded | clean |
+| `remote/session-tokens` | 3 | `8b30753` 2026-12-01 docs(status): remote readiness 1/5/8 on remote/session-tokens | 1 files |
+| `remote/tws-check` | 1 | `ddad323` 2026-12-01 docs(trading): TWS auto-restart check: off (05:00 auto log-off), br... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `54e771f` 2026-12-01 docs(status): everything live on the desktop and the S22 (main b975c49)
 - `b975c49` 2026-12-01 docs(status): trading heartbeat merged, all suites green
 - `1cfc69a` 2026-12-01 Merge branch 'feat/trading-heartbeat-review' into claude/gabagoul-section-pass-e3ade8
 - `3489fda` 2026-12-01 docs(status): drop the BOM PowerShell added
 - `d352f4c` 2026-12-01 docs(status): fix pass 12-01 merged on the section-pass branch, all suites green
 - `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-section-pass-e3ade8
-- `f54fee6` 2026-12-01 Merge branch 'fix/duplicate-operations-mode-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

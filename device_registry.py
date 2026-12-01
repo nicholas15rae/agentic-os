@@ -199,6 +199,20 @@ def add_device(body: NewDevice, request: Request):
     return {"device": public(dev), "token": token}
 
 
+@router.get("/me")
+def whoami(request: Request):
+    """Remote readiness: the phone's silent token check (on resume and every few minutes). A
+    request that reaches here was accepted by the network lock, so the token is good; a revoked
+    or rotated one never gets here (401 from the middleware), which is the phone's cue to show
+    "Pair this phone". Says nothing secret: the device's own id, name, kind and scope."""
+    dev = getattr(request.state, "cc_device", None)
+    if dev is None:
+        host = (request.client.host if request.client else "") or ""
+        local = host in ("127.0.0.1", "::1", "localhost") or host.startswith("127.")
+        return {"ok": True, "id": "local" if local else None, "kind": "local" if local else None, "scope": None}
+    return {"ok": True, "id": dev.get("id"), "name": dev.get("name"), "kind": dev.get("kind") or ("shared" if dev.get("id") == "shared" else None), "scope": dev.get("scope")}
+
+
 @router.post("/lockscreen-token")
 def lockscreen_token(request: Request):
     """The phone (unlocked, with its full token) asks for its lock-screen token. Never with a

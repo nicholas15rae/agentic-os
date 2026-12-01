@@ -120,6 +120,10 @@ pub struct Status {
     pub elevation_max_minutes: f64,
     /// Section pass: an unlocked session survives an app restart (desktop).
     pub persist_across_restarts: bool,
+    /// Remote readiness: the base session stays signed in while Nic is away (desktop; step-ups
+    /// keep their own timers). The raw setting is `staySignedInSetting`.
+    pub stay_signed_in_while_away: bool,
+    pub stay_signed_in_setting: bool,
     pub now: f64,
 }
 
@@ -182,6 +186,8 @@ pub fn status(app: &AppHandle) -> Status {
         elevation_idle_minutes: cfg.elevation.idle_minutes,
         elevation_max_minutes: cfg.elevation.max_minutes,
         persist_across_restarts: cfg.persist_enabled(),
+        stay_signed_in_while_away: cfg.enabled && cfg.stay_signed_in(),
+        stay_signed_in_setting: cfg.session.stay_signed_in_while_away,
         now,
     }
 }
@@ -239,7 +245,10 @@ fn restore_session(app: &AppHandle, cfg: &config::SecurityConfig) {
     let Some(s) = super::persist::load(&dir) else { return };
     let p = Policy::from_config(cfg);
     let now = super::now();
-    match super::persist::refuse(&s, now, rt().epoch.load(Ordering::SeqCst), p.idle_s, p.reauth_s) {
+    // "Stay signed in while away": a crash or restart while Nic is out comes back signed in too,
+    // but only within a day of the last activity (a snapshot left by quitting doesn't live forever).
+    let (idle_s, reauth_s) = p.restore_windows();
+    match super::persist::refuse(&s, now, rt().epoch.load(Ordering::SeqCst), idle_s, reauth_s) {
         None => {
             if rt().sessions().restore(s.id.clone(), s.verified, s.activity) {
                 audit::log("session_restored", Severity::Info, Outcome::Success, None, "desktop", json!({ "verifiedAgoS": (now - s.verified) as u64, "idleS": (now - s.activity) as u64 }));
@@ -320,6 +329,7 @@ pub fn install(app: &AppHandle, repo: Option<PathBuf>, config_dir: &Path) {
 
 fn watch_loop(app: AppHandle) {
     let r = rt();
+    let mut presence_at = 0.0_f64;
     loop {
         std::thread::sleep(Duration::from_secs(1));
         let dir = super::dir();
@@ -353,11 +363,27 @@ fn watch_loop(app: AppHandle) {
         }
         // Idle / hourly auto-lock and elevation expiry.
         let p = policy();
-        let (locked, expired) = {
-            let mut s = r.sessions();
-            let locked = s.tick(&p, super::now());
-            (locked, s.take_expired())
+        // Remote readiness: the phone (any signed-in remote device) in use through the gateway
+        // counts as input for the base session's idle window. Read before the tick, so activity
+        // inside the window keeps the session; it never refreshes a step-up (`touch_remote`).
+        let now = super::now();
+        let remote = if now - presence_at >= super::presence::EVERY_S {
+            presence_at = now;
+            super::presence::read(&dir)
+        } else {
+            None
         };
+        let (locked, expired, moved) = {
+            let mut s = r.sessions();
+            let moved = remote.is_some_and(|at| s.touch_remote(&p, at, now));
+            let locked = s.tick(&p, super::now());
+            (locked, s.take_expired(), moved)
+        };
+        // Phone activity goes into the restart snapshot too (at most once a minute: the gateway
+        // writes lastSeen that often), so a crash while Nic is out still comes back signed in.
+        if moved && locked.is_none() {
+            persist_now(&app);
+        }
         for m in &expired {
             audit::log("elevation_expired", Severity::Info, Outcome::Info, Some(m), "desktop", json!({ "mode": "read-only" }));
         }
@@ -785,6 +811,9 @@ pub struct Timeouts {
     /// Stay unlocked across app restarts (None: leave the setting as it is).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persist_across_restarts: Option<bool>,
+    /// Remote readiness: stay signed in while away (None: leave the setting as it is).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_signed_in_while_away: Option<bool>,
 }
 
 /// `text` (security.config.json) with the four timeouts replaced, clamped like every load; every
@@ -798,6 +827,9 @@ pub fn with_timeouts(text: &str, t: &Timeouts) -> Result<(String, Timeouts), Str
     if let Some(p) = t.persist_across_restarts {
         session["persistAcrossRestarts"] = json!(p);
     }
+    if let Some(a) = t.stay_signed_in_while_away {
+        session["staySignedInWhileAway"] = json!(a);
+    }
     let elev = obj.entry("elevation").or_insert_with(|| json!({}));
     elev["idleMinutes"] = json!(t.elevation_idle_minutes);
     elev["maxMinutes"] = json!(t.elevation_max_minutes);
@@ -806,7 +838,7 @@ pub fn with_timeouts(text: &str, t: &Timeouts) -> Result<(String, Timeouts), Str
     // What Settings → Security may set (Section 24); the file loader alone stays a little wider.
     c.session.idle_lock_minutes = c.session.idle_lock_minutes.round().clamp(config::IDLE_LOCK_RANGE.0, config::IDLE_LOCK_RANGE.1);
     c.session.reauth_minutes = c.session.reauth_minutes.round().clamp(config::REAUTH_RANGE.0, config::REAUTH_RANGE.1);
-    let applied = Timeouts { idle_lock_minutes: c.session.idle_lock_minutes, reauth_minutes: c.session.reauth_minutes, elevation_idle_minutes: c.elevation.idle_minutes, elevation_max_minutes: c.elevation.max_minutes, persist_across_restarts: t.persist_across_restarts.map(|_| c.session.persist_across_restarts) };
+    let applied = Timeouts { idle_lock_minutes: c.session.idle_lock_minutes, reauth_minutes: c.session.reauth_minutes, elevation_idle_minutes: c.elevation.idle_minutes, elevation_max_minutes: c.elevation.max_minutes, persist_across_restarts: t.persist_across_restarts.map(|_| c.session.persist_across_restarts), stay_signed_in_while_away: t.stay_signed_in_while_away.map(|_| c.session.stay_signed_in_while_away) };
     // Store the clamped values, so the file says what is actually in force.
     v["session"]["idleLockMinutes"] = json!(applied.idle_lock_minutes);
     v["session"]["reauthMinutes"] = json!(applied.reauth_minutes);
@@ -995,7 +1027,7 @@ mod timeout_tests {
     #[test]
     fn timeouts_are_written_clamped_and_everything_else_is_kept() {
         let text = r#"{"enabled":true,"session":{"idleLockMinutes":15,"reauthMinutes":60},"elevation":{"idleMinutes":5,"maxMinutes":10,"allowCompanion":false},"pin":{"maxAttempts":7}}"#;
-        let want = Timeouts { idle_lock_minutes: 30.0, reauth_minutes: 120.0, elevation_idle_minutes: 15.0, elevation_max_minutes: 60.0, persist_across_restarts: Some(false) };
+        let want = Timeouts { idle_lock_minutes: 30.0, reauth_minutes: 120.0, elevation_idle_minutes: 15.0, elevation_max_minutes: 60.0, persist_across_restarts: Some(false), stay_signed_in_while_away: Some(false) };
         let (out, applied) = with_timeouts(text, &want).unwrap();
         assert_eq!(applied, want);
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -1004,12 +1036,15 @@ mod timeout_tests {
         assert_eq!(v["session"]["idleLockMinutes"], 30.0);
         // Out of range: clamped, and the file says what is in force.
         assert_eq!(v["session"]["persistAcrossRestarts"], false);
-        let wild = Timeouts { idle_lock_minutes: 999.0, reauth_minutes: 1.0, elevation_idle_minutes: 90.0, elevation_max_minutes: 5.0, persist_across_restarts: None };
+        assert_eq!(v["session"]["staySignedInWhileAway"], false);
+        let wild = Timeouts { idle_lock_minutes: 999.0, reauth_minutes: 1.0, elevation_idle_minutes: 90.0, elevation_max_minutes: 5.0, persist_across_restarts: None, stay_signed_in_while_away: None };
         let (out, applied) = with_timeouts(text, &wild).unwrap();
         assert_eq!((applied.idle_lock_minutes, applied.reauth_minutes, applied.elevation_idle_minutes), (120.0, 30.0, 30.0));
         assert!(applied.elevation_max_minutes >= applied.elevation_idle_minutes);
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v["session"]["idleLockMinutes"], 120.0);
+        assert!(v["session"].get("staySignedInWhileAway").is_none(), "None leaves the setting alone");
+        assert!(applied.stay_signed_in_while_away.is_none());
         // A missing file starts from the defaults.
         assert!(with_timeouts("", &want).is_ok());
         assert!(with_timeouts("not json", &want).is_err());

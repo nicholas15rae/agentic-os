@@ -54,6 +54,10 @@ export interface SecurityStatus {
   elevationMaxMinutes: number;
   /** Section pass: an unlocked session survives an app restart (desktop). */
   persistAcrossRestarts?: boolean;
+  /** Remote readiness: the base session stays signed in while away (desktop; in force now). */
+  staySignedInWhileAway?: boolean;
+  /** The saved setting (on by default), whether or not this device honours it. */
+  staySignedInSetting?: boolean;
   /** Rust's clock (unix seconds) when this status was taken. */
   now: number;
 }
@@ -101,6 +105,8 @@ export interface SessionTimeouts {
   elevationMaxMinutes: number;
   /** Stay unlocked across app restarts (omit to leave it as it is). */
   persistAcrossRestarts?: boolean;
+  /** Remote readiness: no idle lock or re-verify for the base session (omit to leave it as it is). */
+  staySignedInWhileAway?: boolean;
 }
 
 /** A desktop alert waiting in the gateway's companion inbox (`sig` empty = raised by the gateway). */

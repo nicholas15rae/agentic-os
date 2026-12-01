@@ -9,7 +9,8 @@
 //! "leave by" = start − ETA − a 15 min buffer (decision 45), rounded down to the minute. One bad
 //! address or route only marks that trip; the view never fails as a whole.
 //!
-//! Start point (desktop): `MAP_HOME` (env / repo .env), else a device fix under 500 m accuracy
+//! Start point (desktop): home from Settings → Integrations → Maps, else `MAP_HOME` (env / repo
+//! .env) (`maps::home_text`), else a device fix under 500 m accuracy
 //! (at most 30 min old, handed in by the widget), else the weather location the widget hands in,
 //! else Toronto city centre. The source is always reported.
 //!
@@ -460,8 +461,8 @@ where
         };
         match hit {
             Some(p) => return (TripOrigin { lat: p.lat, lng: p.lng, label: format!("Home, {}", p.label), source: "home" }, None),
-            None if net.is_ok() => note = Some("MAP_HOME in .env couldn't be found on the map"),
-            None => note = Some("MAP_HOME wasn't looked up (map lookups are off or not needed)"),
+            None if net.is_ok() => note = Some("The home address (Settings → Integrations → Maps, or MAP_HOME) couldn't be found on the map"),
+            None => note = Some("The home address wasn't looked up (map lookups are off or not needed)"),
         }
     }
     let note = note.map(String::from);
@@ -692,7 +693,7 @@ async fn refresh(state: &DispatchState, os: &OsState, bridge: &BridgeState, allo
     let cache = dir.join(maps::GEO_DISK_FILE);
     let now = now_ms();
     let p = Params { now_ms: now, horizon_h: hints.horizon_h.unwrap_or(HORIZON_H), buffer_min: hints.buffer_min.unwrap_or(BUFFER_MIN), words: load_words(&dir) };
-    let home = super::envfile::env_or_file(state, "MAP_HOME");
+    let home = maps::home_text(state).map(|(h, _)| h);
     let home_cached = home
         .as_deref()
         .filter(|h| maps::parse_latlng(h).is_none() && !h.trim().is_empty())
@@ -1105,7 +1106,7 @@ mod tests {
             // Blocked: no lookup, fall through, say why.
             let (o, note) = resolve_origin(&uncached, now, &Err(MAPS_KILLED.into()), &ok, &geo).await;
             assert_eq!(o.source, "device");
-            assert!(note.unwrap().contains("MAP_HOME wasn't looked up"));
+            assert!(note.unwrap().contains("home address wasn't looked up"));
             let killed = || Err::<(), String>(MAPS_KILLED.into());
             let _ = resolve_origin(&uncached, now, &Ok(()), &killed, &geo).await;
             assert_eq!(geo_log.lock().unwrap().len(), 1, "the kill re-check stops the home lookup too");

@@ -192,6 +192,10 @@ export interface NativeCommands {
   map_open_in_maps: { args: { lat: number; lng: number; stops?: MapPlace[] }; result: string };
   /** Live maps health (tiny OSRM probe, cached 60 s; `force` re-probes). */
   maps_status: { args: { force?: boolean }; result: MapsStatus };
+  /** Home + saved places set in Settings (21.6); MAP_HOME in .env stays the fallback for home. */
+  maps_places_get: { args: undefined; result: MapPlaces };
+  /** Replace home + saved places (validated in Rust; local file only, no network). */
+  maps_places_set: { args: { places: MapPlaces }; result: MapPlaces };
   /** Live Instagram status via `GET /me` (cached 60 s; `force` re-checks). Never returns the token. */
   instagram_status: { args: { force?: boolean }; result: InstagramStatus };
   instagram_refresh_token: { args: undefined; result: string };
@@ -764,7 +768,21 @@ export interface MapsStatus {
   status: "ok" | "error" | "off" | "blocked";
   detail: string;
   homeSet: boolean;
+  /** Where home comes from (21.6): Settings, MAP_HOME in .env, or the Toronto default. */
+  homeSource?: "settings" | "env" | "default";
   latencyMs: number | null;
+}
+/** One saved place (job site, studio…): Maps and Tony's route tools find it by name (maps.rs). */
+export interface MapSavedPlace {
+  name: string;
+  /** An address or "lat,lng". */
+  address: string;
+  kind: string;
+}
+/** Settings → Integrations → Maps (maps-places.json; `home` "" = MAP_HOME / Toronto apply). */
+export interface MapPlaces {
+  home: string;
+  places: MapSavedPlace[];
 }
 export interface InstagramStatus {
   status: "ok" | "error" | "missing" | "off" | "blocked";

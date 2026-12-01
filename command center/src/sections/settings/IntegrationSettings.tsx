@@ -12,6 +12,7 @@ import { igRemindDays, instagramBadge, instagramReconnect, mapsBadge, tokenExpir
 import { useSettings, type SettingsState } from "@/stores/settings";
 import { requestSettingsTab } from "./settings-tab";
 import { calendarRoute } from "@/features/integrations/calendar-route";
+import { MapPlacesEditor } from "./MapPlacesEditor";
 import { useLayout } from "@/core/widgets/layout-store";
 import { MAPS_WIDGET_ID, pageWithWidget } from "@/core/widgets/pages";
 import { useToasts } from "@/features/reminders/notify";
@@ -765,9 +766,9 @@ export function MapsCard() {
       </div>
       {server && <Toggle on={server.enabled} onChange={(v) => void setMcpEnabled("maps", v).then(() => refresh(true))} label="Maps tools on" hint="Off: Tony can't plan routes or look up addresses." />}
       <p className="mt-1 text-xs text-ink-3">
-        {status?.status === "error" ? `${status.detail} · ` : ""}Home for “how long to get to…”:{" "}
-        {status?.homeSet ? "MAP_HOME from .env" : "Toronto city centre — set MAP_HOME (address or “lat,lng”) in the repo-root .env"}. Routes show on the Maps widget.
+        {status?.status === "error" ? `${status.detail} · ` : ""}Routes show on the Maps widget, from home unless you say otherwise.
       </p>
+      <MapPlacesEditor status={status} onSaved={() => refresh(true)} />
       {out && <pre className={`well mt-2 max-h-40 overflow-auto whitespace-pre-wrap r-8 p-2 fs-11 ${out.ok ? "text-ink-2" : "text-alert"}`}>{out.text}</pre>}
     </Card>
   );

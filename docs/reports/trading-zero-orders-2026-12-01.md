@@ -34,7 +34,7 @@ Nothing is broken. Nothing that places orders was due before 15:45 ET.
 |---|---|
 | Kill switch | unlocked (`lock: null`), `agentHalted: false`, posture normal |
 | Mode | `FULL_AUTO` in state.json and in GET /desk (the UI matches) |
-| Port | PAPER, 127.0.0.1:7497, account DUR390047. LIVE 7496 is locked in code |
+| Port | PAPER, 127.0.0.1:7497, account DU…047 (paper). LIVE 7496 is locked in code |
 | Bridge | CONNECTED since 08:39:43 ET (client 11, read-only by design; orders go through the executor, client 13) |
 | Engine R | enabled, `blocked: null`, 0 entries today, hard limits valid, heartbeat fresh |
 | Risk caps | daily P&L 0.00, 0 positions, 0 open orders: no daily-loss, trades-per-day or open-position cap is hit |

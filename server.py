@@ -61,12 +61,23 @@ async def lifespan(app: FastAPI):
             print("System snapshots started")
         except Exception as e:
             print(f"System snapshots not available: {e}")
+        # Monthly dev drive cleanup report + reminder (read-only; never deletes anything).
+        try:
+            import dev_drive_api
+            dev_drive_api.start()
+        except Exception as e:
+            print(f"Dev drive report not available: {e}")
     yield
     if __name__ == "__main__":
         # A clean stop removes the run marker, so the next start isn't reported as a crash.
         try:
             import system_snapshots
             system_snapshots.stop()
+        except Exception:
+            pass
+        try:
+            import dev_drive_api
+            dev_drive_api.stop()
         except Exception:
             pass
     if _scheduler_instance:
@@ -124,6 +135,11 @@ app.include_router(net_api.router)
 import system_snapshots  # noqa: E402
 
 app.include_router(system_snapshots.router)
+
+# Dev drive cleanup report (dev_drive_api.py): GET /api/dev-drive/report, read-only.
+import dev_drive_api  # noqa: E402
+
+app.include_router(dev_drive_api.router)
 
 # Maps: the PC's trips snapshot for the phone, refresh requests, "send to phone" hand-offs (own
 # queue and WebSocket, never the comms outbox).

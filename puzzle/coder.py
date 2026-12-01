@@ -255,7 +255,14 @@ class OpencodeCoder:
                             "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1",
                             "OPENCODE_DISABLE_PROJECT_CONFIG": "1"})
         r = run_cmd(self.argv(pf), ctx.worktree, int(self.cfg.timeout_s), env=env)
-        note = r.summary() if not r.ok else "opencode finished"
+        # keep what opencode said: a run that exits 0 but edits nothing (a model whose tool calls
+        # don't parse) otherwise leaves no trace of why
+        out_file = ctx.work_dir / f"opencode-attempt-{ctx.attempt}.log"
+        try:
+            out_file.write_text(r.output, encoding="utf-8")
+        except OSError:
+            pass
+        note = r.summary() if not r.ok else f"opencode finished (output: {out_file})\n{r.output[-300:]}"
         return CoderResult(r.ok, note + ("\n" + r.output[-2000:] if not r.ok else ""), len(prompt), r.seconds,
                            timed_out=r.timed_out)
 

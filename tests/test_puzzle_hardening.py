@@ -198,11 +198,14 @@ class CoderSandboxTests(unittest.TestCase):
         def fake_run(argv, cwd, timeout, env=None, **kw):
             from puzzle.referee import CmdResult
             seen["env"] = env
-            return CmdResult(argv, 0, "", 0.1)
+            return CmdResult(argv, 0, '{"type":"text","text":"I would write the file now"}', 0.1)
         with tempfile.TemporaryDirectory() as d, mock.patch("puzzle.coder.run_cmd", fake_run):
             work = Path(d) / "work"
             (Path(d) / "wt").mkdir()
-            oc.run(CoderContext(spec(), Path(d) / "wt", 1, "", [], work))
+            res = oc.run(CoderContext(spec(), Path(d) / "wt", 1, "", [], work))
+            # exit 0 with no edits must still leave a trace of what opencode said
+            self.assertIn("I would write the file now", res.note)
+            self.assertIn("I would write", (work / "opencode-attempt-1.log").read_text(encoding="utf-8"))
         self.assertEqual(seen["env"]["OPENCODE_CONFIG_DIR"], str(work))
         self.assertEqual(seen["env"]["XDG_CONFIG_HOME"], str(work))
         # nothing fetched or downloaded: no models.dev catalogue, no language servers / formatters

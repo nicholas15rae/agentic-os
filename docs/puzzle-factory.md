@@ -186,8 +186,12 @@ dropped even when allowed.
   (`external_directory`; `--auto` approves anything not explicitly denied) and has no MCP
   servers. `OPENCODE_CONFIG_DIR` and `XDG_CONFIG_HOME` point at the job's work folder, so the
   user's global opencode config, MCP servers and plugins are not merged in (checked with
-  `opencode debug config`). The fence still checks every change. Not yet tried end to end with a
-  live local model.
+  `opencode debug config --standalone`; without `--standalone` it answers from the shared
+  background service and shows that service's config). Nothing is fetched or downloaded:
+  `lsp` and `formatter` are off (opencode would otherwise download language servers) and
+  `OPENCODE_DISABLE_MODELS_FETCH`, `_CLAUDE_CODE` and `_PROJECT_CONFIG` are set. What opencode
+  printed is kept in `data/puzzle/work/<job>/opencode-attempt-<n>.log`. The fence still checks
+  every change. Tried once live (see "Live runs" below): it exited 0 without editing anything.
 - **aider:** a wrapper that runs only if `aider` is on PATH. It isn't installed, and the factory
   never installs anything. Without it, a job is flagged at once with "aider is not on PATH".
   `--yes-always` would also approve shell commands the model suggests, so the wrapper passes
@@ -228,9 +232,22 @@ from a crashed run first, but only if that pid's program is still `llama-server`
 - `run --serve` starts it only when the queue has work and always stops it afterwards, so nothing
   stays loaded.
 
-No small text GGUF is on disk yet (only Tony's 9B and vision projectors). Pick one, for example a
-Qwen2.5-Coder 1.5B/3B instruct GGUF, put it on D:, and set `gguf` in `coder.json`. The factory
-never downloads anything.
+Coder GGUFs on disk (2026-11-30): `D:\LM Studio\lmstudio-community\` has Qwen2.5-Coder-7B-Instruct
+Q4_K_M (4.5 GB), deepseek-coder-6.7B-kexer (a Kotlin tune) and Qwen2.5-Coder-14B. There is no coder
+of 3B or less. The 7B on CPU (8 threads): about 28 s to load, about 50 tokens/s prompt, 5 tokens/s
+output. A 1.5B/3B coder would be several times faster; the factory never downloads one itself.
+
+## Live runs
+
+**2026-11-30, Mortadella, CPU only** (`puzzle/specs/passes/human_bytes.json`, Qwen2.5-Coder-7B):
+- builtin: 3 attempts of about 160 to 185 s each, all failed the same way (an off-by-one unit loop:
+  `human_bytes(1024)` gave `1.0 MiB`). At temperature 0.2 the model repeated its answer despite the
+  error feedback. Flagged; branch `puzzle/human-bytes-20261130-0de6`.
+- opencode: one attempt, 286 s, exited 0 and edited nothing (the 7B's tool calls didn't land).
+  Flagged with no commit.
+- No GPU use: the server logged "no CUDA-capable device", no new compute app appeared, and the
+  llama-server was gone afterwards. The run found and fixed: lock patterns refused by the
+  validator, `\r\r\n` in reports, BOM'd specs refused, opencode network fetches.
 
 ## 8. Morning report
 
@@ -261,4 +278,6 @@ time.
 
 - A puzzle node on the desktop's arbiter whiteboard, and a dedicated Tony-turn busy endpoint.
 - Locking passed modules across jobs automatically. For now, the spec author lists them in `locked`.
-- Picking between opencode and aider after a real test, and the first real item from the passes list.
+- Picking between opencode and aider (opencode with a 7B on CPU didn't edit anything; aider isn't
+  installed). A first real spec exists (`puzzle/specs/passes/human_bytes.json`) but hasn't passed yet.
+- Raising the temperature on retries, so a small model doesn't repeat the same wrong answer.

@@ -238,7 +238,8 @@ export function matchFastPath(line: string, o: MatchOpts): FastMatch | null {
     const h = BUILTIN_INDEX.get(n) ?? BUILTIN_INDEX.get(raw);
     if (h) return { handler: h, source: "builtin", phrase: n };
   }
-  if (o.fuzzyLearned) {
+  // A send / pay / trade-looking line is never a "variation": it goes to Tony and his card.
+  if (o.fuzzyLearned && !FORBIDDEN_PHRASE.test(n) && !FORBIDDEN_PHRASE.test(raw)) {
     const hits = usable.filter((c) => c.learned && isVariation(n, keyOf(c.phrase)));
     const targets = new Set(hits.map((c) => `${c.target}|${c.reply ?? ""}`));
     if (hits.length && targets.size === 1) return cueMatch(hits[0], n);
@@ -274,7 +275,7 @@ const NEGATION = /(?:^| )(?:not|no|dont|never|cant|wont|stop|cancel|without|off)
 
 /**
  * Is the normalised `line` a close variation of the normalised `phrase`? Either the whole line is
- * within a small edit distance (about one per eight characters: Whisper spellings), or the content
+ * within a small edit distance (one per 12 characters of the phrase, minimum 1: Whisper spellings), or the content
  * words (filler dropped) match one-to-one, each within one edit for words of 5+ letters. Never
  * across a negation, never more than two words longer or shorter.
  */

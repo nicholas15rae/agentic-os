@@ -19,6 +19,7 @@ import { DEFAULT_ROUTING_CONFIG } from "@/features/dispatcher/router";
 import type { CueWidget } from "@/features/cues/types";
 import { fastCueCtx, fastCueDoc } from "@/features/cues/fast-cue-doc";
 import { matchFastPath, validateFastCue, type FastHandlerId } from "./fast-path";
+import { styleSlang } from "./fast-path-live";
 import {
   appendLog,
   emptyStats,
@@ -124,7 +125,7 @@ function taken(phrase: string): boolean {
       .snapshot<CueWidget>("cues")
       .filter((c) => c.fast && !c._deleted)
       .map((c) => ({ id: c.id, ...c.fast! }));
-    return !!matchFastPath(phrase, { builtins: true, userCuesOn: true, userCues: cues, names: names(), fuzzyLearned: true });
+    return !!matchFastPath(phrase, { builtins: true, userCuesOn: true, userCues: cues, names: names(), slang: styleSlang(), fuzzyLearned: true });
   } catch {
     return false;
   }

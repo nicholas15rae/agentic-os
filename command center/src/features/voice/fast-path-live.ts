@@ -37,10 +37,14 @@ export function matchFastLine(line: string): FastMatch | null {
   const st = useSettings.getState();
   const names = [st.osName || "Tony", ...(st.wakeWords ?? [])];
   // Learned cues (section pass): the style library's slang / nicknames, and close variations.
-  const lib = (st as { styleLibrary?: { slang?: SlangEntry[]; nicknames?: SlangEntry[] } }).styleLibrary;
   const lc = (st as { learnedCues?: { fuzzy?: boolean } }).learnedCues;
-  const slang = [...(lib?.slang ?? []), ...(lib?.nicknames ?? [])];
-  return matchFastPath(line, { builtins: s.builtins, userCuesOn: s.userCues, userCues: s.userCues ? userFastCues() : [], names, slang, fuzzyLearned: s.userCues && lc?.fuzzy !== false });
+  return matchFastPath(line, { builtins: s.builtins, userCuesOn: s.userCues, userCues: s.userCues ? userFastCues() : [], names, slang: styleSlang(), fuzzyLearned: s.userCues && lc?.fuzzy !== false });
+}
+
+/** The style library's slang and nicknames, as whole-word rewrites before cue matching. */
+export function styleSlang(): SlangEntry[] {
+  const lib = (useSettings.getState() as { styleLibrary?: { slang?: SlangEntry[]; nicknames?: SlangEntry[] } }).styleLibrary;
+  return [...(lib?.slang ?? []), ...(lib?.nicknames ?? [])];
 }
 
 /**

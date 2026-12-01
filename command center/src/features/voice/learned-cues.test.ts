@@ -178,6 +178,13 @@ describe("fast-path: variation matching for learned cues", () => {
     expect(matchFastPath("whats the damage", o([learned("whats the damages", "open.finance"), learned("whats the damage then", "open.trading")]))).toBeNull();
   });
 
+  it("a send / pay / trade-looking variation is never answered by a learned cue (it goes to Tony)", () => {
+    const cues = [learned("spend report for today", "open.finance")];
+    expect(isVariation("send report for today", "spend report for today")).toBe(true); // close by edit distance…
+    expect(matchFastPath("send report for today", o(cues))).toBeNull(); // …but a send line falls through
+    expect(matchFastPath("spend report for today", o(cues))).toMatchObject({ handler: "open.finance", source: "learned" });
+  });
+
   it("an exact built-in still wins over a learned variation", () => {
     expect(matchFastPath("what time is it", o([learned("what time is it now", "open.command")]))).toMatchObject({ handler: "time", source: "builtin" });
   });

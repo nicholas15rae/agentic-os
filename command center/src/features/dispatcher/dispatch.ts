@@ -224,8 +224,9 @@ export function postRefused(e: unknown): boolean {
 }
 
 /** The inbox kinds the phone posts and waits on (`command`: a memory decision, `sendMemoryDecision`;
- * `action`: an approved confirmation card, `sendApprovedAction`). */
-export type InboxKind = "turn" | "task" | "pipeline" | "command" | "action";
+ * `action`: an approved confirmation card, `sendApprovedAction`; `director`: one Director Suite
+ * command the desktop runs for the phone, features/director/remote.ts). */
+export type InboxKind = "turn" | "task" | "pipeline" | "command" | "action" | "director";
 
 /** Queue an inbox item for the desktop; resolves with the gateway's answer: the queue id and (newer
  * gateways) the desktop's liveness, as GET reports it. */

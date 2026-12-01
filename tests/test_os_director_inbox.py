@@ -1,0 +1,101 @@
+"""The phone's Director Suite calls (os_queue kind `director`).
+
+The Android app's Rust side runs on the phone, where the Director's projects and model don't exist,
+so the phone's Director page queues each JSON command as {cmd, args} for the desktop to run
+(pipeline.rs InboxAction::Director). Only an allowlist of planning / bookkeeping commands passes;
+rendering, final approval, path ingest and file reveal never do. Gateway Tony never takes one.
+
+Run with: python -m pytest tests/test_os_director_inbox.py -q -p no:cacheprovider
+"""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+from fastapi import HTTPException
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_os_inbox import GatewayCase  # noqa: E402
+
+import gateway_tony as gt  # noqa: E402
+import os_api  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+CREATE = {"cmd": "media_project_create", "args": {"title": "Self-tape: Sam"}}
+
+
+def refused(payload) -> int:
+    try:
+        os_api._validate_director_payload(payload)
+    except HTTPException as e:
+        return e.status_code
+    return 0
+
+
+class DirectorPayloadTests(unittest.TestCase):
+    def test_the_start_flow_commands_pass(self):
+        for p in (
+            CREATE,
+            {"cmd": "media_projects"},
+            {"cmd": "media_project_get", "args": {"slug": "self-tape-sam"}},
+            {"cmd": "media_manifest_save", "args": {"slug": "self-tape-sam", "manifest": {"revision": 1}}},
+            {"cmd": "media_project_update", "args": {"slug": "self-tape-sam", "brief": {"idea": "x"}}},
+            {"cmd": "director_turn", "args": {"req": {"text": "Draft a shot list", "history": [], "context": "", "streamId": "s"}}},
+        ):
+            self.assertEqual(refused(p), 0, p)
+
+    def test_renders_approvals_paths_and_unknown_shapes_are_refused(self):
+        for p in (
+            {"cmd": "media_render_execute", "args": {"slug": "a", "planId": "p"}},
+            {"cmd": "media_approve_final", "args": {"slug": "a", "renderIds": []}},
+            {"cmd": "media_ingest_paths", "args": {"slug": "a", "paths": ["C:\\Users"], "role": "footage"}},
+            {"cmd": "media_reveal", "args": {"path": "C:\\"}},
+            {"cmd": "media_manifest_restore", "args": {"slug": "a"}},
+            {"cmd": "comfy_enqueue", "args": {}},
+            {"cmd": "trading_place_order", "args": {}},
+            {"cmd": 5},
+            {},
+            {"cmd": "media_projects", "args": "slug"},
+            {**CREATE, "extra": True},
+        ):
+            self.assertEqual(refused(p), 400, p)
+
+    def test_director_is_a_short_lived_kind_gateway_tony_never_takes(self):
+        self.assertIn("director", os_api._QUEUE_KINDS)
+        self.assertEqual(os_api.QUEUE_TTL["director"], 300.0)
+        self.assertFalse(gt.eligible("director", CREATE))
+        self.assertFalse(gt.eligible("director", {"text": "draft me a shot list"}))
+
+    def test_the_desktop_keeps_the_same_allowlist(self):
+        rust = (ROOT / "command center" / "src-tauri" / "src" / "commands" / "director_remote.rs").read_text(encoding="utf-8")
+        block = re.search(r"PHONE_DIRECTOR_CMDS: \[&str; \d+\] = \[(.*?)\];", rust, re.S)
+        self.assertIsNotNone(block)
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"', block.group(1))), set(os_api.DIRECTOR_PHONE_CMDS))
+        ts = (ROOT / "command center" / "src" / "features" / "director" / "remote.ts").read_text(encoding="utf-8")
+        block = re.search(r"PHONE_DIRECTOR_CMDS = \[(.*?)\] as const", ts, re.S)
+        self.assertIsNotNone(block)
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"', block.group(1))), set(os_api.DIRECTOR_PHONE_CMDS))
+
+
+class DirectorPostTests(GatewayCase):
+    def test_post_queues_a_director_call_and_refuses_a_render(self):
+        before = self.iso.sql("SELECT COUNT(*) n FROM os_queue WHERE kind='director'")[0]["n"]
+        s, d = self.api("POST", "/api/os/inbox", {"kind": "director", "payload": CREATE})
+        self.assertEqual((s, d.get("status")), (200, "pending"), d)
+        row = self.iso.sql("SELECT kind, status FROM os_queue WHERE id=?", (d["id"],))[0]
+        self.assertEqual((row["kind"], row["status"]), ("director", "pending"))
+        s, d = self.api("POST", "/api/os/inbox", {"kind": "director", "payload": {"cmd": "media_render_execute", "args": {}}})
+        self.assertEqual(s, 400, d)
+        self.assertEqual(self.iso.sql("SELECT COUNT(*) n FROM os_queue WHERE kind='director'")[0]["n"], before + 1)
+
+    def test_a_turn_with_a_big_context_fits_but_not_past_the_cap(self):
+        ctx = "x" * (os_api._PAYLOAD_MAX + 1000)
+        s, d = self.api("POST", "/api/os/inbox", {"kind": "director", "payload": {"cmd": "director_turn", "args": {"req": {"text": "go", "history": [], "context": ctx, "streamId": "s"}}}})
+        self.assertEqual(s, 200, d)
+        huge = "x" * (os_api._DIRECTOR_PAYLOAD_MAX + 10)
+        s, d = self.api("POST", "/api/os/inbox", {"kind": "director", "payload": {"cmd": "director_turn", "args": {"req": {"text": "go", "history": [], "context": huge, "streamId": "s"}}}})
+        self.assertEqual(s, 413, d)
+
+
+if __name__ == "__main__":
+    unittest.main()

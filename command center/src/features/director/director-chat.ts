@@ -17,9 +17,15 @@ import type { AssetTranscriptLines, DirectorAction, DirectorTurnRequest } from "
 import { extractActionBlocks, parseDirectorActions } from "./actions";
 import { buildDirectorContext } from "./context";
 import { styleLineFor } from "./style";
+import { withTimeout } from "./with-timeout";
 import { applyDirectorActionsReport, AUTO_FIX_SHOWN, AUTO_FIX_TAG, isAutoFixLine, setBriefIdea, useDirector, type ChatMsg } from "./director-store";
 
 export const HISTORY_TURNS = 10;
+/** The page stops waiting for a Director turn after this (the PC's own model call caps at 120 s;
+ * the phone's wait for the PC at 180 s), so the chat never spins forever. */
+export const TURN_TIMEOUT_MS = 200_000;
+export const TURN_TIMEOUT_MESSAGE = "it took too long to answer. Try again.";
+export const NO_REPLY_TEXT = "The Director sent no reply. Try again.";
 /** How a page-sent auto-fix line reads in model history: it is the app speaking, not Nic. */
 export const AUTO_FIX_HISTORY_LABEL = "(sent by the app, not Nic)";
 
@@ -183,11 +189,13 @@ async function runTurn(slug: string, body: string, opts: RunOpts): Promise<(Turn
   });
 
   const req = directorRequest(body, history, buildDirectorContext(project, assets, manifest, review, transcripts, style), streamId);
+  // A failed turn Nic sent can be sent again from its bubble; an automatic fix is never retried.
+  const retry = opts.autoFix ? undefined : body;
   try {
-    const r = await api.turn({ req });
+    const r = await withTimeout(api.turn({ req }), TURN_TIMEOUT_MS, TURN_TIMEOUT_MESSAGE);
     const answer = (r.answer || buffered).trim();
     if (!answer) {
-      patchMsg(replyId, { text: "(no reply)", streaming: false });
+      patchMsg(replyId, { text: NO_REPLY_TEXT, streaming: false, retry });
       return null;
     }
     if (st().slug !== slug) return null;
@@ -205,7 +213,7 @@ async function runTurn(slug: string, body: string, opts: RunOpts): Promise<(Turn
     }
     return { replyId, ...turnProblems(answer, parsed.errors, report.refusals, report.refusedTypes) };
   } catch (e) {
-    patchMsg(replyId, { text: `The Director couldn't answer: ${e instanceof Error ? e.message : String(e)}`, streaming: false, errors: undefined });
+    patchMsg(replyId, { text: `The Director couldn't answer: ${e instanceof Error ? e.message : String(e)}`, streaming: false, errors: undefined, retry });
     return null;
   } finally {
     off();

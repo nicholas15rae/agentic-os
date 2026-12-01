@@ -67,6 +67,7 @@ pub mod maps;
 pub mod market;
 pub mod mcp;
 pub mod director;
+pub mod director_remote;
 pub mod director_reports;
 pub mod director_style;
 pub mod scene_reader;

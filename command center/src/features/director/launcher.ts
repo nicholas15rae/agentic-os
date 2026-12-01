@@ -21,7 +21,10 @@ export async function startFromPreset(id: LauncherPresetId, title: string): Prom
   if (!(await flushSave())) return false;
   if (!(await updateProject({ brief: presetBrief(p, name) }))) return false;
   if (useDirector.getState().slug !== project.slug) return false;
-  return sendDirectorTurn(p.firstLine);
+  // Not awaited: the project is open now, and the Director's reply (up to two minutes on a local
+  // model) streams into its chat and fills the shot list there, with its own error and Retry.
+  void sendDirectorTurn(p.firstLine);
+  return true;
 }
 
 /** Nic's "Plan versions" click (versions on demand): the picked platforms join the outputs, the

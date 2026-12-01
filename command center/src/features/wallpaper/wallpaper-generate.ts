@@ -69,13 +69,25 @@ export function wallpaperPrompt(o: { scene: string; style: string; atmosphere?: 
   return parts.join(", ").slice(0, 2000);
 }
 
-/** Pending jobs that finished with an image, and the ones that ended without one. Pure. */
-export function finishedJobs(pending: readonly string[], jobs: readonly Pick<ComfyJob, "id" | "status" | "outputs">[]): { done: Pick<ComfyJob, "id" | "status" | "outputs">[]; ended: string[] } {
+/**
+ * Pending jobs that finished with an image, and the ones that ended without one. Pure.
+ * `complete`: `jobs` is the whole queue file (comfy_queue_get). The queue never prunes an
+ * unfinished job (comfy.rs prune), so a pending id missing from it was cleared or pruned: ended.
+ * A partial list (one queue event) can't tell, so a missing id is left pending.
+ */
+export function finishedJobs(
+  pending: readonly string[],
+  jobs: readonly Pick<ComfyJob, "id" | "status" | "outputs">[],
+  complete = false,
+): { done: Pick<ComfyJob, "id" | "status" | "outputs">[]; ended: string[] } {
   const done: Pick<ComfyJob, "id" | "status" | "outputs">[] = [];
   const ended: string[] = [];
   for (const id of pending) {
     const j = jobs.find((x) => x.id === id);
-    if (!j) continue;
+    if (!j) {
+      if (complete) ended.push(id);
+      continue;
+    }
     if (j.status === "done" && j.outputs.some((o) => o.kind === "image")) done.push(j);
     else if (j.status === "done" || j.status === "failed" || j.status === "cancelled") ended.push(id);
   }
@@ -132,16 +144,46 @@ export async function generateWallpaper(o: { scene: string; atmosphere?: Atmosph
   return job;
 }
 
+/** The import running now, and whether another call came in while it ran. */
+let importing: Promise<number> | null = null;
+let importAgain = false;
+
 /**
  * Bring finished renders into the wallpaper library (Home). Reads the queue; the images are read
- * from the project folder through the asset protocol. Safe to call repeatedly.
+ * from the project folder through the asset protocol. Safe to call repeatedly and concurrently:
+ * one import runs at a time (a call during it gets that run, plus one follow-up run so a job that
+ * finished meanwhile isn't missed), so the same render is never added twice.
  */
-export async function importFinished(jobs?: readonly ComfyJob[]): Promise<number> {
+export function importFinished(jobs?: readonly ComfyJob[]): Promise<number> {
+  if (importing) {
+    importAgain = true;
+    return importing;
+  }
+  const run = async (): Promise<number> => {
+    let total = 0;
+    try {
+      let list = jobs;
+      do {
+        importAgain = false;
+        total += await importOnce(list);
+        list = undefined; // a follow-up reads the whole queue again
+      } while (importAgain);
+      return total;
+    } finally {
+      importing = null;
+      importAgain = false;
+    }
+  };
+  importing = run();
+  return importing;
+}
+
+async function importOnce(jobs?: readonly ComfyJob[]): Promise<number> {
   const pending = useWallpaperGen.getState().pending;
   if (!pending.length) return 0;
   const { api, fileSrc } = await import("@/features/director/api");
   const list = jobs ?? (await api.comfyQueue()).jobs;
-  const { done, ended } = finishedJobs(pending, list);
+  const { done, ended } = finishedJobs(pending, list, !jobs);
   const { useWallpapers } = await import("./wallpaper-store");
   let added = 0;
   const imported: string[] = [];

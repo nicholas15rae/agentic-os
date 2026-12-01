@@ -38,4 +38,10 @@ describe("wallpaper generate (17.3)", () => {
     expect(r.done.map((j) => j.id)).toEqual(["a"]);
     expect(r.ended).toEqual(["c", "d", "e"]);
   });
+
+  it("a pending job gone from the whole queue (cleared or pruned) has ended; from one event it stays pending", () => {
+    const jobs = [job("a", "running")];
+    expect(finishedJobs(["a", "gone"], jobs, true).ended).toEqual(["gone"]);
+    expect(finishedJobs(["a", "gone"], jobs, false).ended).toEqual([]);
+  });
 });

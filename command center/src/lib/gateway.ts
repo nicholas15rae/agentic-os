@@ -13,6 +13,9 @@ export function requestToken(): string {
   return quickOverLock() ? (quickToken() ?? "") : useSettings.getState().gatewayToken;
 }
 
+/** Shown when the phone has no gateway address yet. Kept here (not imported) so tests that mock the settings store still load this module. */
+export const PAIR_PHONE_MESSAGE = "Pair this phone: enter the desktop's gateway address (https://<NetBird IP>:8443) and token in Settings.";
+
 export class GatewayError extends Error {
   constructor(message: string, readonly status?: number) {
     super(message);
@@ -28,7 +31,10 @@ export async function gateway<T>(path: string, init?: RequestInit & { timeoutMs?
   if (!quickOverLock()) await phoneTokenReady(); // Android: the stored token, before the first calls at launch
   const { gatewayUrl } = useSettings.getState();
   const gatewayToken = requestToken();
-  const base = gatewayUrl.replace(/\/+$/, "");
+  const base = gatewayUrl.trim().replace(/\/+$/, "");
+  // The phone app before pairing has no gateway address (no mesh IP is compiled in): say so
+  // instead of fetching a relative path from the app's own origin.
+  if (!base) throw new GatewayError(PAIR_PHONE_MESSAGE);
   const method = (init?.method ?? "GET").toUpperCase();
   const elevation = method !== "GET" ? await elevationFor(path) : null;
   const ctrl = new AbortController();

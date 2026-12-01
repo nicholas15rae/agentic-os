@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { isDesktopApp } from "@/lib/platform";
 import { onExtEvent, xcmd } from "@/lib/native-ext";
-import { PER_THREAD, THREADS, useVoice, type ThreadId, type VoiceTurn } from "@/features/voice/voice-store";
+import { THREADS, threadCap, useVoice, type ThreadId, type VoiceTurn } from "@/features/voice/voice-store";
 import type { TranscriptConversation, TranscriptEvent, TranscriptHead, TranscriptPage } from "./types";
 
 /**
@@ -87,8 +87,8 @@ export function cardTurn(c: TranscriptConversation): VoiceTurn {
 }
 
 /** Per thread: the time of the oldest turn the cap still keeps, when the thread is full (a turn
- * placed at or before it is evicted at once). Pure. */
-export function capCutoffs(turns: readonly Partial<Pick<VoiceTurn, "thread" | "at">>[], perThread = PER_THREAD): Partial<Record<ThreadId, number>> {
+ * placed at or before it is evicted at once). The cap is this device's (the phone keeps fewer). Pure. */
+export function capCutoffs(turns: readonly Partial<Pick<VoiceTurn, "thread" | "at">>[], perThread = threadCap()): Partial<Record<ThreadId, number>> {
   const by = new Map<ThreadId, number[]>();
   for (const t of turns) if (t.thread && typeof t.at === "number") by.set(t.thread, [...(by.get(t.thread) ?? []), t.at]);
   const out: Partial<Record<ThreadId, number>> = {};

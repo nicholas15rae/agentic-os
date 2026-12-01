@@ -158,6 +158,9 @@ export const PHONE_PER_THREAD = 60;
 export const onPhone = (hud: boolean = HUD_VIEW, platform: UiPlatform = uiPlatform()): boolean => hud || platform === "mobile";
 const ON_PHONE = onPhone();
 
+/** The per-thread cap this device keeps (PHONE_PER_THREAD on the phone, else PER_THREAD). */
+export const threadCap = (): number => (ON_PHONE ? PHONE_PER_THREAD : PER_THREAD);
+
 /**
  * A card that still waits on Nic and must never be evicted by the cap: a memory card whose
  * proposals are unanswered, or a dispatch packet held / pending approval. Pure.

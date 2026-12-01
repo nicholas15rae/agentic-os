@@ -16,6 +16,8 @@ vi.mock("@/lib/native-ext", () => ({
   },
 }));
 vi.mock("@/lib/platform", async (orig) => ({ ...(await orig<typeof import("@/lib/platform")>()), isTauri: () => h.tauri, isDesktopApp: () => h.tauri }));
+// The voice store's cap follows the UI platform (read at import): these are desktop-app tests.
+vi.mock("@/lib/platform-detect", async (orig) => ({ ...(await orig<typeof import("@/lib/platform-detect")>()), uiPlatform: () => (h.tauri ? "desktop" : "mobile") }));
 
 import { PER_THREAD, useVoice, type VoiceTurn } from "@/features/voice/voice-store";
 import { useSettings } from "@/stores/settings";

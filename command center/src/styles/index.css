@@ -90,6 +90,9 @@
     --cc-font-weight: 400;
     --cc-text-shadow: none;
     --cc-scrollbar: 12px;
+    /* Section 23.3: the thumb follows the theme (faint text mixed into the background). */
+    --cc-scrollbar-thumb: color-mix(in oklab, var(--color-ink-3) 65%, var(--color-canvas));
+    --cc-scrollbar-thumb-hover: color-mix(in oklab, var(--color-ink-3) 92%, var(--color-canvas));
   }
   html, body, #root { height: 100%; }
   /* Canvas colour on <html> only: a <body> background would paint over the -z-10 wallpaper. */
@@ -116,13 +119,13 @@
    * the standard properties only go to browsers without ::-webkit-scrollbar (Firefox).
    */
   @supports not selector(::-webkit-scrollbar) {
-    * { scrollbar-width: auto; scrollbar-color: #3a4256 transparent; }
+    * { scrollbar-width: auto; scrollbar-color: var(--cc-scrollbar-thumb) transparent; }
     :root[data-scrollbar="thin"] * { scrollbar-width: thin; }
   }
   ::-webkit-scrollbar { width: var(--cc-scrollbar, 12px); height: var(--cc-scrollbar, 12px); }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #3a4256; border-radius: 999px; border: calc(var(--cc-scrollbar, 12px) / 4) solid transparent; background-clip: padding-box; min-height: 40px; min-width: 40px; }
-  ::-webkit-scrollbar-thumb:hover { background: #56607a; background-clip: padding-box; border: calc(var(--cc-scrollbar, 12px) / 6) solid transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--cc-scrollbar-thumb); border-radius: 999px; border: calc(var(--cc-scrollbar, 12px) / 4) solid transparent; background-clip: padding-box; min-height: 40px; min-width: 40px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--cc-scrollbar-thumb-hover); background-clip: padding-box; border: calc(var(--cc-scrollbar, 12px) / 6) solid transparent; }
   ::-webkit-scrollbar-corner { background: transparent; }
 }
 

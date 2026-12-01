@@ -6,7 +6,7 @@ import { cmd, isTauri, type MapPlace, type MapRoute } from "@/lib/platform";
 import { savedRoutes, useSavedRoutes, type SavedRoute } from "@/lib/cc-api";
 import { upcomingTrips, useTrips, useTripsAutoRefresh } from "@/features/maps/trips-store";
 import { mapPoints, mePoint } from "@/features/maps/points";
-import { isAndroidApp } from "@/stores/settings";
+import { isAndroidApp, isDesktopApp } from "@/stores/settings";
 import { listenForRoutes, useMapRoute } from "@/features/maps/map-store";
 import { fmtDistance, fmtDuration, shortLabel } from "@/features/maps/map-geo";
 import { getDeviceFix, latLngText } from "@/features/maps/location";
@@ -268,7 +268,7 @@ export default function RouteMap({ config, setConfig, size }: WidgetProps<RouteM
                 />
               )}
               {route && <p className="mt-1 fs-10 text-ink-3">{route.note}</p>}
-              {!isAndroidApp() && <SentToPhone />}
+              {isDesktopApp() && <SentToPhone />}
             </>
           )}
           {tab === "upcoming" && <TripList onRoute={routeTrip} onOpen={openTrip} compact={compact} />}

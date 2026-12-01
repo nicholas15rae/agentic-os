@@ -7,6 +7,7 @@ vi.mock("@/lib/platform", () => ({ isTauri: () => h.tauri, native: vi.fn(), cmd:
 vi.mock("@/lib/gateway", () => ({ gateway: vi.fn(), GatewayError: class extends Error {}, authHeader: () => ({}) }));
 vi.mock("@/stores/settings", () => ({
   isAndroidApp: () => false,
+  isDesktopApp: () => true,
   useSettings: Object.assign(() => ({}), { getState: () => ({ weatherLocation: null, gatewayUrl: "http://127.0.0.1:8080", gatewayToken: "" }) }),
 }));
 // The Saved tab's live collection hook has no server snapshot; static markup gets a fixed list.

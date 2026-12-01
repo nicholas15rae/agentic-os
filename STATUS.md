@@ -341,6 +341,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **TWS auto-restart is OFF (remote check item 7, 12-01, branch `remote/tws-check`):** TWS logs off at 05:00 AM daily (`autoLogoffTime="05:00,AM"`; launcher log: "Daily auto-restart is not enabled"). On 11-27 that cost 05:00 to 10:55 of data. The bridge reconnects by itself (logs 11-27 10:55, 12-01 08:39). Click in TWS: File → Global Configuration → Lock and Exit → **Auto restart**, keep 05:00 AM, Apply. A full login is still needed once a week. Report: `docs/reports/tws-auto-restart-2026-12-01.md`.
 - **Trading heartbeat (feat/trading-heartbeat-review, on top of feat/trading-heartbeat):** merge the review branch, then restart the gateway (starts the 5-minute checks and the route) and rebuild the app / APK (Heartbeat strip, "Trading health" notification category). It changes no strategy, rule, limit, mode or kill-switch setting.
 - **Phone kill switch (mobile/killswitch, review in mobile/killswitch-review):** at 360 px the top bar couldn't hold status pill + kill switch + connection dot + clock + Widgets (Tony's status pill fell to ~16-20 px on Command). The review picked the reversible option: below sm the calm Online dot hides while the connection is fine (it comes back for Slow / Reconnecting / Local cache / Blocked / Pair), giving the status pill ~48 px back (estimate ~65-70 px on Command, ~110 px elsewhere). It still gets squeezed while the connection pill shows. Say if you'd rather drop the clock temperature or show Widgets only while editing instead. Needs a look on the S22.
 - **Section pass wave 2 reports ready to read:** `docs/reports/startup-audit-2026-11-30.md` and `docs/reports/dev-drive-report-2026-11-30.md`. Read-only; nothing was removed. Every delete waits for your OK. The monthly dev-drive reminder starts only after a gateway restart.
@@ -576,7 +577,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 14:08 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 14:34 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
@@ -586,10 +587,10 @@ _Refreshed 2026-12-01 14:08 by `python scripts/update_status.py`._
 
 **Latest on main**
 
+- `54e771f` 2026-12-01 docs(status): everything live on the desktop and the S22 (main b975c49)
 - `b975c49` 2026-12-01 docs(status): trading heartbeat merged, all suites green
 - `1cfc69a` 2026-12-01 Merge branch 'feat/trading-heartbeat-review' into claude/gabagoul-section-pass-e3ade8
 - `3489fda` 2026-12-01 docs(status): drop the BOM PowerShell added
 - `d352f4c` 2026-12-01 docs(status): fix pass 12-01 merged on the section-pass branch, all suites green
 - `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-section-pass-e3ade8
-- `f54fee6` 2026-12-01 Merge branch 'fix/duplicate-operations-mode-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, migrateSensitivity } from "@/features/voice/vad-gate";
+import { DEFAULT_PLAYLISTS, DEFAULT_TABLE_PRESETS, type WorkspaceSettings } from "@/features/trading/workspace";
 
 export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "autumn" | "midnight" | "fog";
 
@@ -73,7 +74,7 @@ export interface SettingsState {
     watchlist?: string[];
     /** Top chart feed. "ibkr" = lightweight chart fed by IBKR bars (bridge must be connected). */
     chartSource?: "tradingview" | "ibkr";
-  };
+  } & Omit<WorkspaceSettings, "symbol" | "tvSymbol" | "interval" | "range">;
   /** `listenProfile` picks how patient Brainstorm Listen Mode is before it ends a thought (see capture.ts LISTEN_PROFILES). */
   brainstorm: { autoOrganizeEvery: number; listenProfile: ListenProfile };
   /** The OS's name ("Tony"). Mirrored from Rust os.json; drives headers, badges, wake words. */
@@ -204,6 +205,23 @@ const defaults: Omit<SettingsState, "set"> = {
     showValueArea: true,
     watchlist: ["SPY", "QQQ", "IWM", "GLD", "SLV", "USO", "UNG", "DBC"],
     chartSource: "tradingview",
+    // Section 32 chart workspace (features/trading/workspace.ts): linked charts, drawings per ticker,
+    // instrument-table presets, playlists and saved workspaces. Backfilled by deepMergeDefaults.
+    linked: true,
+    slots: {
+      price: { symbol: "SPY", interval: "5m", range: "5d" },
+      zones: { symbol: "SPY", interval: "5m", range: "5d" },
+      drawing: { symbol: "SPY", interval: "5m", range: "5d" },
+    },
+    drawings: {},
+    showEngineR: false,
+    tablePresets: DEFAULT_TABLE_PRESETS,
+    tablePresetByTicker: {},
+    activeTablePreset: "etf",
+    playlists: DEFAULT_PLAYLISTS,
+    activePlaylist: "core",
+    workspaces: [],
+    activeWorkspace: null,
   },
   brainstorm: { autoOrganizeEvery: 6, listenProfile: "relaxed" },
   osName: "Tony",

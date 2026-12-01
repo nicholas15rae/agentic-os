@@ -8,6 +8,7 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 - **What really made the phone ask again** (live logs + audit, read-only): (1) the phone app's OWN base session: 15-min idle lock, 60-min re-verify, and a lock at every cold start (no restart persistence on Android): Remote readiness's "stay signed in" was desktop-only. (2) The companion QR never finished pairing: 10 `companion_pair_qr` events 11-28..12-01, all `replaced:false`; it needed an approval within 120 s that nothing sent. (3) Every phone 401 in the audit is "no gateway token" (calls before the Keystore read), and any 401 showed "Pair this phone". (4) Latent: app start rotated the shared token if the keychain read failed (reboot), the Keystore store deleted the token on any decrypt error, the gateway address lived only in localStorage, a devices.json read hiccup read as "no devices" (401, and a writer could save the empty list).
 - **Fixed:** phone base session never auto-locks and survives restarts (sealed with an app-private key file); step-ups / vault / wallet unchanged. Gateway 401s carry a code; only `TOKEN_REVOKED` (desktop "Unpair this phone" or a rotated shared token) shows "Pair this phone"; busy = 503. Token bootstrap never rotates. Keystore keeps the token on errors. Versioned `pairing-record` in the Keystore restores the address after an update (silent migration). Phone confirms a QR pairing by itself. Devices card: "Unpair this phone" per phone.
 - Needs: desktop rebuild + gateway restart + APK (Nic's go).
+- **Review pass** (branch `urgent/pairing-never-expires-review`, on top of 765d153): fixed three more "pair it again" texts shown on any 401 (Vision, phone kill switch, services health); the S22 is on the SHARED token, so its Devices row had no Unpair button: it now has "Unpair this phone" (rotates the shared token, step-up, new token shown once); "New phone token" writes the token file first with retries and rolls back on a keychain error; phone Security card hides the idle / re-verify / restart controls that no longer do anything there. Tests: pytest 293 (gateway-lock files, incl. a real middleware end-to-end test), vitest 585, tsc clean, cargo pairing / security / os_core green. Not run on a device.
 
 - **LIVE 12-01 08:51-08:52 (Nic's go):** release build from main f3a57c4 (`F:\cargo-target-main-release`, 11 m 24 s) copied over `target\release\command-center.exe` (old exe kept as `command-center.exe.pre-section-pass.bak`); app restarted with `scripts\restart-desktop-app.ps1` -> pid **29280**, app_start logged, no panic. The 08:37 logon had left TWO gateways on 8080/8443 (logon task 25268 + one the app spawned, 1424); both stopped (process only), one started with the handoff command -> pid **19856** (8080 + 8443 on loopback + NetBird); Tony's engine llama-server 28544 kept running. `/api/snapshots/latest` answers 200. Not checked: a spoken Tony turn, the phone.
 - **Startup "popping up and glitching" (Nic, 12-01):** read-only investigation, verified causes + exact fixes in `docs/reports/startup-glitch-2026-12-01.md`: (1) a console flashes every ~10 s from the app-spawned gateway's watchdog `tasklist` (services.rs DETACHED_PROCESS, engine/watchdog.py + models.py without CREATE_NO_WINDOW); (2) duplicate gateways: server.py boots the engine inside lifespan (~108 s), the logon script waits 60 s and the app probes once then spawns, SO_REUSEADDR lets both bind; (3) the logon task's PowerShell opens as a visible Windows Terminal window that never closes (Ollama `-NoNewWindow`); (4) the trading bridge's minimized Terminal window (DETACHED venv python); (5) catch-up backup + Quantgress tasks open two more windows ~7 min after logon; (6) Bionic / app / Docker / MiniTool windows at logon. **Don't close the two leftover Terminal windows from the 08:37 logon: closing one stops Ollama, the other stops the trading bridge.**
@@ -594,16 +595,18 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 16:39 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 16:53 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `urgent/pairing-never-expires` | 1 | `ceb0fa3` 2026-12-01 fix(pairing): the phone stays paired; only the desktop's Unpair end... | 1 files |
+| `urgent/pairing-never-expires-review` | 3 | `4bf2ee7` 2026-12-01 fix(pairing): review pass, no "pair again" on a plain 401, shared-t... | 1 files |
+| `urgent/director-selftape-review` | 3 | `f75ad2d` 2026-12-01 docs(status): Director self-tape review (concurrent phone Director ... | clean |
+| `urgent/phone-ui-review` | 6 | `86bf767` 2026-12-01 docs(status): phone UI review fixes on urgent/phone-ui-review | clean |
+| `urgent/pairing-never-expires` | 2 | `765d153` 2026-12-01 docs(status): phone pairing never expires branch | clean |
 | `urgent/director-selftape` | 1 | `0bc03aa` 2026-12-01 fix(director): phone Self-tape Start runs on the desktop; plain err... | clean |
 | `urgent/phone-ui` | 4 | `60a045b` 2026-12-01 docs(status): phone UI fixes (bottom nav, mic pill, plain words) on... | clean |
-| `urgent/phone-ui-review` | 4 | `60a045b` 2026-12-01 docs(status): phone UI fixes (bottom nav, mic pill, plain words) on... | 2 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

@@ -64,6 +64,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(r.status_code, 409)
         self.assertIn("off", r.json()["detail"])
 
+    def test_load_waits_for_the_start_up_load(self):
+        f = self.cfg / "m.gguf"
+        f.write_bytes(b"GGUF")
+        with mock.patch.object(api, "_booting") as ev, mock.patch.object(api.mdl.ModelManager, "load") as load:
+            ev.is_set.return_value = True
+            r = self.local.post("/api/engine/load", json={"path": str(f)})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("still loading", r.json()["detail"])
+        load.assert_not_called()
+
     def test_download_and_delete_validate_before_doing_anything(self):
         with mock.patch.object(api.mdl, "library_roots", return_value=[str(self.cfg)]):
             r = self.local.post("/api/engine/download", json={"repo": "../etc", "filename": "x.gguf", "destRoot": str(self.cfg)})
@@ -91,6 +101,32 @@ class BootTests(unittest.TestCase):
             start.assert_not_called()
             self.assertEqual(T.call_args.kwargs["name"], "engine-watchdog")
             self.assertEqual(api.boot(), {"booted": "already"})
+
+    def test_booting_while_the_engine_starts_then_the_watchdog(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(le, "APP_CFG_DIR", Path(d)), \
+                mock.patch.object(api, "_booted", False), mock.patch.object(api.threading, "Thread") as T, \
+                mock.patch.object(api.Engine, "health", return_value="down"):
+            (Path(d) / "engine.json").write_text(json.dumps({"enabled": True}))
+
+            def start(*a, **k):
+                seen.append((api.booting(), T.called))
+                return {"health": "ok"}
+            with mock.patch.object(api.Engine, "start", side_effect=start):
+                r = api.boot()
+            self.assertEqual(r["started"], {"health": "ok"})
+            self.assertEqual(seen, [(True, False)], "booting() during the load, watchdog not started yet")
+            self.assertFalse(api.booting())
+            self.assertEqual(T.call_args.kwargs["name"], "engine-watchdog")
+
+    def test_a_failed_start_clears_booting(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(le, "APP_CFG_DIR", Path(d)), \
+                mock.patch.object(api, "_booted", False), mock.patch.object(api.threading, "Thread"), \
+                mock.patch.object(api.Engine, "health", return_value="down"), \
+                mock.patch.object(api.Engine, "start", side_effect=RuntimeError("llama-server exited")):
+            (Path(d) / "engine.json").write_text(json.dumps({"enabled": True}))
+            self.assertIn("error", api.boot()["started"])
+            self.assertFalse(api.booting())
 
 
 if __name__ == "__main__":

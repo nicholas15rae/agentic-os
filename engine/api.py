@@ -112,6 +112,8 @@ def fit(request: Request, path: str):
 @router.post("/load")
 def load(request: Request, body: dict):
     _guard(request)
+    if booting():  # the gateway's start-up load is still running: a second start would race it
+        raise HTTPException(409, "the built-in engine is still loading at gateway start-up; try again shortly")
     try:
         return _manager().load(str(body.get("path") or ""))
     except EngineRefused as e:
@@ -357,24 +359,39 @@ def run_agent(request: Request, agent: str, body: dict):
 
 
 _booted = False
+# Set while boot() starts the engine. server.py runs boot() on a background thread so the gateway
+# answers within seconds instead of after the ~100 s model load; until llama-server opens its port
+# (it answers 503 "loading" after that) nothing answers /health, so callers ask booting() instead
+# of reading "down" as "nobody is starting it" and starting a second llama-server.
+_booting = threading.Event()
+
+
+def booting() -> bool:
+    return _booting.is_set()
 
 
 def boot() -> dict:
-    """Gateway start-up. Idempotent. Off by default: only an idle watchdog."""
+    """Gateway start-up. Idempotent. Off by default: only an idle watchdog. The watchdog starts only
+    after the engine's start returns, so it never restarts an engine that is still loading."""
     global _booted
-    if _booted:
-        return {"booted": "already"}
-    _booted = True
-    from engine.watchdog import Watchdog
-    s = load_settings()
-    started = None
-    if s.enabled:
-        eng = Engine(s)
-        if eng.health() == "down":
-            try:
-                started = eng.start()
-            except Exception as e:
-                started = {"error": str(e)[:300]}
+    with _lock:
+        if _booted:
+            return {"booted": "already"}
+        _booted = True
+        _booting.set()
+    try:
+        from engine.watchdog import Watchdog
+        s = load_settings()
+        started = None
+        if s.enabled:
+            eng = Engine(s)
+            if eng.health() == "down":
+                try:
+                    started = eng.start()
+                except Exception as e:
+                    started = {"error": str(e)[:300]}
+    finally:
+        _booting.clear()
     threading.Thread(target=Watchdog().run, daemon=True, name="engine-watchdog").start()
     return {"enabled": s.enabled, "started": started}
 

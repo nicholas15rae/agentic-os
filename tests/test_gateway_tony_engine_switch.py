@@ -93,6 +93,20 @@ class SwitchTests(unittest.TestCase):
             with mock.patch.object(cc, "_http_json", side_effect=f):
                 self.assertEqual(gt.model_state(ENGINE_ROOT, "qwen/qwen3.5-9b"), want)
 
+    def test_engine_state_is_loading_while_the_gateway_boot_starts_it(self):
+        # server.py boots the engine in the background: before llama-server opens its port nothing
+        # answers, and a cold load request then would start a second llama-server.
+        from engine import api
+        self.settings(enabled=True, route_tony=True)
+
+        def refused(url, *a, **k):
+            raise urllib.error.URLError("refused")
+        with mock.patch.object(cc, "_http_json", side_effect=refused):
+            with mock.patch.object(api, "_booting") as ev:
+                ev.is_set.return_value = True
+                self.assertEqual(gt.model_state(ENGINE_ROOT, "qwen/qwen3.5-9b"), "loading")
+            self.assertEqual(gt.model_state(ENGINE_ROOT, "qwen/qwen3.5-9b"), "not-loaded")  # boot done: a cold load may start it
+
     def test_cold_load_starts_the_engine_and_reports(self):
         self.settings(enabled=True, route_tony=True)
         gt.forget_loads()

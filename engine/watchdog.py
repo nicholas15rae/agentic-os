@@ -49,7 +49,10 @@ def _alive(pid: int) -> bool:
     if not pid:
         return False
     if os.name == "nt":
-        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=10)
+        # CREATE_NO_WINDOW: a gateway with no console of its own (started DETACHED) made every
+        # ~10 s tasklist open a new Windows Terminal window (startup-glitch report, cause 1).
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=10,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return str(pid) in r.stdout
     try:
         os.kill(pid, 0)

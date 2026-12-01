@@ -322,7 +322,8 @@ def _is_process_exe(pid: int, exe: str) -> bool:
             return False
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {pid} -ErrorAction Stop).Path"],
-                             capture_output=True, text=True, timeout=10).stdout.strip()
+                             capture_output=True, text=True, timeout=10,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return False
     return bool(out) and os.path.normcase(os.path.abspath(out)) == os.path.normcase(os.path.abspath(exe))
@@ -330,7 +331,8 @@ def _is_process_exe(pid: int, exe: str) -> bool:
 
 def _kill(pid: int) -> None:
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     else:
         os.kill(pid, 15)
 

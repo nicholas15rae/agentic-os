@@ -108,6 +108,25 @@
   ::-webkit-scrollbar-thumb { background: #3a4256; border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; min-height: 40px; }
   ::-webkit-scrollbar-thumb:hover { background: #56607a; background-clip: padding-box; border: 2px solid transparent; }
   ::-webkit-scrollbar-corner { background: transparent; }
+  /* UI redesign Phase 1: on a touch screen there is no fat scrollbar strip on the right edge for
+     the thumb to catch (scrolling is by drag; ScrollZone areas scroll only after a tap). */
+  @media (pointer: coarse) {
+    * { scrollbar-width: none; }
+    ::-webkit-scrollbar { width: 0; height: 0; }
+  }
+}
+
+/* An inner scroll area that a tap armed (core/widgets/ScrollZone.tsx): a teal ring from the theme
+   accent, drawn inside so it never shifts the layout. Static: no animation. */
+.scroll-armed {
+  box-shadow: inset 0 0 0 2px rgba(var(--cc-accent2-rgb), 0.6);
+  border-radius: inherit;
+}
+
+/* A 44 px touch target (Android / WCAG minimum) without changing how the control looks. */
+@utility tap-44 {
+  min-height: 44px;
+  min-width: 44px;
 }
 
 /* Frosted neo-glass card with edge-lit bevel. */

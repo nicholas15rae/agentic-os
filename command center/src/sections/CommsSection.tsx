@@ -14,6 +14,7 @@ import { UNTRUSTABLE_CHANNELS, canSkipCard, isPermissionRequired, whatsappSend, 
 import { PhoneBook } from "@/features/contacts/PhoneBookPanel";
 import { linkOrCreate } from "@/features/contacts/phonebook-store";
 import { LayoutSurface } from "@/core/widgets/LayoutSurface";
+import { ScrollZone } from "@/core/widgets/ScrollZone";
 import { revealPanel } from "@/core/widgets/reveal";
 import { useCommsLayout } from "./comms/panels";
 import { useCommsThreads, type Thread } from "./comms/comms-store";
@@ -110,7 +111,8 @@ export function CommsPanel({ compact = false }: { compact?: boolean }) {
     { id: "messages", label: "Messages" },
     { id: "dialer", label: "Calls" },
     { id: "phonebook", label: "Phone book" },
-    ...(isTauri() ? [{ id: "whatsapp" as Tab, label: "WhatsApp" }] : []),
+    // WhatsApp is the desktop's local MCP bridge: the desktop app only (not the Android app).
+    ...(isDesktopApp() ? [{ id: "whatsapp" as Tab, label: "WhatsApp" }] : []),
     ...(compact ? [] : [{ id: "setup" as Tab, label: "Phone bridge" }]),
   ];
   return (
@@ -253,7 +255,7 @@ function Chat({ thread, onBack, onChange, fill = false }: { thread: Thread; onBa
       const origin: SendOrigin = "ui-typed";
       const doSend = async (confirmed: boolean) => {
         if (whatsapp) {
-          if (!isTauri()) throw new Error("WhatsApp replies are sent from the desktop (WhatsApp MCP).");
+          if (!isDesktopApp()) throw new Error("WhatsApp replies are sent from the desktop (WhatsApp MCP).");
           return whatsappSend({ recipient: thread.address, message: body, approved: confirmed, origin });
         }
         const req: CommsSendBody = { address: thread.address, contact: thread.contact, body, channel: "sms", confirmed, origin };
@@ -353,7 +355,8 @@ function Chat({ thread, onBack, onChange, fill = false }: { thread: Thread; onBa
           </button>
         )}
       </header>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4" style={fill ? undefined : { maxHeight: "60vh" }} data-no-hold>
+      {/* Phone: the log scrolls only after a tap, so a thumb drag over it scrolls the page (ScrollZone). */}
+      <ScrollZone className="min-h-0 flex-1 space-y-2 p-4" style={fill ? undefined : { maxHeight: "60vh" }} data-no-hold label="Messages">
         {!msgs && <Loader2 size={14} className="animate-spin text-ink-3" />}
         {msgs?.map((m) => (
           <div key={m.id} className={`flex ${m.direction === "out" ? "justify-end" : ""}`}>
@@ -364,7 +367,7 @@ function Chat({ thread, onBack, onChange, fill = false }: { thread: Thread; onBa
           </div>
         ))}
         <div ref={end} />
-      </div>
+      </ScrollZone>
       <form
         className="flex gap-2 border-t border-white/5 p-3"
         onSubmit={(e) => {
@@ -373,7 +376,7 @@ function Chat({ thread, onBack, onChange, fill = false }: { thread: Thread; onBa
         }}
       >
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder={canSkipCard("ui-typed", thread.trusted, thread.channel) ? "Message (Instant Send)…" : "Message — confirmed before sending…"} className="field !h-10 !rounded-full" aria-label="Reply" />
-        <button className="pill-primary !h-10 !w-10 shrink-0 !p-0" disabled={!text.trim() || sending} aria-label="Send">
+        <button className="pill-primary !h-11 !w-11 shrink-0 !p-0" disabled={!text.trim() || sending} aria-label="Send">
           {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
         </button>
       </form>

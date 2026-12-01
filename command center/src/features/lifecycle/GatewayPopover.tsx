@@ -6,6 +6,7 @@ import { isTauri, native } from "@/lib/platform";
 import { useSettings } from "@/stores/settings";
 import { healthView, type HealthSnapshot } from "./health";
 import { useHealth } from "./health-store";
+import { useOverlay } from "@/stores/overlays";
 
 /** Live poll cadence while the popover is open (never polled while closed). */
 export const NET_POLL_MS = 2000;
@@ -122,14 +123,35 @@ const Row = ({ k, v, tone }: { k: string; v: React.ReactNode; tone?: string }) =
   </div>
 );
 
+/** The quick look's width: 300 px, never wider than the screen less 12 px each side. */
+export const gatewayPopoverWidth = (vw: number): number => Math.max(0, Math.min(300, vw - 24));
+
+export type GatewayPopoverPos = { left: number; width: number } & ({ bottom: number } | { top: number });
+
 /**
- * The Gateway quick-look HUD: rendered in a `document.body` portal at z-9999 (above the Spotify
- * widget, the Reel bar and every dashboard widget), anchored to the right of the rail button.
- * Closes on a second click of the button, an outside click, or Esc.
+ * Where the quick look sits, kept on screen: right of the side-rail button on desktop (bottom
+ * aligned to it), under the anchor when it is in the top half of the screen (the phone's top-bar
+ * pill). Pure.
+ */
+export function gatewayPopoverPos(r: { left: number; right: number; top: number; bottom: number }, vw: number, vh: number): GatewayPopoverPos {
+  const width = gatewayPopoverWidth(vw);
+  const maxLeft = Math.max(12, vw - width - 12);
+  const beside = r.right + 10 + width <= vw - 12;
+  const left = Math.min(maxLeft, Math.max(12, beside ? r.right + 10 : r.left));
+  if (!beside && r.top < vh / 2) return { left, width, top: r.bottom + 8 };
+  return { left, width, bottom: Math.max(8, vh - r.bottom) };
+}
+
+/**
+ * The Gateway quick-look HUD: rendered in a `document.body` portal at z-85 (above the Spotify
+ * widget, the Reel bar, every dashboard widget and the top-bar popovers; under the ConfirmCard
+ * z-90, which must never be covered), anchored to the rail button or the phone's pill.
+ * Closes on a second click of the button, an outside click, Esc or Android back.
  */
 export function GatewayPopover({ anchor, health, onClose, onReset }: { anchor: RefObject<HTMLElement | null>; health: HealthSnapshot; onClose: () => void; onReset: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null);
+  const [pos, setPos] = useState<GatewayPopoverPos | null>(null);
+  useOverlay(true, onClose, "gateway-popover");
   const webview = useHealth((s) => s.webview);
   const v = healthView(health, webview);
   const gatewayUrl = useSettings((s) => s.gatewayUrl);
@@ -144,7 +166,7 @@ export function GatewayPopover({ anchor, health, onClose, onReset }: { anchor: R
   useLayoutEffect(() => {
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
-      if (r) setPos({ left: r.right + 10, bottom: Math.max(8, window.innerHeight - r.bottom) });
+      if (r) setPos(gatewayPopoverPos(r, window.innerWidth, window.innerHeight));
     };
     place();
     window.addEventListener("resize", place);
@@ -180,8 +202,8 @@ export function GatewayPopover({ anchor, health, onClose, onReset }: { anchor: R
       ref={panel}
       role="dialog"
       aria-label="Gateway and network"
-      className="fixed z-[9999] w-[300px] r-16 border border-white/10 bg-[rgba(6,8,12,0.96)] p-3 text-xs shadow-[0_18px_50px_rgba(0,0,0,0.6)]"
-      style={{ left: pos.left, bottom: pos.bottom }}
+      className="fixed z-[85] max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain r-16 border border-white/10 bg-[rgba(6,8,12,0.96)] p-3 text-xs shadow-[0_18px_50px_rgba(0,0,0,0.6)]"
+      style={pos}
     >
       <div className="mb-2 flex items-center">
         <span className="label-caps text-ink-2">Gateway &amp; network</span>

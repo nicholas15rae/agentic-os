@@ -341,7 +341,12 @@ class Watcher:
             quiet = in_quiet_hours(cfg, self.local_now(now))
             day, _ = self._ny_day(now)
 
-            if not st["primed"]:
+            if not st["primed"] and snap.get("state") != "CONNECTED":
+                # Not primed yet and IBKR isn't connected: the bridge's fill list is empty or stale, so
+                # priming now would mark nothing as seen and every fill of the day would be announced
+                # as news on reconnect. Wait for CONNECTED (an on-demand summary still goes out below).
+                pass
+            elif not st["primed"]:
                 # First run / just turned on: what's already there is history, not news.
                 for f in fills:
                     st["fills"][str(f["execId"])] = f.get("time") or now
@@ -459,7 +464,9 @@ async def watch_put(request: Request):
 def watch_feed(since: float = 0, limit: int = 20):
     """The apps poll this; newest last. `silent` items arrived in quiet hours (listed, not buzzed)."""
     items = [i for i in load_state()["feed"] if float(i.get("ts") or 0) > since]
-    return {"items": items[-max(1, min(limit, FEED_MAX)):], "now": time.time(), "enabled": load_config()["enabled"]}
+    cfg = load_config()
+    # `speak` rides along so a phone picks up a change made on the desktop without reopening Settings.
+    return {"items": items[-max(1, min(limit, FEED_MAX)):], "now": time.time(), "enabled": cfg["enabled"], "speak": cfg["speak"]}
 
 
 @router.get("/summary")

@@ -39,7 +39,7 @@ class Fake:
     def status(self):
         if self.down:
             raise OSError("bridge down")
-        return {"state": "CONNECTED", "fills": list(self.fills), "pnl": dict(self.pnl)}
+        return {"state": getattr(self, "state", "CONNECTED"), "fills": list(self.fills), "pnl": dict(self.pnl)}
 
     def journal_(self):
         if self.down:
@@ -196,6 +196,23 @@ class WatchTest(unittest.TestCase):
         self.f.fills = [fill("late", t=self.f.now - tw.FILL_MAX_AGE_S - 60)]
         self.assertEqual(self.w().tick(), [])
 
+    def test_no_priming_while_ibkr_is_disconnected(self):
+        # Review: turned on while TWS is down, the bridge lists no fills yet. Priming then would mark
+        # nothing seen, and the whole day's fills would be announced when IBKR reconnects.
+        self.f.state = "DISCONNECTED"
+        self.on()
+        self.assertEqual(self.w().tick(), [])
+        self.assertFalse(tw.load_state(self.d)["primed"])
+        self.f.now += 30
+        self.f.state = "CONNECTED"
+        self.f.fills = [fill("early1", t=self.f.now - 3600), fill("early2", oid=2, t=self.f.now - 1800)]
+        self.assertEqual(self.w().tick(), [])  # primed now: the morning's fills are history
+        self.assertTrue(tw.load_state(self.d)["primed"])
+        self.f.now += 30
+        self.f.fills.append(fill("new1", oid=3, t=self.f.now))
+        out = self.w().tick()
+        self.assertEqual([o["key"] for o in out], ["fill:new1"])
+
     def test_config_normalised(self):
         cfg = tw.save_config({"enabled": "yes", "quietHours": {"start": "25:99"}, "bogus": 1, "events": {"stops": False}}, self.d)
         self.assertTrue(cfg["enabled"])
@@ -247,6 +264,7 @@ class RoutesTest(unittest.TestCase):
         feed = self.c.get("/api/trading/watch/feed?since=150").json()
         self.assertEqual([i["id"] for i in feed["items"]], ["tw2"])
         self.assertTrue(feed["enabled"])
+        self.assertTrue(feed["speak"])
         self.assertEqual(self.c.put("/api/trading/watch", json=[1]).status_code, 400)
 
 

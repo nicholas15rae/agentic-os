@@ -4,11 +4,11 @@ import { Card, Empty } from "@/components/ui";
 import { sendDirectorTurn } from "./director-chat";
 import { isAutoFixLine, undoDirectorEdit, useDirector } from "./director-store";
 import { useDevMode } from "@/features/modes/dev-mode";
-import { plainIds, plainProblem, plainWords } from "@/lib/plain-words";
+import { plainIds, plainProblem, plainWordsOrNote } from "@/lib/plain-words";
+import { useChatDraft } from "./gaps";
 
 /** What an auto-fix line reads as outside Dev mode (the quoted validator errors are technical). */
 export const AUTO_FIX_PLAIN = "Asked the Director to fix a suggestion it got wrong.";
-import { useChatDraft } from "./gaps";
 
 /** Zone 4: typed chat with the `director` workspace (no voice, no TTS). */
 export function DirectorChat() {
@@ -57,7 +57,7 @@ export function DirectorChat() {
               className={`max-w-[88%] r-14 px-3 py-2 fs-13 leading-relaxed ${m.autoFix ? "border border-dashed border-white/[0.14] bg-transparent font-mono fs-11 text-ink-3" : m.role === "nic" ? "border border-amber/30 bg-amber/12 text-ink" : "border border-white/[0.08] bg-white/[0.03] text-ink-2"}`}
               title={m.autoFix ? "Sent by the page, not by you: one automatic request for corrected action blocks" : undefined}
             >
-              {m.streaming && !m.text ? <Loader2 size={13} className="animate-spin text-ink-3" /> : <p className="whitespace-pre-wrap">{dev ? m.text : m.autoFix || isAutoFixLine(m.role, m.text) ? AUTO_FIX_PLAIN : plainWords(m.text)}</p>}
+              {m.streaming && !m.text ? <Loader2 size={13} className="animate-spin text-ink-3" /> : <p className="whitespace-pre-wrap">{dev ? m.text : m.autoFix || isAutoFixLine(m.role, m.text) ? AUTO_FIX_PLAIN : plainWordsOrNote(m.text)}</p>}
               {m.applied?.map((a) =>
                 /\bnot applied\b/.test(a) ? (
                   <p key={a} className="mt-1 flex items-start gap-1 font-mono fs-10 text-amber-soft">

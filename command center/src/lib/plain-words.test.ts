@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ACTION_WORDS, idWords, plainIds, plainProblem, plainWords, shownText } from "./plain-words";
+import { ACTION_WORDS, TECH_ONLY_NOTE, idWords, plainIds, plainProblem, plainWords, plainWordsOrNote, shownText } from "./plain-words";
 
 const src = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
 const RAW_ID = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/;
@@ -27,6 +27,29 @@ describe("plainWords", () => {
     expect(plainWords("revise_edit refused by media_plan_check")).toBe("revision refused by plan check");
     expect(plainWords("the tony_turn timed out")).toBe("the tony turn timed out");
     expect(plainWords("Approve gmail.create_draft?")).toBe("Approve Gmail draft?");
+  });
+
+  it("a message that was only technical text never becomes an empty bubble", () => {
+    expect(plainWords('```json\n{"type": "populate_shot_list"}\n```')).toBe("");
+    expect(plainWordsOrNote('```json\n{"type": "populate_shot_list"}\n```')).toBe(TECH_ONLY_NOTE);
+    expect(plainWordsOrNote("")).toBe("");
+    expect(plainWordsOrNote("Here's the plan.")).toBe("Here's the plan.");
+  });
+
+  it("never rewrites real values: emails, @handles, #hashtags, URL queries (a confirmation card shows them exactly)", () => {
+    for (const s of [
+      "Send to john_doe@example.com",
+      "Email jane.doe_x@ex.com",
+      "Mail ops@my_host.example",
+      "Reply to @some_user on the post",
+      "Post with #throw_back",
+      "Open https://x.com/p?utm_source=a_b&ref_id=c_d",
+    ]) {
+      expect(plainIds(s)).toBe(s);
+      expect(plainWords(s)).toBe(s);
+    }
+    // An id next to such a value still reads as words.
+    expect(plainIds("gmail.create_draft to john_doe@example.com")).toBe("Gmail draft to john_doe@example.com");
   });
 
   it("leaves file names, paths, URLs and ordinary words alone", () => {
@@ -80,7 +103,7 @@ describe("where the plain words are shown", () => {
   it("toasts, the Director chat, the confirmation card and build status lines go through it (raw only in Dev mode)", () => {
     expect(src("../components/Toasts.tsx")).toMatch(/\{show\(t\.title\)\}[\s\S]*\{show\(t\.body\)\}/);
     const chat = src("../features/director/DirectorChat.tsx");
-    expect(chat).toContain("dev ? m.text : m.autoFix || isAutoFixLine(m.role, m.text) ? AUTO_FIX_PLAIN : plainWords(m.text)");
+    expect(chat).toContain("dev ? m.text : m.autoFix || isAutoFixLine(m.role, m.text) ? AUTO_FIX_PLAIN : plainWordsOrNote(m.text)");
     expect(chat).toContain("dev ? `ignored action: ${e}` : plainProblem(e)");
     const card = src("../features/orchestrator/ConfirmCard.tsx");
     expect(card).toContain("{ids(plan.summary)}");

@@ -32,8 +32,12 @@ export const ACTION_WORDS: Readonly<Record<string, string>> = {
 };
 
 const ID_CHARS = "[a-z][a-z0-9]*";
-/** A dotted tool id ("gmail.create_draft") or a snake_case id ("populate_shot_list"); never part of a path or file name. */
-const ID_RE = new RegExp(`(?<![\\w./\\\\-])(${ID_CHARS}\\.${ID_CHARS}(?:_[a-z0-9]+)+|${ID_CHARS}(?:_[a-z0-9]+)+)(?![\\w/\\\\(-]|\\.\\w)`, "g");
+/**
+ * A dotted tool id ("gmail.create_draft") or a snake_case id ("populate_shot_list"); never part of
+ * a path, file name, email address ("john_doe@x.com"), @handle, #hashtag or URL query
+ * ("?utm_source="): those are real values Nic must see exactly, above all on a confirmation card.
+ */
+const ID_RE = new RegExp(`(?<![\\w./\\\\@#?&=-])(${ID_CHARS}\\.${ID_CHARS}(?:_[a-z0-9]+)+|${ID_CHARS}(?:_[a-z0-9]+)+)(?![\\w/\\\\(@=-]|\\.\\w)`, "g");
 
 /** One id in words: the known word, else its parts spaced ("media_plan_check" → "media plan check"). */
 export function idWords(id: string): string {
@@ -94,6 +98,15 @@ export function plainProblem(text: string): string {
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
   return id ? `The ${ACTION_WORDS[id]} suggestion couldn't be used.` : "One suggestion couldn't be used.";
+}
+
+/** What a message that was only technical text (JSON, a trace, a code fence) reads as: never blank. */
+export const TECH_ONLY_NOTE = "(Technical details only. Turn on Dev mode to see them.)";
+
+/** `plainWords`, but a message whose words were all technical shows a short note, never an empty bubble. */
+export function plainWordsOrNote(text: string): string {
+  const plain = plainWords(text);
+  return plain || !text.trim() ? plain : TECH_ONLY_NOTE;
 }
 
 /** What to show: the technical text in Dev mode, plain words otherwise. */

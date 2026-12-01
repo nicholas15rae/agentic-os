@@ -74,6 +74,22 @@ class ApiTests(unittest.TestCase):
         self.assertIn("still loading", r.json()["detail"])
         load.assert_not_called()
 
+    def test_reclaim_yield_unload_wait_for_the_start_up_load(self):
+        # During boot llama-server's health reads "down": a reclaim would start a second one, and a
+        # yield or an unload would stop the process boot() is waiting on.
+        from engine import baton
+        with mock.patch.object(api, "_booting") as ev, mock.patch.object(baton, "reclaim_gpu") as rec, \
+                mock.patch.object(baton, "yield_gpu") as yld, mock.patch.object(api.mdl.ModelManager, "unload") as unl:
+            ev.is_set.return_value = True
+            for path, body in (("/api/engine/reclaim", None), ("/api/engine/yield", {"holder": "comfyui"}),
+                               ("/api/engine/unload", None)):
+                r = self.local.post(path, json=body) if body is not None else self.local.post(path)
+                self.assertEqual(r.status_code, 409, path)
+                self.assertIn("still loading", r.json()["detail"])
+        rec.assert_not_called()
+        yld.assert_not_called()
+        unl.assert_not_called()
+
     def test_download_and_delete_validate_before_doing_anything(self):
         with mock.patch.object(api.mdl, "library_roots", return_value=[str(self.cfg)]):
             r = self.local.post("/api/engine/download", json={"repo": "../etc", "filename": "x.gguf", "destRoot": str(self.cfg)})

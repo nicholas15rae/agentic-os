@@ -99,5 +99,49 @@ class LifespanTests(unittest.TestCase):
         self.assertTrue(done.is_set())
 
 
+
+class GatewayBindTests(unittest.TestCase):
+    """Review follow-up: two SO_REUSEADDR sockets can both bind 127.0.0.1:8080 on Windows, so a
+    second gateway listened next to the first. bind_gateway_socket makes the second one fail."""
+
+    def test_a_second_gateway_cannot_bind_the_same_port(self):
+        import socket
+        first = server.bind_gateway_socket("127.0.0.1", 0)  # bound, not listening yet (inside lifespan)
+        try:
+            port = first.getsockname()[1]
+            with self.assertRaises(OSError):
+                server.bind_gateway_socket("127.0.0.1", port)
+            if os.name == "nt":  # nor can an old-style SO_REUSEADDR gateway squeeze in next to it
+                s = socket.socket()
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                with self.assertRaises(OSError):
+                    s.bind(("127.0.0.1", port))
+                s.close()
+        finally:
+            first.close()
+
+    def test_the_port_binds_again_right_after_a_restart(self):
+        import socket
+        first = server.bind_gateway_socket("127.0.0.1", 0)
+        port = first.getsockname()[1]
+        first.listen()
+        c = socket.create_connection(("127.0.0.1", port))
+        conn, _ = first.accept()
+        conn.close()  # server closes first: its side goes to TIME_WAIT
+        c.close()
+        first.close()
+        again = server.bind_gateway_socket("127.0.0.1", port)
+        again.close()
+
+    def test_api_status_reports_the_engine_boot(self):
+        from fastapi.testclient import TestClient
+        client = TestClient(server.app)
+        with mock.patch.object(engine.api, "_booting") as ev:
+            ev.is_set.return_value = True
+            self.assertTrue(client.get("/api/status").json()["engine_booting"])
+            ev.is_set.return_value = False
+            self.assertFalse(client.get("/api/status").json()["engine_booting"])
+
+
 if __name__ == "__main__":
     unittest.main()

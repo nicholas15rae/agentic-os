@@ -522,7 +522,19 @@ def get_status():
         "agents": agents,
         "skills_count": len(skills),
         "uptime": time.time(),
+        # True while the built-in engine's start-up load runs on its background thread. The gateway
+        # answers within seconds now, so a launcher that should wait for Tony's model (before it
+        # starts other GPU users) waits until this is false.
+        "engine_booting": _engine_booting(),
     }
+
+
+def _engine_booting() -> bool:
+    try:
+        import engine.api
+        return engine.api.booting()
+    except Exception:
+        return False
 
 # ─── Routes: Brain ────────────────────────────────────────────────
 
@@ -2170,6 +2182,28 @@ def service_worker():
 # A long-poll cut here reads to its client like any gateway restart.
 GRACEFUL_SHUTDOWN_SECS = 3
 
+
+def bind_gateway_socket(host: str, port: int):
+    """Bind one gateway listener. On Windows exclusively: two SO_REUSEADDR sockets can both bind
+    and both listen on 127.0.0.1:8080, so a second `python server.py` (the logon launcher's next to
+    the app's) ran next to the first with every scheduler and watchdog doubled. With
+    SO_EXCLUSIVEADDRUSE the second one fails here, before lifespan starts anything. A fresh bind
+    after a restart still works on Windows without SO_REUSEADDR (TIME_WAIT doesn't block it).
+    POSIX keeps SO_REUSEADDR, which there only allows the TIME_WAIT rebind. OSError if taken."""
+    import socket as _socket
+    sk = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+    try:
+        if os.name == "nt":
+            sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        sk.bind((host, port))
+    except OSError:
+        sk.close()
+        raise
+    return sk
+
+
 if __name__ == "__main__":
     import uvicorn
     parser = argparse.ArgumentParser()
@@ -2183,17 +2217,19 @@ if __name__ == "__main__":
     parser.add_argument("--https-port", type=int, default=HTTPS_PORT, help="Also serve HTTPS here when data/certs/gateway.{crt,key} exist (0 = off)")
     args = parser.parse_args()
     # Strict binding: loopback + (if NetBird is up) the mesh address — never 0.0.0.0.
-    import socket as _socket
     hosts = [args.host]
     mip = None if args.no_mesh or args.host not in ("127.0.0.1", "localhost") else mesh_ip()
     if mip:
         hosts.append(mip)
     socks = []
     for h in hosts:
-        sk = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-        sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
-        sk.bind((h, args.port))
-        socks.append(sk)
+        try:
+            socks.append(bind_gateway_socket(h, args.port))
+        except OSError as _e:
+            for sk in socks:
+                sk.close()
+            print(f"[gateway] {h}:{args.port} is already in use ({_e}); another gateway is running. Exiting.", flush=True)
+            raise SystemExit(1)
     print(f"[gateway] listening on {', '.join(f'{h}:{args.port}' for h in hosts)}")
     # Second listener: HTTPS on the same hosts when the local cert exists (phone mic needs it).
     # Same app; lifespan off so the scheduler doesn't start twice. A failure here never
@@ -2203,10 +2239,7 @@ if __name__ == "__main__":
     if not args.ssl_certfile and args.https_port and crt.is_file() and key.is_file():
         try:
             for h in hosts:
-                sk = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-                sk.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
-                sk.bind((h, args.https_port))
-                tls_socks.append(sk)
+                tls_socks.append(bind_gateway_socket(h, args.https_port))
             print(f"[gateway] HTTPS on {', '.join(f'{h}:{args.https_port}' for h in hosts)}")
         except OSError as _e:
             for sk in tls_socks:

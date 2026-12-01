@@ -109,11 +109,21 @@ def fit(request: Request, path: str):
         raise HTTPException(400, str(e))
 
 
+BOOTING_DETAIL = "the built-in engine is still loading at gateway start-up; try again shortly"
+
+
+def _refuse_while_booting() -> None:
+    """409 while boot() is starting the engine. Until llama-server opens its port its health reads
+    "down", so a reclaim would start a second llama-server next to the boot's, and an unload or a
+    yield would stop the process boot() is waiting on."""
+    if booting():
+        raise HTTPException(409, BOOTING_DETAIL)
+
+
 @router.post("/load")
 def load(request: Request, body: dict):
     _guard(request)
-    if booting():  # the gateway's start-up load is still running: a second start would race it
-        raise HTTPException(409, "the built-in engine is still loading at gateway start-up; try again shortly")
+    _refuse_while_booting()  # a second start would race the gateway's start-up load
     try:
         return _manager().load(str(body.get("path") or ""))
     except EngineRefused as e:
@@ -125,6 +135,7 @@ def load(request: Request, body: dict):
 @router.post("/unload")
 def unload(request: Request):
     _guard(request)
+    _refuse_while_booting()
     return {"unloaded": _manager().unload()}
 
 
@@ -183,6 +194,7 @@ def delete(request: Request, body: dict):
 def yield_gpu(request: Request, body: dict):
     """A GPU borrower (ComfyUI, training) asks the engine to step aside; reclaim brings it back."""
     _guard(request)
+    _refuse_while_booting()
     from engine import baton
     return baton.yield_gpu(str(body.get("holder") or "unknown"), Engine(load_settings()))
 
@@ -190,6 +202,7 @@ def yield_gpu(request: Request, body: dict):
 @router.post("/reclaim")
 def reclaim_gpu(request: Request):
     _guard(request)
+    _refuse_while_booting()
     from engine import baton
     try:
         return baton.reclaim_gpu(Engine(load_settings()))

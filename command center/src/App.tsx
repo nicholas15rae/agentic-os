@@ -38,6 +38,7 @@ import { installWallTone } from "@/features/wallpaper/wall-tone";
 import { installUiPull, installUiPush } from "@/features/appearance/ui-sync";
 import { CharacterLayer } from "@/features/characters/CharacterLayer";
 import { installCharacterEvents } from "@/features/characters/events";
+import { installDailyOffer } from "@/features/language/daily-offer-runtime";
 import { useToasts } from "@/features/reminders/notify";
 import { useVoice } from "@/features/voice/voice-store";
 import { isOverLock, startQuickWatch, useQuick } from "@/features/quick/quick-store";
@@ -147,6 +148,8 @@ function MainApp() {
   useEffect(() => startVaultWipeWatch(isAndroidApp()), []);
   // Live characters pop in now and then (things done, streaks, a rare hello); never on a call, typing, full screen, Trading or DND.
   useEffect(() => installCharacterEvents({ toasts: useToasts, voiceState: () => useVoice.getState().state, section: () => useNav.getState().section }), []);
+  // Section 15.5: Tony offers the daily five minutes of language practice (once a day, snoozable, off in Learn).
+  useEffect(() => installDailyOffer(), []);
   return (
     <>
       <WallpaperSlideshow />

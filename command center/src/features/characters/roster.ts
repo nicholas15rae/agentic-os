@@ -14,6 +14,8 @@ export interface CharacterDef {
   reactsTo: CharacterEventKind[];
   /** What it says: per happening, and when tapped. `{n}` = things done today. */
   lines: Partial<Record<CharacterEventKind, string[]>> & { tap: string[]; done: string[] };
+  /** Section 28.5: its look follows the coins mascot level (features/coins/levels.ts). */
+  coinLevels?: boolean;
 }
 
 export const CHARACTERS: CharacterDef[] = [
@@ -23,6 +25,7 @@ export const CHARACTERS: CharacterDef[] = [
     description: "The coins mascot: a cheeky slice of gabagool holding a gold coin. Peeks in now and then when you earn coins, finish something or hit a streak, then ducks back out.",
     corner: "br",
     reactsTo: ["done", "streak", "reward", "hello"],
+    coinLevels: true,
     lines: {
       tap: ["Ay, that tickles.", "You rang?", "Still here. Still marbled.", "Coins don't earn themselves.", "Go on, finish something."],
       done: ["Nice one. That's a coin.", "Done and dusted.", "Look at you go.", "Another one off the list."],

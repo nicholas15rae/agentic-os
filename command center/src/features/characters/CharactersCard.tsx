@@ -2,6 +2,7 @@ import { Card } from "@/components/ui";
 import { useCharacters } from "./character-store";
 import { CHARACTERS } from "./roster";
 import { DRAWINGS } from "./drawings";
+import { useMascotLook } from "@/features/coins/coins-store";
 import { CORNERS, FREQUENCIES, FREQUENCY_LABEL, type Corner } from "./logic";
 
 const CORNER_LABEL: Record<Corner, string> = { br: "Bottom right", bl: "Bottom left", tr: "Top right", tl: "Top left" };
@@ -12,6 +13,7 @@ export function CharactersCard() {
   const muted = useCharacters((s) => s.muted);
   const frequency = useCharacters((s) => s.frequency);
   const chars = useCharacters((s) => s.chars);
+  const look = useMascotLook();
   const S = useCharacters.getState();
   const seg = (on: boolean) => `rounded-full border px-2.5 py-1 fs-11 ${on ? "border-teal/60 bg-teal/15 text-teal" : "border-white/10 text-ink-2 hover:text-ink"}`;
   return (
@@ -47,7 +49,7 @@ export function CharactersCard() {
           const p = chars[c.id] ?? { on: true, corner: c.corner };
           return (
             <div key={c.id} className="flex flex-wrap items-center gap-3 r-12 border border-white/[0.06] bg-white/[0.02] p-2.5">
-              <span className="size-10 shrink-0">{Drawing && <Drawing title={c.name} />}</span>
+              <span className="size-10 shrink-0">{Drawing && <Drawing title={c.name} level={c.coinLevels ? look : 0} />}</span>
               <span className="min-w-0 flex-1">
                 <span className="block fs-13 text-ink">{c.name}</span>
                 <span className="block fs-11 text-ink-3">{c.description}</span>

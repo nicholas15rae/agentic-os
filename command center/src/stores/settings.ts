@@ -167,6 +167,8 @@ export interface SettingsState {
   systemMapMode: SystemMapMode;
   /** System Map routing flowchart strip: expanded / collapsed; null = expand only on tall screens (≥ 900 px). */
   systemMapFlowOpen: boolean | null;
+  /** Section 15.5: Tony offers today's language lesson (a once-a-day toast with snooze). */
+  dailyLessonOffer: boolean;
   set: (patch: Partial<Omit<SettingsState, "set">>) => void;
 }
 
@@ -234,6 +236,7 @@ const defaults: Omit<SettingsState, "set"> = {
   integrations: { instagramRemindDays: 7, showAppsScriptCalendar: false },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
+  dailyLessonOffer: true,
   waveColors: ["#00F0FF", "#A855F7", "#FF6B4A"],
   waveThickness: 3,
   wallpaperIntervalSec: 45,

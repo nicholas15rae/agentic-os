@@ -48,7 +48,7 @@ export function SideRail() {
         <div key={b.id || "ungrouped"} role="group" aria-label={b.id === "pinned" ? "Pinned" : (b.name ?? undefined)} className="flex w-full flex-col items-center gap-2.5">
           {bi > 0 && (
             <div className="flex w-full flex-col items-center gap-1 px-2" aria-hidden>
-              <span className="h-px w-8 bg-white/10" />
+              <span className="h-px w-8 bg-ink-3/40" />
               {b.name && always && <span className="label-caps w-full truncate text-center fs-9 text-ink-3">{b.name}</span>}
             </div>
           )}

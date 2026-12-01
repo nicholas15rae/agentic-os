@@ -13,6 +13,7 @@ pub mod alarm;
 pub mod arbiter;
 pub mod allm;
 pub mod allm_audit;
+pub mod brainstorm_memory;
 pub mod bridge;
 pub mod calendar;
 pub mod business_registry;

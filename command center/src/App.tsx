@@ -4,6 +4,8 @@ import { WeatherCanvas } from "@/features/weather/WeatherCanvas";
 import { useWeatherRefresh } from "@/features/weather/weather-store";
 import { VoiceHUD } from "@/features/voice/VoiceHUD";
 import { ConfirmCard } from "@/features/orchestrator/ConfirmCard";
+import { SystemReportNotice } from "@/features/snapshots/ReportViews";
+import { startSystemReports } from "@/features/snapshots/store";
 import { useReminderScheduler } from "@/features/reminders/scheduler";
 import { useOsBoot } from "@/features/os/thread-sync";
 import { useCueScheduler } from "@/features/cues/cue-runtime";
@@ -72,7 +74,7 @@ const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.E
  * Layer stack (back → front):
  *   WallpaperSlideshow (-z-10) → WeatherCanvas (-z-5) → shell + section →
  *   VoiceHUD / orb (z-50) → live characters (z-60, corners only, never on a
- *   safety control) → drawers and modals (z-75…z-85: Agents drawer,
+ *   safety control) → what-happened notice (z-70, not full screen) → drawers and modals (z-75…z-85: Agents drawer,
  *   Intake / settings modals z-80, Play Place full screen z-85) →
  *   ConfirmCard (z-90) → Toasts (z-95)
  * The ConfirmCard sits above every modal because a modal can raise one (the
@@ -133,6 +135,8 @@ function MainApp() {
   useEffect(bootOps, []); // business registry + review-digest badge
   useEffect(installPageLinks, []); // page presets: a page ↔ Tony's mode, a page's own wallpaper
   useEffect(installWallTone, []); // widget text legibility follows the wallpaper's brightness
+  // What-happened reports: the newest unseen one on the first screen + as Tony's message; reconnect sweeps.
+  useEffect(startSystemReports, []);
   // Section 27.2: the desktop forwards agent reports / urgent trading alerts to the phone; the
   // phone watches money owed, unpaid commissions and bookings.
   useEffect(() => (isDesktopApp() ? startReportForwarder() : isAndroidApp() ? startPhoneWatchers() : undefined), []);
@@ -172,6 +176,7 @@ function MainApp() {
       <ShareSheet />
       <FloatingMap />
       <CharacterLayer />
+      <SystemReportNotice />
       <ConfirmCard />
       <Toasts />
     </>

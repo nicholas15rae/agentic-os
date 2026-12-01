@@ -35,6 +35,8 @@ export interface MediaDuckSettings {
   webApiFallback: boolean;
 }
 
+/** What-happened reports defaults (also the System reports widget's Reset). */
+export const SYSTEM_REPORTS_DEFAULTS: SettingsState["systemReports"] = { showOnLogin: true, tonyMessage: true, reconnectAfterSec: 60 };
 export const MEDIA_DUCK_DEFAULTS: MediaDuckSettings = { enabled: true, reductionPct: 15, restoreMs: 800, onWakeListen: true, webApiFallback: true };
 
 export interface SettingsState {
@@ -163,6 +165,12 @@ export interface SettingsState {
    * (21.3; the Calendar card shows n8n Route 1, the one that works).
    */
   integrations: { instagramRemindDays: number; showAppsScriptCalendar: boolean };
+  /**
+   * What-happened reports (system_snapshots.py): `showOnLogin` shows an unseen report on the first
+   * screen, `tonyMessage` posts it as Tony's message, `reconnectAfterSec` = how long the gateway
+   * must have been unreachable before getting it back files a reconnect report.
+   */
+  systemReports: { showOnLogin: boolean; tonyMessage: boolean; reconnectAfterSec: number };
   /** System Map: Streamlined OS (default) or Dev X-Ray. */
   systemMapMode: SystemMapMode;
   /** System Map routing flowchart strip: expanded / collapsed; null = expand only on tall screens (≥ 900 px). */
@@ -234,6 +242,7 @@ const defaults: Omit<SettingsState, "set"> = {
   chat: { showAgentConversation: true },
   fastPath: { builtins: true, userCues: true },
   integrations: { instagramRemindDays: 7, showAppsScriptCalendar: false },
+  systemReports: { ...SYSTEM_REPORTS_DEFAULTS },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
   dailyLessonOffer: true,

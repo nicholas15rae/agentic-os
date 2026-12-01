@@ -8,6 +8,7 @@ import { cardText, describeWhen, extraFields, isCalendarAdd, isCalendarQuestion,
 import { recentBookings, type BookingRef } from "@/features/orchestrator/bookings";
 import { parseInstagramIntent, type InstagramIntent } from "@/features/orchestrator/instagram-intent";
 import { isOsControlPhrase } from "@/features/os/os-intent-parse";
+import { neverReply, parseDropletAction, restartReadBack, restartSummary, runDropletRestart, type DropletAction, type DropletService } from "@/features/snapshots/droplet-actions";
 import { isCommitCue, parseDefer } from "@/features/dialogue/tier";
 import { roleLabel } from "@/features/dispatcher/roles";
 import { frozenToolReason, toolGloballyFrozen } from "@/features/modes/modes";
@@ -165,6 +166,8 @@ function readBackFor(p: Pick<ActionPlan, "role" | "intent" | "target" | "missing
     s = `Ready to publish ${what} to Instagram ${a.caption ? `with the caption "${a.caption}"` : "with no caption"}. This goes live on your account.`;
   } else if (p.target.kind === "tool" && p.target.tool === "instagram.reply_comment") {
     s = `Ready to reply publicly to Instagram comment ${p.target.args.commentId}: "${p.target.args.message}".`;
+  } else if (p.target.kind === "tool" && p.target.tool === "droplet.restart_service") {
+    s = restartReadBack(p.target.args.service as DropletService);
   } else if (p.target.kind === "tool" && p.target.tool === "calendar.create_event") {
     const a = p.target.args as unknown as CalendarArgs;
     // A past start, and every word the booking email supplied, are said before Nic approves.
@@ -228,6 +231,10 @@ export function heuristicPlan(utterance: string, role?: AgentRole, opts: Heurist
   if (ownCalendar && !calendarQuestion && looksMutating(utterance) && !liveRead(utterance)) return calendarPlan(utterance, intent, { kind: "ask", reply: calendarWriteReply(draftText) });
   const ig = parseInstagramIntent(draftText);
   if (ig) return instagramPlan(utterance, r, intent, ig);
+  // Droplet actions in tiers: a service restart always raises the card (not wired yet: it runs
+  // nothing); a destructive one is never offered. Status questions stay with `system.status`.
+  const droplet = parseDropletAction(draftText);
+  if (droplet) return dropletPlan(utterance, r, intent, droplet);
   // "turn off gabagool mode" matches MUTATING's `turn (on|off)`, but the OS-control
   // intent layer (voice-controller.ts) owns these phrases before the plan is ever
   // built — they must never become a mutating plan for a gateway agent.
@@ -435,6 +442,35 @@ function instagramPlan(utterance: string, role: AgentRole, intent: string, ig: I
     plan.payload = args;
     plan.summary = `Reply to Instagram comment ${ig.commentId}: "${ig.message}"`;
   }
+  plan.readBack = readBackFor(plan);
+  return plan;
+}
+
+/** A droplet action: a restart is a mutating plan bound to `droplet.restart_service` (the card
+ * always shows first; its runner reports "not wired" and runs nothing); a destructive one is a reply. */
+function dropletPlan(utterance: string, role: AgentRole, intent: string, a: DropletAction): ActionPlan {
+  const plan: ActionPlan = {
+    id: crypto.randomUUID(),
+    utterance,
+    role,
+    intent,
+    summary: "Droplet",
+    readBack: "",
+    mutating: false,
+    target: { kind: "agent" },
+    payload: {},
+    missing: [],
+    verification: { status: "skipped", notes: [] },
+    planner: "heuristic",
+    plannerNote: "droplet action tier",
+  };
+  if (a.kind === "never") return replyOnly(plan, neverReply(a.what), "droplet · never done by Tony");
+  const args = { service: a.service };
+  plan.mutating = true;
+  plan.target = { kind: "tool", tool: "droplet.restart_service", args };
+  plan.payload = args;
+  plan.summary = restartSummary(a.service);
+  plan.run = () => runDropletRestart(a.service);
   plan.readBack = readBackFor(plan);
   return plan;
 }

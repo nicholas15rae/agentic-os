@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Cloud, Eye, EyeOff, Pin, PinOff, RefreshCw, RotateCcw, Tags, Trash2, Upload, UploadCloud } from "lucide-react";
+import { Cloud, Eye, EyeOff, Pin, PinOff, RefreshCw, RotateCcw, Sparkles, Tags, Trash2, Upload, UploadCloud } from "lucide-react";
 import { useWallpapers, type WallpaperTags } from "@/features/wallpaper/wallpaper-store";
 import { localOnly } from "@/features/wallpaper/wallpaper-sync";
+import { generateWallpaper, importFinished, useWallpaperGen, WALLPAPER_SCENES } from "@/features/wallpaper/wallpaper-generate";
+import { isTauri } from "@/lib/platform";
 import { PHASES, useAtmosphere, useTimePhase, type Atmosphere } from "@/features/weather/weather-store";
 import { SURFACE_LABEL, SURFACE_SHORT, SURFACES, surfacePool, surfacesOf, type Surface } from "@/features/wallpaper/backdrop-model";
 import { patchSurface, useBackdrops, useSurfaceConfig, type ManagerTab } from "@/features/wallpaper/backdrop-store";
@@ -195,6 +197,108 @@ export function WallpaperUpload() {
         wallpapers; each device keeps its own copy, so they work offline. Tag each scene with the weather and time it suits — with sync on, a
         snowy December evening rotates through your snow + night scenes.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Generate (17.3): a ComfyUI wallpaper render queued on the Director's GPU-baton queue. It runs
+ * when the PC is idle (or on the Director's Run now) and the image joins the library afterwards.
+ */
+export function WallpaperGenerate() {
+  const style = useWallpaperGen((s) => s.style);
+  const setStyle = useWallpaperGen((s) => s.setStyle);
+  const resetStyle = useWallpaperGen((s) => s.resetStyle);
+  const pending = useWallpaperGen((s) => s.pending);
+  const note = useWallpaperGen((s) => s.note);
+  const setNote = useWallpaperGen((s) => s.setNote);
+  const atmosphere = useAtmosphere();
+  const phase = useTimePhase();
+  const [scene, setScene] = useState(WALLPAPER_SCENES[0].id);
+  const [custom, setCustom] = useState("");
+  const [busy, setBusy] = useState(false);
+  const desktop = isTauri();
+
+  useEffect(() => {
+    if (!desktop) return;
+    const pull = () =>
+      void importFinished()
+        .then((n) => n && setNote(`Added ${n} generated wallpaper${n > 1 ? "s" : ""} to Home.`))
+        .catch(() => undefined);
+    pull();
+    let off: (() => void) | null = null;
+    let live = true;
+    void import("@/features/director/api").then(({ onDirectorEvent }) =>
+      onDirectorEvent("comfy-queue", (job) => {
+        if (useWallpaperGen.getState().pending.includes(job.id) && ["done", "failed", "cancelled"].includes(job.status)) pull();
+      }).then((u) => (live ? (off = u) : u())),
+    );
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [desktop, setNote]);
+
+  if (!desktop)
+    return (
+      <div className="glass r-20 p-4 text-xs text-ink-3">
+        Generate runs in the desktop app (ComfyUI on the PC&apos;s GPU). Wallpapers it makes show up here through the shared library.
+      </div>
+    );
+
+  const go = async () => {
+    setBusy(true);
+    try {
+      const text = custom.trim() || WALLPAPER_SCENES.find((s) => s.id === scene)!.prompt;
+      const job = await generateWallpaper({ scene: text, atmosphere, phase });
+      setNote(job.status === "waiting" ? `Queued, but waiting: ${job.error ?? "a model file is missing"}.` : "Queued. It renders when the PC is idle (Director → Render queue → Run now to start sooner).");
+    } catch (e) {
+      setNote(`Couldn't queue it: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="glass h-full min-h-0 space-y-3 overflow-y-auto r-20 p-4" data-no-hold>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Scene">
+        {WALLPAPER_SCENES.map((s) => (
+          <button
+            key={s.id}
+            role="radio"
+            aria-checked={!custom.trim() && scene === s.id}
+            onClick={() => {
+              setScene(s.id);
+              setCustom("");
+            }}
+            className={`rounded-full border px-2.5 py-1 fs-11 transition-colors ${!custom.trim() && scene === s.id ? "border-amber bg-amber/20 text-ink" : "border-white/15 text-ink-2 hover:text-ink"}`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <input className="well h-9 w-full r-10 bg-transparent px-3 text-sm text-ink" value={custom} maxLength={300} placeholder="Or describe a scene" aria-label="Custom scene" onChange={(e) => setCustom(e.target.value)} />
+      <label className="block space-y-1">
+        <span className="label-caps text-ink-3">My look</span>
+        <textarea className="well min-h-16 w-full r-10 bg-transparent p-2 fs-12 text-ink-2" value={style} onChange={(e) => setStyle(e.target.value)} aria-label="Wallpaper look" />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="pill-primary" disabled={busy} onClick={() => void go()}>
+          <Sparkles size={15} /> {busy ? "Queuing…" : "Generate"}
+        </button>
+        <button className="pill-glass !h-8 text-xs" onClick={resetStyle}>
+          <RotateCcw size={12} /> Reset look
+        </button>
+        {pending.length > 0 && <span className="text-xs text-ink-3">{pending.length} waiting to render</span>}
+      </div>
+      <p className="text-xs text-ink-3">
+        Adds today&apos;s weather ({atmosphere}) and time ({phase}). A background job through the GPU baton: Tony is put back after.
+      </p>
+      {note && (
+        <p className="text-xs text-ink-2" role="status">
+          {note}
+        </p>
+      )}
     </div>
   );
 }

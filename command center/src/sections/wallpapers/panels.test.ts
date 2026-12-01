@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/sections/WallpapersSection", () => ({ WallpaperTabs: () => null, WallpaperRotation: () => null, WallpaperUpload: () => null, WallpaperGallery: () => null }));
+vi.mock("@/sections/WallpapersSection", () => ({ WallpaperTabs: () => null, WallpaperRotation: () => null, WallpaperUpload: () => null, WallpaperGenerate: () => null, WallpaperGallery: () => null }));
 
 import { WALLPAPERS_DEFAULT, WALLPAPERS_PANELS, WALLPAPERS_SURFACE, useWallpapersLayout } from "./panels";
 import { useWallpaperUploadMsg } from "./upload-store";

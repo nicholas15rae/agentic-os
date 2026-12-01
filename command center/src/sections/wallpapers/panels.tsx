@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Images, PanelTop, SlidersHorizontal, Upload } from "lucide-react";
+import { Images, PanelTop, SlidersHorizontal, Sparkles, Upload } from "lucide-react";
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
@@ -43,19 +43,29 @@ export const WALLPAPERS_PANELS: WidgetDefinition[] = [
     2,
   ),
   panel("wp-upload", "Upload wallpapers", "Add images to the open surface; they go to the shared library on the gateway and each device keeps a copy for offline.", Upload, async () => (await page()).WallpaperUpload, { w: 4, h: 3 }, 3),
-  panel("wp-gallery", "Gallery", "Every wallpaper: pick, tag weather and time, pin, include / exclude, share with other surfaces, delete uploads. Drop images here.", Images, async () => (await page()).WallpaperGallery, { w: 12, h: 5 }, 4, { minSize: { w: 3, h: 2 } }),
+  panel(
+    "wp-generate",
+    "Generate",
+    "Make a new wallpaper with ComfyUI (desktop): a background job through the GPU baton, from your look, a scene and today's weather.",
+    Sparkles,
+    async () => (await page()).WallpaperGenerate,
+    { w: 4, h: 5 },
+    4,
+  ),
+  panel("wp-gallery", "Gallery", "Every wallpaper: pick, tag weather and time, pin, include / exclude, share with other surfaces, delete uploads. Drop images here.", Images, async () => (await page()).WallpaperGallery, { w: 8, h: 5 }, 5, { minSize: { w: 3, h: 2 } }),
 ];
 for (const p of WALLPAPERS_PANELS) registerWidget(p);
 
 /**
  * The finished template (what Reset restores): tabs and rotation controls across the top with the
- * upload panel beside them, the gallery underneath at full width.
+ * upload panel beside them, Generate and the gallery underneath.
  */
 export const WALLPAPERS_DEFAULT: WidgetInstance[] = [
   { instanceId: "tabs", widgetId: "wp-tabs", col: 1, row: 1, w: 8, h: 1, config: {} },
   { instanceId: "rotation", widgetId: "wp-rotation", col: 1, row: 2, w: 8, h: 2, config: {} },
   { instanceId: "upload", widgetId: "wp-upload", col: 9, row: 1, w: 4, h: 3, config: {} },
-  { instanceId: "gallery", widgetId: "wp-gallery", col: 1, row: 4, w: 12, h: 5, config: {} },
+  { instanceId: "generate", widgetId: "wp-generate", col: 1, row: 4, w: 4, h: 5, config: {} },
+  { instanceId: "gallery", widgetId: "wp-gallery", col: 5, row: 4, w: 8, h: 5, config: {} },
 ];
 
 export const useWallpapersLayout = surfaceStore({ surface: WALLPAPERS_SURFACE, defaults: WALLPAPERS_DEFAULT });

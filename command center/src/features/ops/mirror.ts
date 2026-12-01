@@ -89,4 +89,15 @@ export function mirrorAgeLabel(ageS: number | null): string {
   return h < 48 ? `From the PC · updated ${h} h ago` : `From the PC · updated ${Math.round(h / 24)} days ago`;
 }
 
-export const mirrorIsStale = (ageS: number | null): boolean => ageS !== null && ageS > OPS_MIRROR_STALE_S;
+/**
+ * Phone: what a panel says while its part of the mirror is missing. Before the first read it is
+ * loading; after a read that failed (or the PC couldn't read that part) it says why instead of
+ * "Loading…" forever.
+ */
+export function mirrorPending(what: string, loaded: boolean, error: string | null): { text: string; alert: boolean } {
+  if (!loaded) return { text: `Loading the ${what} from the PC…`, alert: false };
+  if (error) return { text: error, alert: true };
+  return { text: `The PC hasn't shared its ${what} yet.`, alert: false };
+}
+
+export const mirrorIsStale =(ageS: number | null): boolean => ageS !== null && ageS > OPS_MIRROR_STALE_S;

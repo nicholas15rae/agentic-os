@@ -29,7 +29,7 @@ vi.mock("@/lib/gateway", async () => {
 });
 
 import { GatewayError } from "@/lib/gateway";
-import { fromMirror, mirrorAgeLabel, mirrorFailure, mirrorIsStale, OPS_MIRROR_PATH, OPS_MIRROR_POLL_MS } from "./mirror";
+import { fromMirror, mirrorAgeLabel, mirrorFailure, mirrorIsStale, mirrorPending, OPS_MIRROR_PATH, OPS_MIRROR_POLL_MS } from "./mirror";
 import { useOps, watchOpsMirror } from "./ops-store";
 import type { Business } from "./types";
 
@@ -107,6 +107,12 @@ describe("mirror wording (pure)", () => {
     expect(mirrorIsStale(300)).toBe(false);
     expect(mirrorIsStale(20 * 60)).toBe(true);
   });
+
+  it("a missing part says loading, then why, never 'Loading' forever", () => {
+    expect(mirrorPending("review queue", false, null)).toEqual({ text: "Loading the review queue from the PC…", alert: false });
+    expect(mirrorPending("review queue", true, "Can't reach the PC right now.")).toEqual({ text: "Can't reach the PC right now.", alert: true });
+    expect(mirrorPending("digest settings", true, null)).toEqual({ text: "The PC hasn't shared its digest settings yet.", alert: false });
+  });
 });
 
 describe("the phone's Operations store", () => {
@@ -168,6 +174,33 @@ describe("the phone's Operations store", () => {
     hidden.value = false;
     await vi.advanceTimersByTimeAsync(OPS_MIRROR_POLL_MS * 3);
     expect(h.gateway).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it("reads at once when the app comes back from the background, and stops listening on leave", async () => {
+    h.gateway.mockResolvedValue(response());
+    const hidden = { value: false };
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("document", {
+      get hidden() {
+        return hidden.value;
+      },
+      addEventListener: (_: string, f: () => void) => void listeners.add(f),
+      removeEventListener: (_: string, f: () => void) => void listeners.delete(f),
+    });
+    const stop = watchOpsMirror();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.gateway).toHaveBeenCalledTimes(1);
+    hidden.value = true;
+    for (const f of listeners) f();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.gateway).toHaveBeenCalledTimes(1);
+    hidden.value = false;
+    for (const f of listeners) f();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.gateway).toHaveBeenCalledTimes(2);
+    stop();
+    expect(listeners.size).toBe(0);
     vi.unstubAllGlobals();
   });
 

@@ -7,6 +7,7 @@ import { ocmd } from "@/features/ops/api";
 import { digestLine, idsOf, reasonLabel } from "@/features/ops/logic";
 import { useOps } from "@/features/ops/ops-store";
 import { OpsNote } from "@/features/ops/OpsNote";
+import { mirrorPending } from "@/features/ops/mirror";
 import type { BatchResult, QItem } from "@/features/ops/types";
 import { isDesktopApp } from "@/lib/platform";
 
@@ -59,6 +60,8 @@ export function ReviewQueue({ markSeen = true }: { markSeen?: boolean } = {}) {
   const review = useOps((s) => s.review);
   const refreshReview = useOps((s) => s.refreshReview);
   const markDigestSeen = useOps((s) => s.markDigestSeen);
+  const loaded = useOps((s) => s.loaded);
+  const error = useOps((s) => s.error);
 
   useEffect(() => {
     if (markSeen) markDigestSeen();
@@ -66,9 +69,18 @@ export function ReviewQueue({ markSeen = true }: { markSeen?: boolean } = {}) {
   }, [markSeen, markDigestSeen, refreshReview]);
 
   if (!review) {
+    if (isDesktopApp()) {
+      return (
+        <OpsNote tone="muted" center role="status">
+          Loading the review queue…
+        </OpsNote>
+      );
+    }
+    // Phone: a failed read says why instead of "Loading…" forever.
+    const p = mirrorPending("review queue", loaded, error);
     return (
-      <OpsNote tone="muted" center role="status">
-        {isDesktopApp() ? "Loading the review queue…" : "Loading the review queue from the PC…"}
+      <OpsNote tone={p.alert ? "alert" : "muted"} center role={p.alert ? "alert" : "status"}>
+        {p.text}
       </OpsNote>
     );
   }

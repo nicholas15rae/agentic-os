@@ -15,7 +15,7 @@ import type { Reminder } from "@/features/reminders/types";
 import { useCollection, useNow } from "@/lib/cc-api";
 import { useSettings } from "@/stores/settings";
 import { useOps, watchOpsMirror } from "@/features/ops/ops-store";
-import { mirrorAgeLabel, mirrorIsStale } from "@/features/ops/mirror";
+import { mirrorAgeLabel, mirrorIsStale, mirrorPending } from "@/features/ops/mirror";
 import { OpsNote } from "@/features/ops/OpsNote";
 import type { AuditView, Business, IntegrityStatus, ReviewSettings } from "@/features/ops/types";
 import { ReviewQueue } from "@/features/review/ReviewQueue";
@@ -465,10 +465,14 @@ function DigestSettings() {
 /** Phone: the PC's digest settings, read-only (they are changed on the desktop app). */
 function MirroredDigestSettings() {
   const s = useOps((st) => st.settings);
+  const loaded = useOps((st) => st.loaded);
+  const error = useOps((st) => st.error);
   if (!s?.config) {
+    // A failed read says why instead of "Loading…" forever.
+    const p = mirrorPending("digest settings", loaded, error);
     return (
-      <OpsNote tone="muted" center>
-        Loading the PC's digest settings…
+      <OpsNote tone={p.alert ? "alert" : "muted"} center role={p.alert ? "alert" : "status"}>
+        {p.text}
       </OpsNote>
     );
   }
@@ -485,7 +489,7 @@ function MirroredDigestSettings() {
         </div>
         <div className="flex gap-2 sm:col-span-2">
           <dt className="text-ink-3">External alert</dt>
-          <dd className="ml-auto text-ink">{s.webhookConfigured ? `${s.config.webhookEnabled ? "On" : "Off"} (${s.webhookHost ?? "host hidden"})` : "No webhook set"}</dd>
+          <dd className="ml-auto min-w-0 break-all text-right text-ink">{s.webhookConfigured ? `${s.config.webhookEnabled ? "On" : "Off"} (${s.webhookHost ?? "host hidden"})` : "No webhook set"}</dd>
         </div>
       </dl>
     </Card>

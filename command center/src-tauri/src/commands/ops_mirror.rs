@@ -96,6 +96,21 @@ pub(crate) fn fit(mut snap: Value, max: usize) -> Value {
             *r = json!([]);
         }
     }
+    // Last resort: the review groups keep their counts but no items. Without it an oversize
+    // snapshot would be refused (413) on every tick and the phone would stay on an old copy.
+    if size(&snap) > max {
+        if let Some(groups) = snap.pointer_mut("/review/groups").and_then(Value::as_array_mut) {
+            for g in groups {
+                if let Some(reasons) = g.get_mut("reasons").and_then(Value::as_array_mut) {
+                    for r in reasons {
+                        if let Some(items) = r.get_mut("items").and_then(Value::as_array_mut) {
+                            items.clear();
+                        }
+                    }
+                }
+            }
+        }
+    }
     snap
 }
 
@@ -154,7 +169,17 @@ pub async fn publisher_loop(app: tauri::AppHandle) {
     let mut last: Option<(u64, Instant)> = None;
     let mut last_err: Option<String> = None;
     loop {
-        let snap = fit(collect(&app), MAX_BYTES);
+        // The commands hash the rules files, verify the whole audit chain and read the keychain:
+        // blocking work, kept off the async runtime's worker threads.
+        let h = app.clone();
+        let snap = match tauri::async_runtime::spawn_blocking(move || fit(collect(&h), MAX_BYTES)).await {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("[ops-mirror] snapshot build failed: {e}");
+                tokio::time::sleep(TICK).await;
+                continue;
+            }
+        };
         let fp = fingerprint(&snap);
         if should_publish(last.map(|(f, at)| (f, at.elapsed())), fp) {
             let st = app.state::<DispatchState>();
@@ -248,6 +273,15 @@ mod tests {
         assert_eq!(f["businesses"].as_array().unwrap().len(), 3);
         assert_eq!(f["review"]["groups"][0]["count"], 200, "the real total is kept");
         assert!(f["review"]["groups"][0]["reasons"][0]["items"].as_array().unwrap().len() <= 20);
+        // Many groups too big even at 20 items each: counts stay, items go, the body fits.
+        let groups: Vec<Value> = (0..40)
+            .map(|g| json!({ "businessId": format!("b{g}"), "count": 20, "reasons": [{ "reasonCode": "empty_file", "items": (0..20).map(|i| json!({ "itemId": format!("q-{g}-{i}"), "reason": "z".repeat(400) })).collect::<Vec<_>>() }] }))
+            .collect();
+        let big = build_snapshot(Ok(json!({ "businesses": [biz("acting")] })), Ok(json!({ "pending": 800, "groups": groups, "recentlyResolved": [] })), Ok(json!({ "rows": [] })), json!({}), json!({}), 1);
+        let f = fit(big, max);
+        assert!(serde_json::to_vec(&f).unwrap().len() <= max, "the last resort makes it fit");
+        assert_eq!(f["review"]["groups"].as_array().unwrap().len(), 40);
+        assert_eq!(f["review"]["groups"][7]["count"], 20);
         // A small snapshot passes untouched.
         let small = build_snapshot(Ok(json!({ "businesses": [biz("acting")] })), Ok(json!({})), Ok(json!({ "rows": [{ "seq": 1 }] })), json!({}), json!({}), 1);
         assert_eq!(fit(small.clone(), MAX_BYTES), small);

@@ -119,5 +119,14 @@ export function watchOpsMirror(every = OPS_MIRROR_POLL_MS): () => void {
     if (typeof document !== "undefined" && document.hidden) return;
     void useOps.getState().refreshMirror();
   }, every);
-  return () => clearInterval(t);
+  // Back from the background: read at once instead of showing a copy up to `every` ms older.
+  const onVisible = () => {
+    if (!document.hidden) void useOps.getState().refreshMirror();
+  };
+  const canListen = typeof document !== "undefined" && typeof document.addEventListener === "function";
+  if (canListen) document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    clearInterval(t);
+    if (canListen) document.removeEventListener("visibilitychange", onVisible);
+  };
 }

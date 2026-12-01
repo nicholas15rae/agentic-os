@@ -37,13 +37,30 @@ export const JUST_LISTEN_MAX_MINUTES = 60;
  */
 export const JUST_LISTEN_CHUNK_MS = 2500;
 
-/** The STT options for one chunk: the "continuous" profile's uncapped length (no 30 s cap), a
- * chunk pause instead of the end-of-turn wait, and a start window bounded by the session's time left. */
+/**
+ * The longest one chunk may run. The SESSION has no length cap (only the safety cap), but one
+ * chunk is one Whisper clip, and `stt_transcribe` (voice.rs `MAX_AUDIO_BYTES`, 16 MB ≈ 8.7 min of
+ * 16 kHz 16-bit WAV) rejects anything longer, which would lose the whole chunk. A chunk that hits
+ * this is transcribed as it is and the next one opens straight away, so nothing is lost.
+ */
+export const JUST_LISTEN_MAX_CHUNK_MS = 5 * 60_000;
+
+/**
+ * The longest one chunk waits for speech to start. The mic buffers every frame from the moment it
+ * opens (pre-speech audio included), so an unbounded wait while Nic thinks would grow that buffer
+ * by ~11 MB a minute at 48 kHz. After this the chunk ends empty and the next one opens; the
+ * session's own safety cap still ends it.
+ */
+export const JUST_LISTEN_MAX_START_WAIT_MS = 60_000;
+
+/** The STT options for one chunk: the "continuous" profile's uncapped length (no 30 s cap) bounded
+ * only by the backend's clip limit, a chunk pause instead of the end-of-turn wait, and a start
+ * window bounded by the session's time left (and `JUST_LISTEN_MAX_START_WAIT_MS`). */
 export function chunkListenOpts(leftMs: number): { endSilenceMs: number; maxUtteranceMs: number; maxSilenceStartMs: number } {
   return {
     endSilenceMs: JUST_LISTEN_CHUNK_MS,
-    maxUtteranceMs: LISTEN_PROFILES.continuous.maxUtteranceMs,
-    maxSilenceStartMs: Math.max(0, Math.round(leftMs)),
+    maxUtteranceMs: Math.min(LISTEN_PROFILES.continuous.maxUtteranceMs, JUST_LISTEN_MAX_CHUNK_MS),
+    maxSilenceStartMs: Math.max(0, Math.min(JUST_LISTEN_MAX_START_WAIT_MS, Math.round(leftMs))),
   };
 }
 
@@ -107,11 +124,17 @@ export function parseJustListen(text: string, triggers: readonly string[], osNam
   return { rest: text.slice(off[j].start).trim() };
 }
 
+/** A sentence or pause mark between two words (a spaced dash counts; a hyphen inside a word doesn't). */
+const PAUSE_MARK = /[,.:;!?…—–]|\s-\s/;
+
 /**
  * A line that ENDS with an end cue: `{ before }` (what came before the cue, kept as the last part;
  * "" when the cue was the whole line) or null. Only the end of the line counts, allowing trailing
  * politeness ("go ahead, Tony, thanks"), so "then she said go ahead with it" stays part of the
- * thought. Pure.
+ * thought. And the cue must stand alone, because a chunk ends at any pause and ordinary narration
+ * often ends on cue words ("so I told him to go ahead", "the blue one that's it"): it is the whole
+ * line, or a sentence / pause mark comes right before it ("…the plan. Go ahead"), or Nic names
+ * Tony with it ("…go ahead Tony"). Pure.
  */
 export function parseEndCue(text: string, cues: readonly string[], osName = "Tony"): { before: string } | null {
   const w = words(text);
@@ -125,10 +148,16 @@ export function parseEndCue(text: string, cues: readonly string[], osName = "Ton
   for (let stop = w.length; stop >= end; stop--) {
     const p = cueTable.find((c) => c.length <= stop && startsAt(w, c, stop - c.length));
     if (!p) continue;
-    let from = stop - p.length;
+    const cueAt = stop - p.length;
+    let from = cueAt;
     while (from > 0 && BEFORE_CUE.has(w[from - 1])) from--;
     if (from === 0) return { before: "" };
     const off = offsets(text);
+    // Standing alone: a pause mark anywhere between the thought and the cue ("the outro, okay
+    // that's it"), or Tony named in or after the cue.
+    const marked = PAUSE_MARK.test(text.slice(off[from - 1].end, off[cueAt].start));
+    const named = w.slice(cueAt).includes(name);
+    if (!marked && !named) continue;
     return { before: text.slice(0, off[from - 1].end).trim() };
   }
   return null;

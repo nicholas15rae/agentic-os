@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   sttStop: vi.fn(),
   sttAbort: vi.fn(),
   cutMedia: vi.fn(),
+  parseOsLine: vi.fn(),
+  runOsIntent: vi.fn(),
   settings: {
     osName: "Tony",
     wakeMode: false,
@@ -44,7 +46,7 @@ vi.mock("@/features/os/os-store", () => ({ useOs: { getState: () => ({ cfg: null
 vi.mock("@/sections/settings/use-providers", () => ({ useProviders: { getState: () => ({ view: null, load: async () => undefined }) } }));
 vi.mock("@/features/cues/cue-runtime", () => ({ cueFor: () => null, fireCue: vi.fn(), registerCueIO: vi.fn() }));
 vi.mock("@/features/cues/player", () => ({ cueRecentlyActive: () => false, registerSpeechCancel: vi.fn(), setCueDuck: vi.fn(), stopAllAudio: vi.fn() }));
-vi.mock("@/features/os/os-intents", () => ({ cuePlayingNow: () => false, parseOsLine: () => null, runOsIntent: vi.fn() }));
+vi.mock("@/features/os/os-intents", () => ({ cuePlayingNow: () => false, parseOsLine: h.parseOsLine, runOsIntent: h.runOsIntent }));
 vi.mock("@/features/os/spotify-intents", () => ({ cueOwnsVolume: () => false, parseSpotifyLine: async () => null, runPendingSpotify: vi.fn(), runSpotifyIntent: vi.fn() }));
 vi.mock("@/features/os/pipeline-store", () => ({ runPipeline: vi.fn(), trackTask: vi.fn(), usePipelines: { getState: () => ({ runs: {}, recent: {} }) } }));
 vi.mock("@/features/os/context", () => ({ liveContext: async () => "" }));
@@ -90,7 +92,8 @@ const sentLine = () => useVoice.getState().turns.filter((t) => t.who === "user")
 beforeEach(() => {
   stopVoice();
   useVoice.setState({ turns: [], pending: null, state: "idle", held: null, justListen: null, error: null });
-  for (const f of [h.cmd, h.speak, h.ttsCancel, h.sttStart, h.sttStop, h.sttAbort, h.cutMedia]) f.mockReset();
+  for (const f of [h.cmd, h.speak, h.ttsCancel, h.sttStart, h.sttStop, h.sttAbort, h.cutMedia, h.parseOsLine, h.runOsIntent]) f.mockReset();
+  h.parseOsLine.mockReturnValue(null);
   h.settings.justListen = undefined;
   h.cmd.mockImplementation(async (name: string) => {
     if (name === "os_turn") return { answer: "Got it, here's what I think.", steps: [], providerId: "local", latencyMs: 1, routedRole: "general", routeKind: "Self", routeReason: "", redacted: false, reason: "" };
@@ -110,9 +113,9 @@ describe("just listen: entering", () => {
     expect(useVoice.getState().state).toBe("listening");
     expect(h.sttStart).toHaveBeenCalledTimes(1);
     const [, opts] = last();
-    expect(opts.maxUtteranceMs).toBe(Infinity); // no 30 s cap
+    expect(opts.maxUtteranceMs).toBe(5 * 60_000); // no 30 s cap; only the backend's clip limit
     expect(opts.endSilenceMs).toBe(2500); // a chunk pause, not the end-of-turn wait
-    expect(opts.maxSilenceStartMs).toBeGreaterThan(14 * 60_000); // bounded by the 15 min cap
+    expect(opts.maxSilenceStartMs).toBe(60_000); // a bounded start wait (the mic buffers pre-speech audio)
     expect(osTurns()).toHaveLength(0);
     expect(texts().some((t) => t.startsWith("Just listening."))).toBe(true);
   });
@@ -237,13 +240,32 @@ describe("just listen: safety", () => {
     vi.useFakeTimers();
     h.settings.justListen = { enabled: true, triggers: ["just listen"], endCues: ["go ahead"], maxMinutes: 1 };
     await handleInput("just listen", { channel: "voice", origin: "tap" });
+    await vi.advanceTimersByTimeAsync(30_000);
     last()[0].onFinal("room noise");
-    expect(last()[1].maxSilenceStartMs).toBeLessThanOrEqual(60_000);
+    // The next chunk's start window is the time left (~30 s), not the full 60 s wait.
+    expect(last()[1].maxSilenceStartMs).toBeLessThanOrEqual(31_000);
     await vi.advanceTimersByTimeAsync(61_000);
     expect(justListening()).toBe(false);
     expect(h.sttAbort).toHaveBeenCalled();
     expect(osTurns()).toHaveLength(0);
     expect(texts().some((t) => /after 1 min \(the safety cap\)\. Not sent: room noise/.test(t))).toBe(true);
+  });
+
+  it("the cap firing mid-transcription drops the late chunk too", async () => {
+    vi.useFakeTimers();
+    h.settings.justListen = { enabled: true, triggers: ["just listen"], endCues: ["go ahead"], maxMinutes: 1 };
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    const [chunk] = last();
+    chunk.onPhase("speech");
+    chunk.onPhase("transcribing");
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(justListening()).toBe(false);
+    expect(h.sttAbort).toHaveBeenCalled();
+    const starts = h.sttStart.mock.calls.length;
+    chunk.onFinal("late words. go ahead");
+    expect(h.sttStart).toHaveBeenCalledTimes(starts);
+    expect(useVoice.getState().justListen).toBeNull();
+    expect(osTurns()).toHaveLength(0);
   });
 
   it("a dead STT gives up instead of spinning until the cap", async () => {
@@ -255,5 +277,121 @@ describe("just listen: safety", () => {
     }
     expect(justListening()).toBe(false);
     expect(texts().at(-1)).toMatch(/speech-to-text isn't answering/);
+  });
+
+  it("an STT error after the HUD's Send still sends what was said before", async () => {
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    last()[0].onFinal("part one");
+    last()[0].onPhase("speech");
+    sendJustListen();
+    last()[0].onError("Whisper: timeout");
+    expect(justListening()).toBe(false);
+    await vi.waitFor(() => expect(osTurns()).toHaveLength(1));
+    expect(sentLine()).toBe("part one");
+    expect(texts().some((t) => /Missed that last part/.test(t))).toBe(true);
+  });
+});
+
+/** A confirmation card shaped enough for the controller's card branch. */
+const card = (reprompted = false) => ({
+  plan: { id: "plan-1", thread: "auto", summary: "Send the email to Sam", steps: [], kind: "send" } as never,
+  channel: "voice" as const,
+  deadline: Date.now() + 60_000,
+  reprompted,
+});
+
+describe("just listen: confirmation cards", () => {
+  it("never starts over an open card: the line goes to the card instead", async () => {
+    useVoice.setState({ pending: card(true), state: "confirming" });
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    expect(justListening()).toBe(false);
+    expect(texts().some((t) => t.startsWith("Just listening."))).toBe(false);
+    expect(osTurns()).toHaveLength(0);
+  });
+
+  it("a card that opens mid-session is never answered by the monologue", async () => {
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    useVoice.setState({ pending: card() });
+    last()[0].onFinal("Okay so the plan is to ship it on Friday. Go ahead, Tony.");
+    expect(justListening()).toBe(false);
+    // Not approved, not rejected, not re-prompted: the card still waits for its own answer.
+    expect(useVoice.getState().pending).toMatchObject({ plan: { id: "plan-1" }, reprompted: false });
+    expect(useVoice.getState().state).toBe("confirming");
+    expect(osTurns()).toHaveLength(0);
+    expect(texts().some((t) => /card is waiting.*Not sent: Okay so the plan is to ship it on Friday/.test(t))).toBe(true);
+  });
+});
+
+describe("just listen: commands that can't wait", () => {
+  it("'kill switch on' mid-session runs at once and the session keeps listening", async () => {
+    h.parseOsLine.mockImplementation((t: string) => (/kill switch on/i.test(t) ? { kind: "kill-switch", on: true } : null));
+    h.runOsIntent.mockResolvedValue({ reply: "Kill switch on: trading halted." });
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    last()[0].onFinal("first part");
+    const starts = h.sttStart.mock.calls.length;
+    last()[0].onFinal("Tony, kill switch on.");
+    expect(h.runOsIntent).toHaveBeenCalledWith({ kind: "kill-switch", on: true }, "voice");
+    expect(justListening()).toBe(true);
+    expect(h.sttStart).toHaveBeenCalledTimes(starts + 1); // the next chunk opened
+    expect(useVoice.getState().justListen?.parts).toEqual(["first part"]); // not part of the monologue
+    await vi.waitFor(() => expect(texts()).toContain("Kill switch on: trading halted."));
+  });
+
+  it("a typed kill switch acts at once too", async () => {
+    h.parseOsLine.mockImplementation((t: string) => (/kill switch/i.test(t) ? { kind: "kill-switch", on: true } : null));
+    h.runOsIntent.mockResolvedValue({ reply: "Kill switch on." });
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    await handleInput("kill switch on", { channel: "text" });
+    expect(h.runOsIntent).toHaveBeenCalledTimes(1);
+    expect(justListening()).toBe(true);
+  });
+
+  it("other OS lines stay part of the thought", async () => {
+    h.parseOsLine.mockImplementation((t: string) => (/status/i.test(t) ? { kind: "status" } : null));
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    last()[0].onFinal("what's the status");
+    expect(h.runOsIntent).not.toHaveBeenCalled();
+    expect(useVoice.getState().justListen?.parts).toEqual(["what's the status"]);
+  });
+});
+
+describe("just listen: owning the mic", () => {
+  it("a turn already running when it starts is cancelled and can't reopen the mic or speak", async () => {
+    let finish!: (v: unknown) => void;
+    h.cmd.mockImplementation((name: string) => {
+      if (name === "os_turn") return new Promise((res) => (finish = res));
+      return Promise.resolve(undefined);
+    });
+    const running = handleInput("what's on the calendar today", { channel: "voice", origin: "tap" });
+    await vi.waitFor(() => expect(osTurns()).toHaveLength(1));
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    expect(justListening()).toBe(true);
+    expect(h.cmd.mock.calls.some(([n]) => n === "os_turn_cancel")).toBe(true);
+    const starts = h.sttStart.mock.calls.length;
+    finish({ answer: "You have three meetings.", steps: [], providerId: "local", latencyMs: 1, routedRole: "general", routeKind: "Self", routeReason: "", redacted: false, reason: "" });
+    await running;
+    // No barge-in / follow-up listen replaced the chunk listen, and nothing was spoken over Nic.
+    expect(h.sttStart).toHaveBeenCalledTimes(starts);
+    expect(h.speak).not.toHaveBeenCalled();
+    expect(useVoice.getState().state).toBe("listening");
+    // The chunk listen still works.
+    last()[0].onFinal("first part");
+    expect(useVoice.getState().justListen?.parts).toEqual(["first part"]);
+  });
+});
+
+describe("just listen: threads", () => {
+  it("a line typed on a sub-agent tab is that agent's turn, not part of Tony's monologue", async () => {
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    await handleInput("book the table for two", { channel: "text", thread: "booking" });
+    expect(justListening()).toBe(true);
+    expect(useVoice.getState().justListen?.parts).toEqual([]);
+    expect(useVoice.getState().turns.some((t) => t.who === "user" && t.text === "book the table for two" && t.thread === "booking")).toBe(true);
+  });
+
+  it("a line typed on Tony's thread joins the monologue", async () => {
+    await handleInput("just listen", { channel: "voice", origin: "tap" });
+    await handleInput("typed thought", { channel: "text", thread: "auto" });
+    expect(useVoice.getState().justListen?.parts).toEqual(["typed thought"]);
   });
 });

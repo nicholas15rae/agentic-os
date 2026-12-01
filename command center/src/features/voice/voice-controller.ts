@@ -417,7 +417,8 @@ let bargeAt = 0;
 /** Start listening for a barge-in while a voice reply plays. */
 function startBargeIn() {
   const c = useSettings.getState().conversation;
-  if (!micEnabled() || !c.bargeIn || !stt || convo.active || hold.active || store().pending || !conversational()) return;
+  // "Just listen" owns the one STT engine until it ends: a late reply never takes the mic from it.
+  if (!micEnabled() || !c.bargeIn || !stt || convo.active || hold.active || jl.active || store().pending || !conversational()) return;
   convo.active = true;
   heardSpeech = false;
   passiveListen = false;
@@ -446,6 +447,7 @@ function endIdleBargeIn() {
 /** Reply finished: hand over to a short follow-up window (or back to rest). `gen` is the turn's `micGen`. */
 function afterVoiceReply(gen: number) {
   if (gen !== micGen) return; // hard-stopped while this turn ran
+  if (jl.active) return; // "just listen" owns the mic and the state until it ends
   sttErrorStreak = 0; // the reply is over: the next one gets its own re-arm budget
   const c = useSettings.getState().conversation;
   if (convo.barged) return; // already capturing what you said over Tony
@@ -840,6 +842,8 @@ export async function handleInput(text: string, opts: { channel: Channel; thread
   // Learned cues: any newer line closes the watch window of the one before, including the lines
   // answered below before handleTurn (a dropped-task or learned-offer yes / no).
   noteLine(t, "other");
+  // "Just listen": Nic's lines join the monologue (no turn, no dropped-task bookkeeping).
+  if (jl.active && joinsJustListen(opts)) return justListenInput(t);
   // An open "want me to finish …?" offer: a yes re-runs the dropped task, a no closes it.
   const ans = !hold.active && !jl.active && !store().pending && !opts.shown ? droppedTasks.answer(t) : null;
   if (ans?.kind === "resume") return handleInput(ans.task.line, { ...opts, thread: (opts.thread ?? ans.task.thread) as ThreadId, shown: t });
@@ -902,7 +906,7 @@ function offerDroppedTask(task: TaskLine, channel: Channel) {
   const text = resumeOffer(task);
   store().pushTurn({ who: "agent", from: "os", role: "general", text, meta: "dropped task", thread: task.thread as ThreadId, actions: [{ label: "Finish it", run: `resume:${task.id}` }] });
   // Spoken only when nothing else is (no follow-up listen open): the chat line and the button stay either way.
-  if (channel === "voice" && store().state === "idle" && micEnabled()) void say(text, { agent: "general" }).catch(() => undefined);
+  if (channel === "voice" && store().state === "idle" && !jl.active && micEnabled()) void say(text, { agent: "general" }).catch(() => undefined);
 }
 
 async function handleTurn(text: string, opts: { channel: Channel; thread?: ThreadId; origin?: TurnOrigin; shown?: string }): Promise<void> {
@@ -910,7 +914,9 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
   const t = text.trim();
   if (!t) return;
   if (hold.active) return holdInput(t); // Phase 2: typed lines while holding join the held thought
-  if (jl.active) return justListenInput(t); // typed lines while just listening join it too
+  // Typed lines while just listening join it too (Tony's thread only: a sub-agent tab's line is
+  // that agent's ordinary turn).
+  if (jl.active && joinsJustListen(opts)) return justListenInput(t);
   // Learned cues: a new line closes the watch window of the one before (marked "model" below,
   // once nothing deterministic answered it).
   noteLine(t, "other");
@@ -918,10 +924,12 @@ async function handleTurn(text: string, opts: { channel: Channel; thread?: Threa
   // grammar or cue. Over a busy turn the voice paths already made it a hold. (No audio-route
   // read needed: Tony audible always means busy, so a stand-down can't come out of it.)
   if (parseReflex(t, { busy: turnBusy(), holding: false })?.kind === "standdown") return standDown(opts.channel);
-  // Fix list 3b: "just listen" (spoken) opens an uncapped listen until an end cue. Before any card,
-  // cue, grammar or model call; nothing is sent to Tony until the end cue.
+  // Fix list 3b: "just listen" (spoken) opens an uncapped listen until an end cue. Before any cue,
+  // grammar or model call; nothing is sent to Tony until the end cue. Never over an open
+  // confirmation card: that line (and the monologue it would start) belongs to the card's yes / no
+  // below, and a monologue must never reach answerConfirmation.
   const jls = useSettings.getState().justListen;
-  if (opts.channel === "voice" && jls?.enabled !== false) {
+  if (opts.channel === "voice" && jls?.enabled !== false && !store().pending) {
     const j = parseJustListen(t, jls?.triggers ?? JUST_LISTEN_DEFAULTS.triggers, useSettings.getState().osName || "Tony");
     if (j) return enterJustListen(j.rest);
   }
@@ -2582,6 +2590,7 @@ let flavourAt: number | null = (() => {
 /** A cached one-line ack, plus — rarely, and only when no listen follows and no cue plays — the
  * flavour line (`maybeFlavour`). Both cached: a small fixed set costs no repeat synthesis. */
 async function sayAck(line: string, o: { listenAfter: boolean }) {
+  if (jl.active) return; // never spoken over Nic's "just listen" monologue (the mic would take it in)
   const seq = listenSeq;
   const gen = micGen;
   await say(line, { agent: "general", cache: true });
@@ -2853,10 +2862,22 @@ function enterJustListen(rest: string) {
     store().pushTurn({ who: "system", text: micEnabled() ? "Just listen needs speech-to-text, which isn't available here." : MIC_LOCKED_MSG, tone: "warn", thread });
     return;
   }
-  // Tony goes quiet: this is Nic's turn.
+  // Never over an open confirmation card (handleTurn already checks; this is the backstop): the
+  // monologue would otherwise be read as the card's yes / no.
+  if (store().pending) {
+    store().pushTurn({ who: "system", text: "Answer the card first, then say “just listen” again.", tone: "warn", thread });
+    return;
+  }
+  // Tony goes quiet and lets go of the mic: this is Nic's turn. Any turn still generating is
+  // stopped and superseded (micGen), so its late reply can't open a barge-in / follow-up listen
+  // that would take the one STT engine from the chunk listens, or talk over Nic.
   cancelNarration();
-  cancelTts();
-  releaseTtsDuck();
+  cancelStreams();
+  supersedeTurn(); // micGen++, cancelTts, releaseTtsDuck
+  convo.active = false;
+  convo.barged = false;
+  if (convo.ducked) tts.duck?.(false);
+  convo.ducked = false;
   const s = jlSettings();
   jl.active = true;
   jl.parts = [];
@@ -2945,11 +2966,37 @@ function addJustListenPart(t: string) {
   publishJustListen();
 }
 
-/** A line heard (or typed) while just listening: a hard stop, a stand-down, the end cue, or one more part. */
+/** A line on this thread / channel joins the monologue: anything spoken, and typed lines on Tony's
+ * own thread (a line typed on a sub-agent tab is that agent's ordinary turn). */
+const joinsJustListen = (opts: { channel: Channel; thread?: ThreadId }) => opts.channel === "voice" || !opts.thread || !isSubAgentThread(opts.thread);
+
+/** OS controls that act the moment they're said, even mid-monologue: the kill switch (a safety
+ * control) and the audio controls that work over a card. Run as a whole line only, like anywhere
+ * else; the rest of the monologue keeps going. */
+const actsDuringJustListen = (i: OsIntent) => i.kind === "kill-switch" || worksWhileConfirming(i);
+
+/** Run one of those now (shown in the chat, not spoken: the mic is open) and keep listening. */
+function justListenControl(t: string, intent: OsIntent) {
+  const thread = tonyThread();
+  store().pushTurn({ who: "user", text: t, thread });
+  void runOsIntent(intent, "voice")
+    .then((r) => {
+      if (r?.reply) store().pushTurn({ who: "agent", from: "os", text: r.reply, thread, meta: "os-control" });
+    })
+    .catch((e) => store().pushTurn({ who: "system", text: `Couldn't do that: ${e instanceof Error ? e.message : String(e)}`, tone: "warn", thread }));
+  justListenListen();
+}
+
+/** A line heard (or typed) while just listening: a hard stop, a stand-down, a safety / audio
+ * control, the end cue, or one more part. */
 function justListenInput(t: string) {
   // Only a BARE cut ends it ("Stop.", "Tony, cut it"): "stop the timer at ten" is part of the thought.
   if (isBareCut(t)) return killTurn();
   if (parseReflex(t, { busy: false, holding: false })?.kind === "standdown") return standDown("voice");
+  // "Kill switch on" (and a cue stop / cue volume) acts now, never held until the end cue, where
+  // joined to the monologue it would no longer parse as a command at all.
+  const intent = parseOsLine(t);
+  if (intent && actsDuringJustListen(intent)) return justListenControl(t, intent);
   const s = jlSettings();
   const name = useSettings.getState().osName || "Tony";
   // "Just listen" said again: already listening, keep only what came after it (the sent turn must
@@ -2968,6 +3015,15 @@ function justListenInput(t: string) {
 /** The end cue (or the HUD's Send): everything said goes to Tony as one turn. */
 function submitJustListen() {
   if (!jl.active) return;
+  // A card opened meanwhile (a turn that was already running): the monologue must never be read
+  // as its yes / no (a line that starts "okay so…" would approve it). Fail closed: nothing sent,
+  // what was said stays on screen, the card keeps waiting for its own answer.
+  if (store().pending) {
+    dropJustListen("A confirmation card is waiting, so this wasn't sent (answer the card, then say it again)");
+    stt?.abort();
+    store().setState("confirming");
+    return;
+  }
   const text = joinParts(jl.parts);
   clearJustListen();
   stt?.abort();

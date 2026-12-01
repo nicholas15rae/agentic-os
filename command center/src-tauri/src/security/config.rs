@@ -60,7 +60,9 @@ pub struct SessionCfg {
     pub persist_across_restarts: bool,
     /// Remote readiness: the base desktop session stays signed in while Nic is away (no idle lock,
     /// no hourly re-verification). It still ends on Lock now, the kill switch / remote failsafe, a
-    /// revocation, a PIN lockout or quitting the app. Step-ups (Trading / Finance / Settings), the
+    /// revocation or a PIN lockout. A restart (crash, watchdog, Windows Update, quit and reopen)
+    /// comes back signed in only within a day of the last activity, desktop or phone
+    /// (`Policy::restore_windows`). Step-ups (Trading / Finance / Settings), the
     /// ID vault and the Finance vault keep their own short timers and always need their own PIN /
     /// fingerprint. Desktop only: the phone app keeps its idle lock. Off: the timers above apply,
     /// and activity from a signed-in remote device (the phone through the gateway) counts as input.

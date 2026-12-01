@@ -111,7 +111,24 @@ impl Policy {
             (self.idle_s, self.reauth_s)
         }
     }
+
+    /// The (idle, re-verify) windows a restart snapshot must still be inside to come back. The
+    /// same as `base_windows`, except that "stay signed in while away" is bounded here: a session
+    /// comes back after a crash or a watchdog / Windows restart only when it saw activity (desktop
+    /// input or the phone through the gateway) within `AWAY_RESTORE_S`. Without this, a snapshot
+    /// left behind by quitting the app would sign it back in days or months later.
+    pub fn restore_windows(&self) -> (f64, f64) {
+        if self.stay_signed_in {
+            (AWAY_RESTORE_S, f64::INFINITY)
+        } else {
+            (self.idle_s, self.reauth_s)
+        }
+    }
 }
+
+/// Away mode: the longest gap since the last activity (desktop or phone) after which a restart
+/// still comes back signed in.
+pub const AWAY_RESTORE_S: f64 = 24.0 * 3600.0;
 
 #[derive(Clone, Debug)]
 struct Elev {
@@ -746,6 +763,21 @@ mod tests {
         assert_eq!(s.tick(&p, 1.0), None);
         let mut s = unlocked(0.0);
         assert!(s.lock(LockReason::Revoked));
+    }
+
+    #[test]
+    fn away_mode_restart_comes_back_only_within_a_day_of_activity() {
+        use crate::security::persist::{refuse, Snapshot};
+        let snap = Snapshot { v: 1, id: "s".into(), verified: 0.0, activity: 7.0 * 24.0 * 3600.0, epoch: 3 };
+        let (idle, reauth) = away().restore_windows();
+        // A crash while the phone was in use a minute ago, a week after unlocking: comes back.
+        assert_eq!(refuse(&snap, snap.activity + 60.0, 3, idle, reauth), None);
+        // A snapshot left by quitting the app, opened again two days later: unlock again.
+        assert_eq!(refuse(&snap, snap.activity + 2.0 * 24.0 * 3600.0, 3, idle, reauth), Some("idle too long"));
+        // Any lock or revocation since still wins.
+        assert_eq!(refuse(&snap, snap.activity + 60.0, 4, idle, reauth), Some("locked or revoked since"));
+        // Timers on: unchanged.
+        assert_eq!(pol().restore_windows(), pol().base_windows());
     }
 
     #[test]

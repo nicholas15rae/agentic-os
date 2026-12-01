@@ -245,8 +245,9 @@ fn restore_session(app: &AppHandle, cfg: &config::SecurityConfig) {
     let Some(s) = super::persist::load(&dir) else { return };
     let p = Policy::from_config(cfg);
     let now = super::now();
-    // "Stay signed in while away": a crash or restart while Nic is out comes back signed in too.
-    let (idle_s, reauth_s) = p.base_windows();
+    // "Stay signed in while away": a crash or restart while Nic is out comes back signed in too,
+    // but only within a day of the last activity (a snapshot left by quitting doesn't live forever).
+    let (idle_s, reauth_s) = p.restore_windows();
     match super::persist::refuse(&s, now, rt().epoch.load(Ordering::SeqCst), idle_s, reauth_s) {
         None => {
             if rt().sessions().restore(s.id.clone(), s.verified, s.activity) {
@@ -372,14 +373,17 @@ fn watch_loop(app: AppHandle) {
         } else {
             None
         };
-        let (locked, expired) = {
+        let (locked, expired, moved) = {
             let mut s = r.sessions();
-            if let Some(at) = remote {
-                s.touch_remote(&p, at, now);
-            }
+            let moved = remote.is_some_and(|at| s.touch_remote(&p, at, now));
             let locked = s.tick(&p, super::now());
-            (locked, s.take_expired())
+            (locked, s.take_expired(), moved)
         };
+        // Phone activity goes into the restart snapshot too (at most once a minute: the gateway
+        // writes lastSeen that often), so a crash while Nic is out still comes back signed in.
+        if moved && locked.is_none() {
+            persist_now(&app);
+        }
         for m in &expired {
             audit::log("elevation_expired", Severity::Info, Outcome::Info, Some(m), "desktop", json!({ "mode": "read-only" }));
         }

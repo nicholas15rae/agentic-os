@@ -415,8 +415,8 @@ function Callouts({ live, hud, els, onPick }: { live: Live; hud: "minimal" | "fu
                 {hud === "full" && (
                   <>
                     {id === "bizops" && live.businesses.length > 0 && <div style={{ fontSize: 9.5, color: look.color }}>{live.businesses.join(" · ")}</div>}
-                    <div style={{ fontSize: 9.5, color: "#94a3b8" }}>{ragText}</div>
-                    <div style={{ fontSize: 9.5, color: "#64748b" }}>
+                    <div style={{ fontSize: 9.5, color: "var(--color-ink-2)" }}>{ragText}</div>
+                    <div style={{ fontSize: 9.5, color: "var(--color-ink-3)" }}>
                       {id === "trading" ? "LOCAL LLM · paper only" : `${(node?.compute ?? "—").toUpperCase()} · ${live.models[id] ?? (node?.compute === "cpu" ? "deterministic" : "—")}`} · {live.tools[id] ?? 0} MCP
                     </div>
                   </>

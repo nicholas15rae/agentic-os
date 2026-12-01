@@ -146,6 +146,7 @@ const COLORS: [TokenKey, string][] = [
   ["ink", "Text"],
   ["ink2", "Text, secondary"],
   ["ink3", "Text, faint"],
+  ["frozen", "Frozen agents (System Map)"],
 ];
 const SLIDERS: [TokenKey, string, number, (v: number) => string][] = [
   ["glassAlpha", "Card opacity", 0.01, (v) => `${Math.round(v * 100)} %`],

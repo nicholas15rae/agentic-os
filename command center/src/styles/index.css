@@ -74,6 +74,7 @@
    * are overridden the same way, so every utility follows the theme.
    */
   :root {
+    --color-frozen: #7dd3fc;
     --cc-accent-rgb: 255, 122, 47;
     --cc-accent-light-rgb: 255, 179, 107;
     --cc-accent2-rgb: 0, 229, 195;
@@ -381,13 +382,28 @@ html:is([data-motion="calm"], [data-motion="off"])
   --agent-busy: var(--color-teal);
   --agent-idle: var(--color-ink-2);
   --agent-queued: var(--color-amber-light);
-  --agent-frozen: #7dd3fc;
+  --agent-frozen: var(--color-frozen, #7dd3fc);
   --agent-error: var(--color-alert);
-  --agent-off: #475569;
+  --agent-off: var(--color-ink-3);
+  /* One colour per agent (agent-status.ts AGENT_COLOR_DEFAULT holds the same defaults; a test keeps
+   * the two in step). Each sits near its bus hue but no two agents share one. */
+  --agent-color-tony: #22d3ee;
+  --agent-color-prompter: #fbbf24;
+  --agent-color-coder: #f59e0b;
+  --agent-color-designer: #fb923c;
+  --agent-color-director: #e879f9;
+  --agent-color-librarian: #34d399;
+  --agent-color-finance: #a78bfa;
+  --agent-color-booking: #60a5fa;
+  --agent-color-bizops: #818cf8;
+  --agent-color-trading: #84cc16;
+  --agent-color-observer: #fda4af;
+  --agent-color-security: #f43f5e;
+  --agent-color-garbage: #fb7185;
   --sysmap-font: var(--font-sans);
   --sysmap-mono: var(--font-mono);
-  /* The System Map's holo cyan, and how strongly it glows (Appearance → shadow strength). */
-  --sysmap-glow-rgb: 0, 210, 255;
+  /* The glow follows the Appearance accent; its strength follows Appearance → shadow depth. */
+  --sysmap-glow-rgb: var(--cc-accent-rgb);
   --sysmap-glow: 0 0 calc(24px * var(--cc-shadow, 1)) -12px rgba(var(--sysmap-glow-rgb), 0.45);
 }
 .sysmap-view { font-family: var(--sysmap-font); }
@@ -483,6 +499,7 @@ html:is([data-motion="calm"], [data-motion="off"])
   --color-ink: #f8fafc;
   --color-ink-2: #a1a8b8;
   --color-ink-3: #5a6275;
+  --color-frozen: #7dd3fc;
   --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --spacing: 0.25rem;
   --radius-card: 20px;

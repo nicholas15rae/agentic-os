@@ -116,7 +116,7 @@ function AgentCard({
   return (
     <g className="sysmap-hit" onClick={() => open("status")} role="button" aria-label={`${NODE_LABEL[id]}: ${statusText(st)}`} opacity={agentOpacity(st)}>
       <title>{`${NODE_LABEL[id]}: ${statusText(st)}\n${st.detail}`}</title>
-      {hot && <rect x={x - 4} y={y - 4} width={CARD_W + 8} height={CARD_H + 8} rx={12} fill="none" stroke={look.color} strokeOpacity={0.35} className="sysmap-breathe" />}
+      {hot && <rect x={x - 4} y={y - 4} width={CARD_W + 8} height={CARD_H + 8} rx={12} fill="none" style={{ stroke: look.color }} strokeOpacity={0.35} className="sysmap-breathe" />}
       <rect
         x={x}
         y={y}
@@ -124,13 +124,12 @@ function AgentCard({
         height={CARD_H}
         rx={9}
         fill="rgba(6,9,15,0.94)"
-        stroke={hot ? look.color : `rgba(${look.rgb},0.28)`}
         strokeWidth={hot ? 1.5 : 1}
         strokeDasharray={bg || st.status === "frozen" ? "6 4" : undefined}
-        style={{ filter: `drop-shadow(0 0 calc(10px * var(--cc-shadow, 1)) rgba(${look.rgb},0.12))` }}
+        style={{ stroke: hot ? look.color : look.tint(0.28), filter: `drop-shadow(0 0 calc(10px * var(--cc-shadow, 1)) ${look.tint(0.12)})` }}
       />
-      <rect x={x} y={y + 10} width={3} height={30} fill={look.color} />
-      <text x={x + 14} y={y + 24} fontSize={15} fontWeight={600} fill="#f1f5f9">
+      <rect x={x} y={y + 10} width={3} height={30} style={{ fill: look.color }} />
+      <text x={x + 14} y={y + 24} fontSize={15} fontWeight={600} style={{ fill: "var(--color-ink)" }}>
         {NODE_LABEL[id]}
       </text>
       <g transform={`translate(${x + CARD_W - 12}, ${y + 20})`}>
@@ -139,15 +138,15 @@ function AgentCard({
           {statusText(st)}
         </text>
       </g>
-      <text x={x + 14} y={y + 42} className="sysmap-mono" fontSize={9.5} fill="#64748b">
+      <text x={x + 14} y={y + 42} className="sysmap-mono" fontSize={9.5} style={{ fill: "var(--color-ink-2)" }}>
         {id === "trading" ? "LOCAL LLM" : (node?.compute ?? "—").toUpperCase()} · {model ?? (node?.compute === "cpu" ? "deterministic" : "model —")}
       </text>
-      <text x={x + 14} y={y + 58} className="sysmap-mono" fontSize={9} fill="#475569">
+      <text x={x + 14} y={y + 58} className="sysmap-mono" fontSize={9} style={{ fill: "var(--color-ink-3)" }}>
         runs {node?.runs ?? 0} · {skills} skill{skills === 1 ? "" : "s"}
         {node?.error ? ` · ${node.error.slice(0, 24)}` : ""}
       </text>
       {third && id !== "trading" && (
-        <text x={x + 14} y={y + 74} className="sysmap-mono" fontSize={8.5} fill={look.color} textLength={Math.min(CARD_W - 28, third.length * 5.4)} lengthAdjust="spacingAndGlyphs">
+        <text x={x + 14} y={y + 74} className="sysmap-mono" fontSize={8.5} style={{ fill: look.color }} textLength={Math.min(CARD_W - 28, third.length * 5.4)} lengthAdjust="spacingAndGlyphs">
           {third}
         </text>
       )}
@@ -380,13 +379,13 @@ export function SchematicFlowchart() {
             <title>{`Tony: ${tonyState}\n${tonySt.detail}`}</title>
             {STATUS_LOOK[tonySt.status].pulse && <rect x={TONY_BOX.x - TONY_BOX.w / 2 - 6} y={TONY_BOX.y - TONY_BOX.h / 2 - 6} width={TONY_BOX.w + 12} height={TONY_BOX.h + 12} rx={14} fill="none" stroke={BUSES.core.color} strokeOpacity={0.4} className="sysmap-breathe" />}
             <rect x={TONY_BOX.x - TONY_BOX.w / 2} y={TONY_BOX.y - TONY_BOX.h / 2} width={TONY_BOX.w} height={TONY_BOX.h} rx={10} fill="rgba(5,12,18,0.98)" stroke={BUSES.core.color} strokeWidth={1.6} />
-            <text x={TONY_BOX.x} y={TONY_BOX.y - 28} textAnchor="middle" fontSize={22} fontWeight={700} fill="#f8fafc" letterSpacing={4}>
+            <text x={TONY_BOX.x} y={TONY_BOX.y - 28} textAnchor="middle" fontSize={22} fontWeight={700} style={{ fill: "var(--color-ink)" }} letterSpacing={4}>
               TONY
             </text>
             <text x={TONY_BOX.x} y={TONY_BOX.y - 8} textAnchor="middle" className="sysmap-mono" fontSize={10} fill="#67e8f9" letterSpacing={2}>
               ORCHESTRATOR · {snap?.away ? "AWAY MODE" : tonyState}
             </text>
-            <text x={TONY_BOX.x} y={TONY_BOX.y + 10} textAnchor="middle" className="sysmap-mono" fontSize={10} fill="#64748b">
+            <text x={TONY_BOX.x} y={TONY_BOX.y + 10} textAnchor="middle" className="sysmap-mono" fontSize={10} style={{ fill: "var(--color-ink-2)" }}>
               {modelName(agentFor("tony", sys?.agents)) ?? "model —"} · token {snap?.holder ?? "free"}
             </text>
             <SubBox x={TONY_BOX.x - 138} y={TONY_BOX.y + 22} w={88} label="RAG" value={mems.get("tony") ? `${mems.get("tony")!.active} live` : "—"} color={BUSES.memory.color} lit={lit.has("rag:tony")} onClick={() => open("tony", "rag")} />

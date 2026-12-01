@@ -12,7 +12,8 @@
  */
 import { Bot, Brain, Briefcase, CalendarCheck, Clapperboard, Code2, Eye, Landmark, Library, LineChart, Palette, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
 import type { ArbiterNode } from "@/features/arbiter/api";
-import { BUSES, NODE_BUS, ROSTER, type RosterId } from "./model";
+import { SUB_AGENT_IDS } from "@/features/dispatcher/roles";
+import { ROSTER, type RosterId } from "./model";
 
 // ── Status ──────────────────────────────────────────────────────────────────
 
@@ -36,8 +37,9 @@ export const isBackground = (id: string): boolean => (BACKGROUND_AGENTS as reado
 export const REMOVED_AGENTS: readonly string[] = ["ops"];
 export const isRemoved = (id: string): boolean => REMOVED_AGENTS.includes(id.trim().toLowerCase());
 
-/** Agents the master switchboard can freeze (roles.ts SUB_AGENT_IDS); everyone else is always on. */
-export const FREEZABLE: readonly RosterId[] = ["booking", "coder", "prompter", "designer", "director", "librarian", "bizops", "finance"];
+/** Agents the master switchboard can freeze: roles.ts SUB_AGENT_IDS (the list Settings edits) that
+ * are on the map. Registry extras are not roster agents, so they never show here. */
+export const FREEZABLE: readonly RosterId[] = SUB_AGENT_IDS.filter((id): id is (typeof SUB_AGENT_IDS)[number] & RosterId => (ROSTER as readonly string[]).includes(id));
 export const isFreezable = (id: string): boolean => (FREEZABLE as readonly string[]).includes(id);
 
 /** The Trading Agent's own state (features/trading AgentView, the fields this model needs). */
@@ -122,7 +124,7 @@ export const STATUS_LOOK: Readonly<Record<AgentStatus, StatusLook>> = {
   queued: { label: "QUEUED · GPU", color: "var(--agent-queued)", hex: "#fbbf24", dim: false, pulse: false },
   frozen: { label: "FROZEN", color: "var(--agent-frozen)", hex: "#7dd3fc", dim: true, pulse: false },
   error: { label: "ERROR", color: "var(--agent-error)", hex: "#f87171", dim: false, pulse: false },
-  off: { label: "OFF", color: "var(--agent-off)", hex: "#475569", dim: true, pulse: false },
+  off: { label: "OFF", color: "var(--agent-off)", hex: "#5a6275", dim: true, pulse: false },
 };
 
 /** The word a view shows (the sealed vault reads SEALED). */
@@ -135,9 +137,10 @@ export const agentOpacity = (v: AgentStatusView): number => (STATUS_LOOK[v.statu
 export type AgentPlace = "foreground" | "specialist" | "business" | "background" | "isolated" | "auditor";
 
 export interface AgentLook {
-  /** The agent's colour (its bus colour: one colour per agent in every view). */
+  /** The agent's own colour, a theme token (`var(--agent-color-<id>)`): the same in every view. */
   color: string;
-  rgb: string;
+  /** The agent's colour at `alpha` (0-1), still read from the token (for glows, borders, fills). */
+  tint: (alpha: number) => string;
   icon: LucideIcon;
   /** Where it sits in the architecture (the views use it for the request-path rules). */
   place: AgentPlace;
@@ -175,10 +178,31 @@ const PLACE: Readonly<Record<RosterId, AgentPlace>> = {
   garbage: "auditor",
 };
 
+/** Each agent's shipped colour: the defaults of the `--agent-color-<id>` tokens in styles/index.css
+ * (a test keeps the two in step). Near its bus hue, but no two agents share one. */
+export const AGENT_COLOR_DEFAULT: Readonly<Record<RosterId, string>> = {
+  tony: "#22d3ee",
+  prompter: "#fbbf24",
+  coder: "#f59e0b",
+  designer: "#fb923c",
+  director: "#e879f9",
+  librarian: "#34d399",
+  finance: "#a78bfa",
+  booking: "#60a5fa",
+  bizops: "#818cf8",
+  trading: "#84cc16",
+  observer: "#fda4af",
+  security: "#f43f5e",
+  garbage: "#fb7185",
+};
+
+const agentVar = (id: RosterId) => `var(--agent-color-${id}, ${AGENT_COLOR_DEFAULT[id]})`;
+
 export const AGENT_LOOK: Readonly<Record<RosterId, AgentLook>> = Object.fromEntries(
   ROSTER.map((id) => {
-    const bus = BUSES[NODE_BUS[id]];
-    return [id, { color: bus.color, rgb: bus.rgb, icon: ICON[id], place: PLACE[id] }];
+    const color = agentVar(id);
+    const tint = (alpha: number) => `color-mix(in srgb, ${color} ${Math.round(Math.min(1, Math.max(0, alpha)) * 1000) / 10}%, transparent)`;
+    return [id, { color, tint, icon: ICON[id], place: PLACE[id] }];
   }),
 ) as Record<RosterId, AgentLook>;
 

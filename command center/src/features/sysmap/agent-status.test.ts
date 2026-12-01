@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_LOOK, agentOpacity, agentStatus, agentStatuses, DIM_OPACITY, isRemoved, rosterOfRole, STATUS_LOOK, statusText, voiceKey, type AgentStatus } from "./agent-status";
-import { BUSES, NODE_BUS, ROSTER } from "./model";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { AGENT_COLOR_DEFAULT, AGENT_LOOK, agentOpacity, agentStatus, agentStatuses, DIM_OPACITY, FREEZABLE, isRemoved, rosterOfRole, STATUS_LOOK, statusText, voiceKey, type AgentStatus } from "./agent-status";
+import { ROSTER } from "./model";
 import type { NodeState } from "@/features/arbiter/api";
+import { DEFAULT_TOKENS, tokensToCss } from "@/features/appearance/theme";
+import { SUB_AGENT_IDS } from "@/features/dispatcher/roles";
+
+const css = readFileSync(resolve(__dirname, "../../styles/index.css"), "utf8");
 
 const node = (state: NodeState, configured = true, error: string | null = null) => ({ state, configured, error, note: "" });
 
@@ -77,13 +83,39 @@ describe("the shared visual language (Section 18.2)", () => {
     expect(agentOpacity({ status: "busy", detail: "" })).toBe(1);
   });
 
-  it("one colour and one icon per agent: its bus colour", () => {
+  it("one colour per agent: its own theme token, distinct from every other agent's", () => {
     for (const id of ROSTER) {
-      expect(AGENT_LOOK[id].color).toBe(BUSES[NODE_BUS[id]].color);
+      expect(AGENT_LOOK[id].color).toBe(`var(--agent-color-${id}, ${AGENT_COLOR_DEFAULT[id]})`);
+      expect(AGENT_LOOK[id].tint(0.45)).toBe(`color-mix(in srgb, ${AGENT_LOOK[id].color} 45%, transparent)`);
       expect(AGENT_LOOK[id].icon).toBeTruthy();
     }
+    const defaults = ROSTER.map((id) => AGENT_COLOR_DEFAULT[id].toLowerCase());
+    expect(new Set(defaults).size).toBe(ROSTER.length);
+    expect(new Set(ROSTER.map((id) => AGENT_LOOK[id].icon)).size).toBe(ROSTER.length);
     expect(AGENT_LOOK.librarian.place).toBe("background");
     expect(AGENT_LOOK.trading.place).toBe("isolated");
+  });
+
+  it("index.css declares each agent's colour token with the same default", () => {
+    for (const id of ROSTER) expect(css).toContain(`--agent-color-${id}: ${AGENT_COLOR_DEFAULT[id]};`);
+  });
+
+  it("every status colour is an appearance token, none a fixed hex (Section 18.7)", () => {
+    const block = css.slice(css.indexOf("--agent-busy:"), css.indexOf("--agent-color-tony:"));
+    for (const k of ["busy", "idle", "queued", "frozen", "error", "off"]) expect(block).toMatch(new RegExp(`--agent-${k}: var\\(--color-`));
+    // Frozen is its own Appearance colour, emitted as --color-frozen.
+    expect(tokensToCss({ ...DEFAULT_TOKENS, frozen: "#123456" })["--color-frozen"]).toBe("#123456");
+  });
+
+  it("the System Map glow follows the Appearance accent", () => {
+    expect(css).toContain("--sysmap-glow-rgb: var(--cc-accent-rgb);");
+    expect(tokensToCss({ ...DEFAULT_TOKENS, accent: "#336699" })["--cc-accent-rgb"]).toBe("51, 102, 153");
+  });
+
+  it("the freezable agents are the switchboard list Settings edits (roles.ts), on the map", () => {
+    expect([...FREEZABLE]).toEqual(SUB_AGENT_IDS.filter((id) => (ROSTER as readonly string[]).includes(id)));
+    expect(FREEZABLE).toContain("booking");
+    expect(FREEZABLE).not.toContain("tony");
   });
 
   it("maps introspect roles onto the roster, and drops the removed Ops role", () => {

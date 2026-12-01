@@ -157,7 +157,7 @@ function InspectorBody({ id }: { id: RosterId }) {
       className="sysmap-drawer sysmap-view absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] flex-col border-l border-holo/25 bg-[rgba(4,7,12,0.94)] shadow-[-20px_0_60px_rgba(0,0,0,0.55)]"
     >
       <header className="flex items-start gap-3 border-b border-white/[0.07] p-4" style={{ boxShadow: `inset 3px 0 0 ${look.color}` }}>
-        <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full border" style={{ color: look.color, borderColor: `rgba(${look.rgb},0.45)`, background: `rgba(${look.rgb},0.08)` }} aria-hidden>
+        <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full border" style={{ color: look.color, borderColor: look.tint(0.45), background: look.tint(0.08) }} aria-hidden>
           <AgentIcon size={16} />
         </span>
         <div className="min-w-0 flex-1">

@@ -122,8 +122,10 @@ const BLANK: McpServer = { id: "", name: "", transport: "stdio", command: "npx",
 
 /** Does this server's grant list cover `agent`? Mirrors `McpServer::grants` in os_core.rs:
  * missing/empty/containing "all" = every agent. */
-function mcpGrants(agents: string[] | null | undefined, agent: string): boolean {
-  if (!agents || agents.length === 0) return true;
+/** Rust `McpServer::grants`: a server Nic added with no list (`builtin` false) grants nobody. */
+function mcpGrants(agents: string[] | null | undefined, agent: string, builtin = true): boolean {
+  if (!agents) return builtin;
+  if (agents.length === 0) return true;
   return agents.includes("all") || agents.includes(agent);
 }
 
@@ -192,8 +194,8 @@ export function McpRegistryCard() {
   // `["all"]` before toggling — otherwise clicking one specific pill from an
   // unrestricted server would (wrongly) read as "restrict to just this one".
   const setGrants = (id: string, agent: string) =>
-    setMcps(cfg.mcps.map((x) => (x.id === id ? { ...x, agents: toggleGrant(x.agents && x.agents.length > 0 ? x.agents : ["all"], agent, SUB_AGENT_IDS) } : x)));
-  const setTonyGrant = (id: string) => setMcps(cfg.mcps.map((x) => (x.id === id ? { ...x, agents: toggleOwner(x.agents, "general", ["general", ...SUB_AGENT_IDS]) } : x)));
+    setMcps(cfg.mcps.map((x) => (x.id === id ? { ...x, agents: toggleGrant(x.agents && x.agents.length > 0 ? x.agents : x.agents == null && !x.builtin ? [] : ["all"], agent, SUB_AGENT_IDS) } : x)));
+  const setTonyGrant = (id: string) => setMcps(cfg.mcps.map((x) => (x.id === id ? { ...x, agents: toggleOwner(x.agents, "general", ["general", ...SUB_AGENT_IDS], x.builtin) } : x)));
   const quick: Record<string, Record<string, unknown>> = { "weather.current": {}, "time.now": {}, "system.status": {}, "kg.search": { query: "Nic" }, "git.status": { path: cfg.fsRoots[0] ?? "" } };
 
   return (
@@ -310,7 +312,7 @@ export function McpRegistryCard() {
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {AGENTS.filter(([id]) => id !== "claude").map(([id, label]) => {
                   const isTony = id === "tony";
-                  const active = isTony ? ownsServer(m.agents, "general") : mcpGrants(m.agents, id);
+                  const active = isTony ? ownsServer(m.agents, "general", m.builtin) : mcpGrants(m.agents, id, m.builtin);
                   return (
                     <button
                       key={id}

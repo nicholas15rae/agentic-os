@@ -2565,7 +2565,8 @@ pub(crate) fn allm_agents(cfg: &OsConfig) -> Vec<String> {
     out
 }
 
-/// Server ids some agent in `agents` is granted (enabled servers only; "all" / no list = everyone).
+/// Server ids some agent in `agents` is granted (enabled servers only; `McpServer::grants`:
+/// "all" = everyone, no list = everyone for a built-in and nobody for a server Nic added).
 pub(crate) fn allm_needed(mcps: &[McpServer], agents: &[String]) -> std::collections::BTreeSet<String> {
     mcps.iter().filter(|m| m.enabled && agents.iter().any(|a| m.grants(a))).map(|m| m.id.clone()).collect()
 }
@@ -2587,7 +2588,7 @@ fn allm_flag(entry: &mut Value, key: &str, v: bool) -> bool {
 fn allm_restricted(m: &McpServer) -> Option<&'static str> {
     if m.read_only {
         Some("read-only in Tony")
-    } else if m.agents.as_ref().is_some_and(|a| !a.is_empty() && !a.iter().any(|x| x == "all")) {
+    } else if m.agents.as_ref().map_or(!m.builtin, |a| !a.is_empty() && !a.iter().any(|x| x == "all")) {
         Some("role-scoped in Tony")
     } else {
         None
@@ -3268,7 +3269,7 @@ mod tests {
     fn kill_switch_blocks_remote_listing_and_warmup() {
         let mut cfg = os_core::OsConfig::default();
         let remote = McpServer { id: "sentry".into(), transport: "http".into(), url: "https://mcp.sentry.dev/mcp".into(), enabled: true, ..Default::default() };
-        let local = McpServer { id: "local".into(), transport: "http".into(), url: "http://127.0.0.1:9000/mcp".into(), enabled: true, ..Default::default() };
+        let local = McpServer { id: "local".into(), transport: "http".into(), url: "http://127.0.0.1:9000/mcp".into(), enabled: true, agents: Some(vec!["all".into()]), ..Default::default() };
         assert!(!remote_blocked(&cfg, &remote));
         cfg.privacy.kill_switch = true;
         assert!(remote_blocked(&cfg, &remote));
@@ -3309,7 +3310,7 @@ mod tests {
         assert!(parse_allm_file(Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))).is_err(), "sharing violation / unreadable");
         assert_eq!(parse_allm_file(Err(std::io::Error::from(std::io::ErrorKind::NotFound))).unwrap(), json!({ "mcpServers": {} }));
         let v = parse_allm_file(Ok("\u{feff}{\"mcpServers\":{\"mine\":{\"command\":\"a\"}},\"other\":1}".into())).expect("BOM is fine");
-        let (next, _) = merge_allm_servers(&v, &[McpServer { id: "new".into(), transport: "stdio".into(), command: "b".into(), enabled: true, ..Default::default() }], &coder());
+        let (next, _) = merge_allm_servers(&v, &[McpServer { id: "new".into(), transport: "stdio".into(), command: "b".into(), enabled: true, agents: Some(vec!["all".into()]), ..Default::default() }], &coder());
         assert_eq!(next["other"], 1, "unknown top-level keys survive");
         assert!(next["mcpServers"]["mine"].is_object() && next["mcpServers"]["new"].is_object());
     }
@@ -3870,7 +3871,7 @@ mod tests {
     }
 
     fn mcp_stdio(id: &str, enabled: bool) -> McpServer {
-        McpServer { id: id.into(), name: id.into(), transport: "stdio".into(), command: "uv".into(), args: vec!["run".into(), "main.py".into()], enabled, ..Default::default() }
+        McpServer { id: id.into(), name: id.into(), transport: "stdio".into(), command: "uv".into(), args: vec!["run".into(), "main.py".into()], enabled, agents: Some(vec!["all".into()]), ..Default::default() }
     }
 
     fn mcp_builtin(id: &str, enabled: bool) -> McpServer {
@@ -3917,7 +3918,7 @@ mod tests {
 
     #[test]
     fn allm_sync_http_server_gets_a_streamable_entry() {
-        let http = McpServer { id: "custom-http".into(), name: "Custom".into(), transport: "http".into(), url: "http://127.0.0.1:9000/mcp".into(), enabled: true, ..Default::default() };
+        let http = McpServer { id: "custom-http".into(), name: "Custom".into(), transport: "http".into(), url: "http://127.0.0.1:9000/mcp".into(), enabled: true, agents: Some(vec!["all".into()]), ..Default::default() };
         let (next, report) = merge_allm_servers(&json!({ "mcpServers": {} }), &[http], &coder());
         assert_eq!(report.added, vec!["custom-http".to_string()]);
         assert_eq!(next["mcpServers"]["custom-http"]["url"], json!("http://127.0.0.1:9000/mcp"));
@@ -3928,7 +3929,7 @@ mod tests {
 
     #[test]
     fn allm_sync_token_host_is_written_without_autostart() {
-        let sentry = McpServer { id: "sentry".into(), name: "Sentry".into(), transport: "http".into(), url: "https://mcp.sentry.dev/mcp".into(), enabled: true, ..Default::default() };
+        let sentry = McpServer { id: "sentry".into(), name: "Sentry".into(), transport: "http".into(), url: "https://mcp.sentry.dev/mcp".into(), enabled: true, agents: Some(vec!["all".into()]), ..Default::default() };
         let (next, report) = merge_allm_servers(&json!({ "mcpServers": {} }), &[sentry.clone()], &coder());
         assert_eq!(report.added, vec!["sentry".to_string()]);
         assert_eq!(report.skipped, vec!["sentry (needs token: set Authorization in AnythingLLM)".to_string()]);
@@ -3953,7 +3954,7 @@ mod tests {
             }
         });
         // The ids are in Tony's registry for every agent, so the Coder needs them: nothing is parked.
-        let open: Vec<McpServer> = ["context7", "github", "mine", "local"].iter().map(|id| McpServer { id: id.to_string(), transport: "builtin".into(), enabled: true, ..Default::default() }).collect();
+        let open: Vec<McpServer> = ["context7", "github", "mine", "local"].iter().map(|id| McpServer { id: id.to_string(), transport: "builtin".into(), enabled: true, agents: Some(vec!["all".into()]), ..Default::default() }).collect();
         let (next, report) = merge_allm_servers(&existing, &open, &coder());
         let mut fixed = report.fixed.clone();
         fixed.sort();

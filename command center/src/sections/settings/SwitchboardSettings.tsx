@@ -97,7 +97,7 @@ export function SwitchboardView({ cfg, modes, activeId, readOnly, onFreeze, onMo
   const work = modes.filter((m) => !m.is_novelty && m.id !== NOVELTY_MODE_ID);
   const owners = ["general", ...agents];
   const tonyTools = tonyModeTools(cfg);
-  const tonyBase = servers.filter((s) => !isAlwaysLiveServer(s.id) && ownsServer(s.agents, "general")).map((s) => s.id);
+  const tonyBase = servers.filter((s) => !isAlwaysLiveServer(s.id) && ownsServer(s.agents, "general", s.builtin)).map((s) => s.id);
   // Tool load in the ACTIVE mode: what each agent is handed per turn.
   const activeMode = modes.find((m) => m.id === activeId);
   const modeTools = activeMode?.switchboard?.tools ?? null;
@@ -285,8 +285,8 @@ export function SwitchboardView({ cfg, modes, activeId, readOnly, onFreeze, onMo
               })()}
               <div className="mt-1 flex flex-wrap gap-1">
                 {owners.map((id, _i, all) => {
-                  const owns = ownsServer(s.agents, id);
-                  const last = owns && all.filter((o) => ownsServer(s.agents, o)).length === 1;
+                  const owns = ownsServer(s.agents, id, s.builtin);
+                  const last = owns && all.filter((o) => ownsServer(s.agents, o, s.builtin)).length === 1;
                   return (
                     <Pill
                       key={id}
@@ -294,7 +294,7 @@ export function SwitchboardView({ cfg, modes, activeId, readOnly, onFreeze, onMo
                       pressed={owns}
                       disabled={!edit || last}
                       title={last ? `${label(id)} is the last owner` : `${owns ? "Take" : "Give"} ${s.name} ${owns ? "from" : "to"} ${label(id)}`}
-                      onClick={edit && !last ? () => onMcps?.(servers.map((x) => (x.id === s.id ? { ...x, agents: toggleOwner(x.agents, id, owners) } : x))) : undefined}
+                      onClick={edit && !last ? () => onMcps?.(servers.map((x) => (x.id === s.id ? { ...x, agents: toggleOwner(x.agents, id, owners, x.builtin) } : x))) : undefined}
                     >
                       {label(id)}
                     </Pill>

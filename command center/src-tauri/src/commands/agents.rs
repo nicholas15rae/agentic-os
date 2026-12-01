@@ -7513,7 +7513,7 @@ mod turn_context_tests {
             let srv = start(|r| if r.path.ends_with("/chat/completions") { chat_reply("Sure thing, Nic.") } else { Resp::status(500, json!({ "error": "down" })) }).await;
             let dir = scratch("sticky");
             let (state, os, bridge) = env(&srv.base, &dir);
-            let kg = os_core::McpServer { id: "kg-sticky".into(), name: "Knowledge Graph".into(), enabled: true, transport: "http".into(), url: format!("{}/mcp", srv.base), ..Default::default() };
+            let kg = os_core::McpServer { id: "kg-sticky".into(), name: "Knowledge Graph".into(), enabled: true, transport: "http".into(), url: format!("{}/mcp", srv.base), agents: Some(vec!["all".into()]), ..Default::default() };
             os.update(|c| {
                 c.mcps.push(kg.clone());
                 Ok(())

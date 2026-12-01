@@ -560,27 +560,30 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:09 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:28 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `mobile/mic-pill-review` | 4 | `38e35b8` 2026-12-01 fix(mic pill): unlock no longer leaves the locked-badge flash stuck on | clean |
+| `mobile/mic-orb` | 6 | `0263d09` 2026-12-01 feat(mic pill): a tap on the pill brings a closed orb back and arms... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 27 | `2779b5f` 2026-12-01 Merge branch 'mobile/sysmap-zoom-review' into claude/gabagoul-secti... | 3 files |
+| `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
+| `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |
+| `mobile/operations-sync-review` | 4 | `e299667` 2026-12-01 fix(ops): review of the phone Operations mirror | clean |
+| `mobile/widget-dragdrop` | 2 | `5ee0163` 2026-12-01 feat(widgets): long-press lift and Android-style drag and drop on t... | clean |
+| `mobile/killswitch` | 2 | `caf3108` 2026-12-01 feat(mobile): phone kill switch engages the PC's lockdown through t... | clean |
+| `mobile/mic-pill-review` | 5 | `b21a22e` 2026-12-01 docs(status): refresh branch block after the mic pill review | clean |
 | `mobile/agents-header-review` | 5 | `b1e4413` 2026-12-01 docs(status): refresh branch block for mobile/agents-header-review | clean |
 | `mobile/settings-swipe-review` | 3 | `5a63b00` 2026-12-01 fix(settings): a swipe from far down shows the new tab from its top | clean |
 | `mobile/operations-sync` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
-| `mobile/operations-sync-review` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
 | `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
 | `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
 | `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
 | `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
-| `claude/gabagoul-section-pass-e3ade8` | 2 | `3c81758` 2026-12-01 docs: mobile pass item 1 addition (closed orb comes back from a dir... | 1 files |
 | `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
 | `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
 | `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
-| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 11 files |
-| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

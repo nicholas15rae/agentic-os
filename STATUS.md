@@ -184,6 +184,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | What | Branch | Commit | In main? |
 |---|---|---|---|
 | Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
+| Unit 0 review: the phone's switch shows "unknown" (not a stale Lockdown / off) once a read fails or the gateway is down, and re-reads on mount and when the gateway is back; at 360 px the calm Online dot steps aside while the connection is fine so Tony's status pill (his stop) keeps its room; ConnectionPill tone class fixed (was glued to max-sm:px-0) | mobile/killswitch-review | see branch | No |
 | Section pass wave 2: "Just listen" mode (3b) | section-pass-just-listen → claude/gabagoul-section-pass-e3ade8 | 9b8de92 | No |
 | Section pass wave 2: sensitive data never spoken (Rust + webview + gateway guard, shared fixture) | section-pass-never-speak → claude/gabagoul-section-pass-e3ade8 | 4b0bd0c | No |
 | Section pass wave 2: agent fence (non-Tony agents kept out of cc.db, vault, security, trading data; new MCP servers get no grants) | section-pass-agent-fence → claude/gabagoul-section-pass-e3ade8 | a599f7d | No |
@@ -328,7 +329,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
-- **Phone kill switch (mobile/killswitch):** at 360 px the top bar can't hold status pill + kill switch + connection dot + clock + Widgets: measured with the built CSS, Tony's status pill drops from 56 px to ~16 px on Command (from ~109 to ~65 px elsewhere). Pick a trade-off (e.g. drop the clock temperature on phones: clock contract is locked; or hide the calm Online dot on phones). Needs a look on the S22.
+- **Phone kill switch (mobile/killswitch, review in mobile/killswitch-review):** at 360 px the top bar couldn't hold status pill + kill switch + connection dot + clock + Widgets (Tony's status pill fell to ~16-20 px on Command). The review picked the reversible option: below sm the calm Online dot hides while the connection is fine (it comes back for Slow / Reconnecting / Local cache / Blocked / Pair), giving the status pill ~48 px back (estimate ~65-70 px on Command, ~110 px elsewhere). It still gets squeezed while the connection pill shows. Say if you'd rather drop the clock temperature or show Widgets only while editing instead. Needs a look on the S22.
 - **Section pass wave 2 reports ready to read:** `docs/reports/startup-audit-2026-11-30.md` and `docs/reports/dev-drive-report-2026-11-30.md`. Read-only; nothing was removed. Every delete waits for your OK. The monthly dev-drive reminder starts only after a gateway restart.
 - **Stray relative `security/` folders from cargo tests** (e.g. `command center/src-tauri/security/`, untracked, never committed): tests create them because of the startup order; the fix is parked. Safe to delete by hand.
 - **S33 Tony Vision:** live on the desktop (11-29 13:05). Try it by voice; push main? Phone APK installed 13:09. TWS was launched by the gateway restart and may be waiting at its login. Merge `fix/bionic-skip-tony-on-engine`?
@@ -465,6 +466,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
 | claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |
 | claude/gabagoul-section-pass-e3ade8 after all 9 area merges (86ec13e) | tsc clean; vitest 4,002/4,002 (321 files); cargo `taskworker::quality::tests::a_click_probe_works_on_an_svg_shape` failed once in a full parallel run (real-browser timing under load) and passes alone (1/1, 2 s) | 11-30 22:15 |
@@ -558,17 +560,21 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:09 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:16 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `mobile/mic-pill-review` | 4 | `38e35b8` 2026-12-01 fix(mic pill): unlock no longer leaves the locked-badge flash stuck on | clean |
+| `mobile/widget-dragdrop` | 2 | `5ee0163` 2026-12-01 feat(widgets): long-press lift and Android-style drag and drop on t... | clean |
+| `mobile/widget-dragdrop-review` | 2 | `5ee0163` 2026-12-01 feat(widgets): long-press lift and Android-style drag and drop on t... | clean |
+| `mobile/killswitch` | 2 | `caf3108` 2026-12-01 feat(mobile): phone kill switch engages the PC's lockdown through t... | clean |
+| `mobile/killswitch-review` | 2 | `caf3108` 2026-12-01 feat(mobile): phone kill switch engages the PC's lockdown through t... | 11 files |
+| `mobile/mic-pill-review` | 5 | `b21a22e` 2026-12-01 docs(status): refresh branch block after the mic pill review | clean |
 | `mobile/agents-header-review` | 5 | `b1e4413` 2026-12-01 docs(status): refresh branch block for mobile/agents-header-review | clean |
 | `mobile/settings-swipe-review` | 3 | `5a63b00` 2026-12-01 fix(settings): a swipe from far down shows the new tab from its top | clean |
 | `mobile/operations-sync` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
-| `mobile/operations-sync-review` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | clean |
+| `mobile/operations-sync-review` | 3 | `5c170ce` 2026-12-01 docs(status): mobile/operations-sync commit hash | 7 files |
 | `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
 | `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
 | `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
@@ -577,8 +583,6 @@ _Refreshed 2026-12-01 12:09 by `python scripts/update_status.py`._
 | `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
 | `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
 | `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
-| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 12 files |
-| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

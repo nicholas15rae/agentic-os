@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Cloud, Cpu, Layers, ShieldAlert, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-react";
 import { type ComputeMode } from "@/lib/platform";
 import { KILL_CONFIRM_MS, KILL_PRESSES, killStageLabel } from "@/features/trading/kill-switch-core";
-import { isGatewayDown } from "@/features/lifecycle/health-store";
+import { isGatewayDown, onGatewayBack, useHealth } from "@/features/lifecycle/health-store";
 import { useToasts } from "@/features/reminders/notify";
-import { engageLockdown, killSwitchActsOnPc, killSwitchPress, PC_OFF_ONLY } from "./lockdown";
+import { PHONE_READ_ONLY } from "@/sections/settings/use-providers";
+import { engageLockdown, killSwitchActsOnPc, killSwitchPress, PC_OFF_ONLY, shownKillState } from "./lockdown";
 import { useNav } from "@/stores/nav";
 import { useSettings } from "@/stores/settings";
 import { useOs } from "./os-store";
@@ -72,20 +73,27 @@ export function KillSwitch() {
     const t = window.setTimeout(() => setPressed(0), KILL_CONFIRM_MS);
     return () => window.clearTimeout(t);
   }, [pressed]);
-  // Phone: keep the PC's state fresh while the switch is on screen (the HUD-style pause rules).
+  // Phone: keep the PC's state fresh while the switch is on screen (the HUD-style pause rules),
+  // and read it again as soon as the gateway is back after an outage.
   useEffect(() => {
     if (!remote) return;
     const load = () => !document.hidden && !isGatewayDown() && void useOs.getState().load();
-    if (!useOs.getState().cfg) load();
+    load();
     const iv = window.setInterval(load, PC_STATE_POLL_MS);
     document.addEventListener("visibilitychange", load);
+    const offBack = onGatewayBack(load);
     return () => {
       window.clearInterval(iv);
       document.removeEventListener("visibilitychange", load);
+      offBack();
     };
   }, [remote]);
-  // null = the PC's state isn't known (not read yet, or unreachable): never shown as Lockdown.
-  const on: boolean | null = cfg ? cfg.privacy.killSwitch : null;
+  // The last read of the PC's config failed (PHONE_READ_ONLY is a refused edit, not a failed read).
+  const readFailed = useOs((s) => s.error !== null && s.error !== PHONE_READ_ONLY);
+  const gatewayDown = useHealth(() => isGatewayDown());
+  // null = the PC's state isn't known (not read yet, the last read failed, or the gateway is down):
+  // never shown as Lockdown, and never a stale value.
+  const on = shownKillState({ cfgOn: cfg ? cfg.privacy.killSwitch : null, actsOnPc: remote, readFailed, gatewayDown });
   const toast = (title: string, body: string, tone: "error" | "warn" | "info") => useToasts.getState().push({ title, body, tone });
   const press = () => {
     const step = killSwitchPress({ on, pressed, busy, actsOnPc: remote });

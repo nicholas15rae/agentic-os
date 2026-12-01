@@ -18,7 +18,7 @@ vi.mock("@/features/security/api", () => ({ securityApi: { lockdownEngage: h.loc
 vi.mock("./os-store", () => ({ useOs: { getState: () => ({ load: h.load }), setState: h.setState } }));
 
 import { GatewayError } from "@/lib/gateway";
-import { engageLockdown, killSwitchActsOnPc, killSwitchPress, lockdownFailureMessage, LOCKDOWN_ROUTE, PC_APPLYING, PC_NO_ANSWER, PC_OFF_ONLY, PC_UNREACHABLE } from "./lockdown";
+import { engageLockdown, killSwitchActsOnPc, killSwitchPress, lockdownFailureMessage, LOCKDOWN_ROUTE, PC_APPLYING, PC_NO_ANSWER, PC_OFF_ONLY, PC_UNREACHABLE, shownKillState } from "./lockdown";
 
 const cfg = (killSwitch: boolean) => ({ privacy: { killSwitch } }) as never;
 
@@ -111,5 +111,22 @@ describe("killSwitchPress", () => {
   });
   it("ignores presses while a request is in flight", () => {
     expect(killSwitchPress({ ...base, pressed: 2, busy: true })).toEqual({ kind: "busy" });
+  });
+});
+
+describe("shownKillState", () => {
+  const s = { cfgOn: true as boolean | null, actsOnPc: true, readFailed: false, gatewayDown: false };
+  it("the phone shows the PC's state only while it is current", () => {
+    expect(shownKillState(s)).toBe(true);
+    expect(shownKillState({ ...s, cfgOn: false })).toBe(false);
+    // A stale read is unknown, never a leftover "Lockdown" (or a leftover "off").
+    expect(shownKillState({ ...s, readFailed: true })).toBeNull();
+    expect(shownKillState({ ...s, gatewayDown: true })).toBeNull();
+    expect(shownKillState({ ...s, cfgOn: false, gatewayDown: true })).toBeNull();
+    expect(shownKillState({ ...s, cfgOn: null })).toBeNull();
+  });
+  it("the desktop shows its own state whatever the gateway does", () => {
+    expect(shownKillState({ ...s, actsOnPc: false, gatewayDown: true, readFailed: true })).toBe(true);
+    expect(shownKillState({ ...s, actsOnPc: false, cfgOn: null })).toBeNull();
   });
 });

@@ -131,6 +131,12 @@ class AuthTests(LockdownCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["source"], rows[0]["detail"]["device"], rows[0]["detail"]["via"]), ("phone", "shared", "phone top bar"))
 
+    def test_a_lock_screen_token_never_reaches_it(self):
+        import lockscreen
+
+        self.assertFalse(lockscreen.allowed("POST", "/api/os/lockdown"))
+        self.assertFalse(lockscreen.allowed("POST", "/api/os/lockdown/"))
+
     def test_the_pc_on_loopback_reaches_it_too(self):
         desk = FakeDesktop(answer={"ok": True, "result": {"killSwitch": True}})
         self.addCleanup(desk.stop.set)

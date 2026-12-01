@@ -51,9 +51,14 @@ describe("safety controls carry their lock", () => {
     expect(root).not.toMatch(/if \(!cfg\) return null/);
   });
 
+  it("at 360 px the phone's connection dot steps aside while fine, so Tony's status pill (his stop) keeps its room", () => {
+    const bar = src("shell/TopBar.tsx");
+    expect(bar).toMatch(/<ConnectionPill className="[^"]*" quietOnPhone \/>/);
+  });
+
   it("the phone's connection pill sits in flow before the clock, never over the status pill or the kill switch", () => {
     const bar = src("shell/TopBar.tsx");
-    const tag = bar.match(/<ConnectionPill className="([^"]*)" \/>/);
+    const tag = bar.match(/<ConnectionPill className="([^"]*)"[^>]*\/>/);
     expect(tag).not.toBeNull();
     const cls = tag![1].split(/\s+/);
     expect(cls).toContain("md:hidden");

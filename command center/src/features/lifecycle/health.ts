@@ -135,6 +135,14 @@ export function connectionView(h: HealthSnapshot, o: ConnectionInputs): Connecti
   return make("checking", "Checking", "idle", "bg-ink-3", "Checking the gateway…", false);
 }
 
+/**
+ * The phone's top bar (below sm, 360 px) has no room for a calm "Online" dot next to the status pill,
+ * the kill switch, the clock and Widgets: Tony's status pill (his tap-to-stop) would shrink to a dot.
+ * So there the pill steps aside while the connection is fine (or still on its first check) and shows
+ * whenever it has something to say: Slow, Reconnecting, Local cache, Blocked, Pair this phone. Pure.
+ */
+export const connectionQuietOnPhone = (kind: ConnectionKind): boolean => kind === "online" || kind === "checking";
+
 export const BACKOFF_BASE_MS = 5_000;
 export const BACKOFF_CAP_MS = 60_000;
 

@@ -78,6 +78,17 @@ export async function engageLockdown(source: string): Promise<LockdownOutcome> {
   }
 }
 
+/**
+ * The PC's kill-switch state as the phone may show it (pure): null = unknown. Away from the PC a
+ * value read earlier is only shown while it is current: once the last read failed or the gateway
+ * is down it is unknown, never a stale "Lockdown" (or a stale "off"). The desktop shows its own.
+ */
+export function shownKillState(s: { cfgOn: boolean | null; actsOnPc: boolean; readFailed: boolean; gatewayDown: boolean }): boolean | null {
+  if (s.cfgOn === null) return null;
+  if (s.actsOnPc && (s.readFailed || s.gatewayDown)) return null;
+  return s.cfgOn;
+}
+
 /** One press of the top-bar switch (pure). `on`: the PC's state as last read (null = unknown). */
 export type KillSwitchPress = { kind: "arm"; pressed: number } | { kind: "engage" } | { kind: "refuse-off" } | { kind: "disengage" } | { kind: "busy" };
 

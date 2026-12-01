@@ -144,7 +144,7 @@ function CharacterSprite({ def, pop, leaving }: { def: CharacterDef; pop: Charac
               onClick={() =>
                 close(() => {
                   S.leave();
-                  requestSettingsTab("appearance");
+                  requestSettingsTab("appearance", "look");
                   useNav.getState().go("settings");
                 })
               }

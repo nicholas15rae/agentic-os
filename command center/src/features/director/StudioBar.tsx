@@ -151,7 +151,7 @@ export function StudioBar() {
         {(pill.tone === "amber" || pill.tone === "red") && (
           <button
             onClick={() => {
-              requestSettingsTab("integrations");
+              requestSettingsTab("integrations", "ai");
               go("settings");
             }}
             className="pill-glass !h-8 !px-3 text-xs"

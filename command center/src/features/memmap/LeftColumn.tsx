@@ -5,7 +5,7 @@ import { useNav } from "@/stores/nav";
 import { useSettings } from "@/stores/settings";
 import { agentTag, busHeaderFix, busNeedsFix, busText, busTone, busWhy, daemonState, fmtAgo, fmtBytes, fmtMb, fmtMs, pct, sortBus, storeRows, storeShares } from "./format";
 import { useMemmapData } from "./use-memmap-data";
-import { Bar, Dash, Dot, loadTone, openSettings, Panel, Tag, useNow, Val } from "./parts";
+import { Bar, busSettingsSub, Dash, Dot, loadTone, openSettings, Panel, Tag, useNow, Val } from "./parts";
 import { OsStatePanel } from "./OsStatePanel";
 import { ArbiterHud } from "@/features/arbiter/ArbiterHud";
 import { AGENT_LOOK, agentOpacity, isRemoved, rosterOfRole, STATUS_LOOK, statusText } from "@/features/sysmap/agent-status";
@@ -188,7 +188,7 @@ function BusCard({ snap, why }: CardProps) {
       ) : (
         <ul className="space-y-1">
           {bus.map((b) => (
-            <BusRow key={b.id} b={b} xray={xray} now={now} onFix={() => openSettings(go)} />
+            <BusRow key={b.id} b={b} xray={xray} now={now} onFix={() => openSettings(go, "integrations", busSettingsSub(b.transport))} />
           ))}
         </ul>
       )}

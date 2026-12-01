@@ -150,7 +150,7 @@ export function DriveGate({ compact, children }: { compact?: boolean; children?:
       onRetry={() => void refreshStatus()}
       onDisconnect={() => void disconnect()}
       onOpenSettings={() => {
-        requestSettingsTab("integrations");
+        requestSettingsTab("integrations", "accounts");
         go("settings");
       }}
     >

@@ -888,7 +888,7 @@ function InstagramReconnectSteps({ mode, onTest }: { mode: "connect" | "reconnec
       </ol>
       <p className="mt-1.5 flex flex-wrap items-center gap-2">
         Instagram belongs to Biz Ops:
-        <button onClick={() => requestSettingsTab("business")} className="pill-glass !h-7 text-xs">
+        <button onClick={() => requestSettingsTab("business", "profiles")} className="pill-glass !h-7 text-xs">
           Business Ops setup
         </button>
         <button onClick={() => requestSettingsTab("comms")} className="pill-glass !h-7 text-xs">

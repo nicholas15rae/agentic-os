@@ -9,7 +9,7 @@ import { STATE_LABEL, useVoice } from "@/features/voice/voice-store";
 import { hopStats, useTrace, ZONES } from "./trace-store";
 import { agentTag, busNeedsFix, busText, busTone, busWhy, fmtAgo, fmtBytes, fmtClock, fmtMs, latestTps, slowestHop, sortBus, storeRows } from "./format";
 import { useMemmapData } from "./use-memmap-data";
-import { Dash, Dot, openSettings, Tag, useNow } from "./parts";
+import { busSettingsSub, Dash, Dot, openSettings, Tag, useNow } from "./parts";
 import { ZONE_TITLE, useZoneUi } from "./zone-store";
 
 /**
@@ -442,7 +442,7 @@ function ExhaustZone({ snap, why }: { snap: SystemSnapshot | null; why: string }
             </div>
             {(b.error || (b.lastOk === false && b.lastError)) && <p className="mt-0.5 line-clamp-2 text-alert/90">{b.error ?? b.lastError}</p>}
             {busNeedsFix(b.status) && (
-              <button type="button" onClick={() => openSettings(go)} className="label-caps mt-0.5 flex items-center gap-1 !fs-9 text-ember hover:text-ink">
+              <button type="button" onClick={() => openSettings(go, "integrations", busSettingsSub(b.transport))} className="label-caps mt-0.5 flex items-center gap-1 !fs-9 text-ember hover:text-ink">
                 Fix in Settings <ExternalLink size={9} />
               </button>
             )}

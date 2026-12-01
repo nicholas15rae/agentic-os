@@ -101,8 +101,14 @@ export function useNow(ms = 1000): number {
   return now;
 }
 
-/** Open Settings → Integrations (where the MCP registry, Gmail, Spotify and Brave cards live). */
-export function openSettings(go: (s: "settings") => void, tab: "integrations" | "services" | "voice" = "integrations") {
-  requestSettingsTab(tab);
+/**
+ * Open Settings → Integrations on the sub-tab that holds the card: MCP servers live under
+ * AI & models, the built-in API tokens (Gmail, Spotify, Brave…) under Accounts.
+ */
+export function openSettings(go: (s: "settings") => void, tab: "integrations" | "services" | "voice" = "integrations", sub?: string) {
+  requestSettingsTab(tab, tab === "integrations" ? (sub ?? "ai") : sub);
   go("settings");
 }
+
+/** The Integrations sub-tab for a bus row: a built-in API's token is under Accounts, an MCP server under AI & models. Pure. */
+export const busSettingsSub = (transport: string | null | undefined): "accounts" | "ai" => (transport === "builtin" ? "accounts" : "ai");

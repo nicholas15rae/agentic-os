@@ -108,7 +108,7 @@ export function PrivacyPill() {
   return (
     <button
       onClick={() => {
-        requestSettingsTab("integrations");
+        requestSettingsTab("integrations", "os");
         useNav.getState().go("settings");
       }}
       title={`Diffuser ${p.diffuser ? "on" : "off"} · network lock ${p.networkLock ? "on" : "off"} · destructive gate ${p.destructiveGate ? "on" : "off"}`}

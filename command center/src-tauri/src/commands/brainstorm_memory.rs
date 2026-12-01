@@ -44,17 +44,17 @@ fn clip_line(s: &str, cap: usize) -> String {
 }
 
 /// Nic's transcript lines of a note (a segment with no speaker is Nic's: every Listen Mode line
-/// before Talk existed), folded and joined. A legacy note without segments uses `rawText`.
-fn nic_transcript(note: &Value) -> String {
+/// before Talk existed), each folded on its own. Kept apart so a quote can never be stitched
+/// from the end of one line and the start of the next. A legacy note without segments uses `rawText`.
+fn nic_lines(note: &Value) -> Vec<String> {
     match note["segments"].as_array() {
         Some(segs) if !segs.is_empty() => segs
             .iter()
             .filter(|s| matches!(s["speaker"].as_str(), None | Some("nic")))
             .filter_map(|s| s["text"].as_str())
             .map(fold)
-            .collect::<Vec<_>>()
-            .join(" "),
-        _ => fold(note["rawText"].as_str().unwrap_or("")),
+            .collect(),
+        _ => vec![fold(note["rawText"].as_str().unwrap_or(""))],
     }
 }
 
@@ -81,8 +81,8 @@ pub fn memory_draft(note: &Value, item_id: &str) -> Result<Draft, String> {
     if folded.is_empty() {
         return Err("that item has no words of yours to save".into());
     }
-    let hay = format!(" {} ", nic_transcript(note));
-    if !hay.contains(&format!(" {folded} ")) {
+    let needle = format!(" {folded} ");
+    if !nic_lines(note).iter().any(|line| format!(" {line} ").contains(&needle)) {
         return Err("those words aren't in your transcript, so they can't be saved".into());
     }
     Ok(Draft {
@@ -161,6 +161,8 @@ mod tests {
         // A partial word is not a match.
         assert!(memory_draft(&note(item(json!({ "quote": "eep builds" }))), "w1").is_err());
         assert!(memory_draft(&note(item(json!({ "quote": "" }))), "w1").is_err());
+        // Stitched across two of Nic's lines (with Tony's in between): not one line of his.
+        assert!(memory_draft(&note(item(json!({ "quote": "dark mode first keep builds" }))), "w1").is_err());
     }
 
     #[test]

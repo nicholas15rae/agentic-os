@@ -1,4 +1,4 @@
-﻿# STATUS
+# STATUS
 
 Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).

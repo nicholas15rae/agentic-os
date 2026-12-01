@@ -12,6 +12,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import remote_presence as rp  # noqa: E402
 
 
+
+_SAVED_FILE = None
+_TMP = None
+
+
+def setUpModule():
+    """Never the checkout's real presence file, whichever runner loads this module."""
+    global _SAVED_FILE, _TMP
+    _SAVED_FILE = rp.FILE
+    _TMP = tempfile.TemporaryDirectory()
+    rp.FILE = Path(_TMP.name) / "remote-presence.json"
+
+
+def tearDownModule():
+    rp.FILE = _SAVED_FILE
+    _TMP.cleanup()
+
 class PresenceTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -59,7 +76,7 @@ class PresenceTests(unittest.TestCase):
         finally:
             rp.FILE = saved
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["lastSeen"], 3000.0)
-        self.assertNotEqual(rp.FILE, real, "tests/conftest.py points FILE at a temp dir")
+        self.assertNotEqual(rp.FILE, real, "conftest.py / run_all.py / setUpModule point FILE at a temp dir")
 
     def test_presence_route_is_desktop_only(self):
         app = FastAPI()

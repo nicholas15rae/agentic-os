@@ -117,7 +117,26 @@ def report_skips(skipped, stream) -> None:
 
 # ── worker: one module, in its own process ──────────────────────────────────
 
+_ISOLATION_DIR = None
+
+
+def isolate_live_state() -> None:
+    """The same isolation tests/conftest.py gives pytest: tests that mark "the phone is here"
+    (remote_presence) write a temp file, never the checkout's data/command-center one, which in the
+    live checkout would tell the desktop the phone is connected. The trading venv may not have the
+    gateway's modules: then there is nothing to isolate."""
+    global _ISOLATION_DIR
+    try:
+        sys.path.insert(0, str(HERE.parent))
+        import remote_presence
+    except Exception:
+        return
+    _ISOLATION_DIR = tempfile.TemporaryDirectory(prefix="run_all-presence-")
+    remote_presence.FILE = Path(_ISOLATION_DIR.name) / "remote-presence.json"
+
+
 def run_worker(name: str, result_path: str) -> int:
+    isolate_live_state()
     suite = discover(f"{name}.py")
     loaded = sorted({module_of(t) for t in iter_tests(suite)})
     result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
@@ -246,6 +265,7 @@ def main_parallel(pattern: str, jobs: int, verbose: bool, timeout: float, retry:
 
 
 def main_serial(pattern: str) -> int:
+    isolate_live_state()
     found = discover(pattern)
     EveryTestFileLoaded.pattern = pattern
     EveryTestFileLoaded.loaded = {module_of(t) for t in iter_tests(found)}  # the suite drops each test once run

@@ -264,6 +264,67 @@ fn domain_of_words(n: &str) -> Domain {
     }
 }
 
+// ── Coins (fix pass 12-01, item 5b): no award without the tool ───────────────
+
+/// One sentence of a reply says Nic got coins ("I've awarded you 3 coins", "you earned 5 Gabagool
+/// coins", "+3 coins for the gym"). An honest "no coins yet" / "once you confirm" is not one (pure).
+pub fn coin_claim_sentence(sentence: &str) -> bool {
+    static CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static HONEST: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = normalize(sentence);
+    if !n.contains("coin") {
+        return false;
+    }
+    if re(&HONEST, r"\b(?:no|not|havent|didnt|wont|cant|couldnt|none|once you|when you|if you|after you|confirm|card|yet)\b").is_match(&n) {
+        return false;
+    }
+    re(
+        &CLAIM,
+        r"\b(?:i|ive|i have|just|thats|there)\s+(?:just\s+|already\s+)?(?:awarded|given|gave|added|credited|logged|dropped|put|tossed|sent|got|added in|banked)\s+(?:you\s+)?(?:\d+|a|some|a few|a couple|your|another)?\s*(?:more\s+|extra\s+|bonus\s+)?(?:gabag\w*\s+)?coins?\b|\byou\s+(?:just\s+|also\s+)?(?:earned|got|get|re getting|are getting|ve earned|have earned|ve got|scored|picked up|racked up|won|earn|bank|banked)\s+(?:\d+|a|some|a few|a couple|another|more|extra|yourself)?\s*(?:more\s+|extra\s+|bonus\s+)?(?:gabag\w*\s+)?coins?\b|\b\d+\s+(?:more\s+|extra\s+|bonus\s+)?(?:gabag\w*\s+)?coins?\s+(?:for|to you|added|awarded|credited|in the bank|your way|coming your way|on the board)\b|\bcoins?\s+(?:awarded|added|credited|granted|banked|logged)\b",
+    )
+    .is_match(&n)
+}
+
+/// The reply with coin claims checked against what `tony.award_coins` did this turn (pure). `None`:
+/// keep the reply. Paid: claims stand. A card up: the claim becomes "it's on a card". Nothing paid:
+/// the claim goes (held) or is corrected at the end (already streamed).
+pub fn guard_coins(answer: &str, turn: super::coins_tool::CoinTurn, held: bool) -> Option<String> {
+    use super::coins_tool::CoinTurn;
+    if turn == CoinTurn::Paid {
+        return None;
+    }
+    let mut out = String::new();
+    let mut hit = false;
+    let mut rest = answer;
+    while !rest.is_empty() {
+        let end = rest.find(['.', '?', '!']).map(|i| i + 1).unwrap_or(rest.len());
+        let end = end + rest[end..].chars().take_while(|c| matches!(c, '"' | '\'' | ')' | '”' | '’')).map(char::len_utf8).sum::<usize>();
+        let sentence = &rest[..end];
+        if coin_claim_sentence(sentence) {
+            hit = true;
+        } else {
+            out.push_str(sentence);
+        }
+        rest = &rest[end..];
+    }
+    if !hit {
+        return None;
+    }
+    let line = match turn {
+        CoinTurn::Card => "It's on a card for you to confirm; say yes there and the coins are yours.",
+        _ => "I haven't logged any coins for that, though.",
+    };
+    if !held {
+        let fix = match turn {
+            CoinTurn::Card => " Small correction on the coins: nothing's paid yet, it's on a card for you to confirm.",
+            _ => " Scratch that about the coins: none were logged this turn.",
+        };
+        return Some(format!("{}{fix}", answer.trim_end()));
+    }
+    let kept = out.trim();
+    Some(if kept.is_empty() { line.to_string() } else { format!("{kept} {line}") })
+}
+
 // ── Fix 3: reads never ask ──────────────────────────────────────────────────
 
 /// One sentence of `answer` asks Nic's leave to READ something ("Want me to check your inbox?",
@@ -774,7 +835,7 @@ pub fn fix_weekdays(answer: &str, today: chrono::NaiveDate) -> String {
 
 #[cfg(test)]
 mod weekday_tests {
-    use super::fix_weekdays;
+    use super::{coin_claim_sentence, fix_weekdays, guard_coins};
 
     #[test]
     fn a_wrong_weekday_is_corrected_from_the_calendar() {
@@ -788,5 +849,43 @@ mod weekday_tests {
         assert_eq!(fix_weekdays("see you Monday", today), "see you Monday");
         // A January date near the year's end is next year's.
         assert_eq!(fix_weekdays("Sunday, Jan 4", today), "Monday, Jan 4");
+    }
+
+    #[test]
+    fn coin_claims_are_spotted_and_honest_lines_left_alone() {
+        for t in [
+            "Nice work! I've awarded you 3 coins.",
+            "You just earned 5 Gabagool coins for that.",
+            "+3 coins for the gym, my guy.",
+            "That's 2 more coins in the bank.",
+            "I gave you a few coins for it.",
+            "Coins added!",
+        ] {
+            assert!(coin_claim_sentence(t), "{t}");
+        }
+        for t in [
+            "I haven't logged any coins for that, though.",
+            "Once you confirm on the card, the coins are yours.",
+            "No coins yet.",
+            "Nice work on the gym.",
+            "What do coins unlock again?",
+        ] {
+            assert!(!coin_claim_sentence(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn coin_claims_need_a_paid_award_this_turn() {
+        use super::super::coins_tool::CoinTurn;
+        let a = "Nice, you hit the gym. You earned 3 coins! Keep it up.";
+        assert_eq!(guard_coins(a, CoinTurn::Paid, true), None, "paid this turn: the claim stands");
+        assert_eq!(guard_coins(a, CoinTurn::None, true).unwrap(), "Nice, you hit the gym. Keep it up. I haven't logged any coins for that, though.");
+        assert_eq!(guard_coins(a, CoinTurn::Card, true).unwrap(), "Nice, you hit the gym. Keep it up. It's on a card for you to confirm; say yes there and the coins are yours.");
+        // Already streamed: a correction at the end instead.
+        assert!(guard_coins(a, CoinTurn::None, false).unwrap().ends_with("Scratch that about the coins: none were logged this turn."));
+        // Nothing claimed: untouched.
+        assert_eq!(guard_coins("Nice work on the gym.", CoinTurn::None, true), None);
+        // A reply that is only the claim.
+        assert_eq!(guard_coins("I've awarded you 5 coins.", CoinTurn::None, true).unwrap(), "I haven't logged any coins for that, though.");
     }
 }

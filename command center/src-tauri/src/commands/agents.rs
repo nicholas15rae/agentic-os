@@ -2961,6 +2961,8 @@ async fn os_turn_traced(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     // Honesty fix 1: what answered this turn, what Nic asked about, and whether that has a tool
     // result behind it. An unbacked ask holds the reply back (no streaming) until it is checked.
     let ok_tools: Vec<String> = pre.steps.iter().filter(|s| s.kind == "tool" && s.ok && s.to != "router").map(|s| s.to.clone()).collect();
+    // Gabagool coins: did `tony.award_coins` pay (or put up a card) this turn? The reply guard below reads it.
+    let coin_turn = super::coins_tool::turn_outcome(pre.steps.iter().filter(|s| s.kind == "tool").map(|s| (s.to.as_str(), s.text.as_str(), s.ok)));
     // Learning mode runs no tool at all: a fact ask there is answered honestly too (test drive 11-27:
     // Tony was in Learning when he "checked" Gmail).
     let pre_failure = pre.failure.as_ref().map(|(_, e)| e.clone()).or_else(|| learning.then(|| super::honesty::LEARNING_NO_TOOLS.to_string()));
@@ -3408,6 +3410,15 @@ APPROVED: Nic already approved this on its card. Never ask him to confirm it aga
             emit(Hop::Rules, &format!("honesty guard blocked an unchecked claim about {}", d.noun()), false, 0, Some("no tool result this turn"));
             bridge.log(json!({ "type": "os-turn-guard", "domain": d.noun(), "held": held }));
         }
+        // Coins: no "you earned 3 coins" unless `tony.award_coins` paid this turn (fix pass 12-01).
+        let a = match super::honesty::guard_coins(&a, coin_turn, held) {
+            Some(fixed) => {
+                steps.push(step("verify", "os", "user", "honesty guard: the reply claimed coins with no paid award this turn, so it was corrected".to_string(), false, 0));
+                bridge.log(json!({ "type": "os-turn-guard", "domain": "coins", "held": held }));
+                fixed
+            }
+            None => a,
+        };
         // A weekday added to a real date must match the calendar (live eval 11-28).
         let a = super::honesty::fix_weekdays(&a, chrono::Local::now().date_naive());
         // Fix 3: no "want me to check?" after the check already ran.

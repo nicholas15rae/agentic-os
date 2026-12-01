@@ -872,6 +872,8 @@ export async function handleInput(text: string, opts: { channel: Channel; thread
     await handleTurn(text, opts);
   } finally {
     droppedTasks.end(task);
+    // Section 28: a coin Tony paid, or a claim card he raised, shows up now (not on the next minute's look).
+    void import("@/features/coins/coins-store").then((m) => m.refreshCoins()).catch(() => undefined);
     if (gen === micGen) {
       const offer = droppedTasks.takeOffer(t);
       if (offer) offerDroppedTask(offer, opts.channel);

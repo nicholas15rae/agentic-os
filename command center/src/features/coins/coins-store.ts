@@ -1,24 +1,32 @@
 /**
- * Section 28, Gabagool coins (runtime). The state lives in the gateway's key-value store
- * ("gabagool-coins"), so the phone and the desktop share one balance; a local copy keeps it
- * readable offline. Earning hooks into Nic's own lines to Tony (voice-controller `handleTurn`),
- * never his replies, and never changes what Tony does with the line.
+ * Section 28, Gabagool coins (runtime). The ledger is the gateway's (coins_api.py, kv row
+ * "gabagool-coins"), so the phone and the desktop share one balance; a local copy keeps it
+ * readable offline. The gateway pays for real records (receipts, estimates and invoices sent,
+ * to-dos ticked done), Tony's `tony.award_coins` tool and the phone's gym check-in. Nic's own lines
+ * to Tony (voice-controller `handleTurn`) still count, on the side: a line that says he finished
+ * something raises the same claim card Tony's tool would (one card per action per day), and pays
+ * only on his yes. Settings writes (`update`) change settings only; the gateway keeps the ledger.
  */
 import { create } from "zustand";
-import { cc, collections } from "@/lib/cc-api";
+import { cc, collections, type CoinClaim, type CoinOutcome } from "@/lib/cc-api";
 import { localIso } from "@/features/finance/areas";
 import { useToasts } from "@/features/reminders/notify";
 import { characterEvent } from "@/features/characters/events";
-import { DEFAULT_COINS, KIND_LABEL, award, detectCompletion, fundBalance, isSecretPhrase, normalize, spend, type CoinsState } from "./coins";
+import { DEFAULT_COINS, KIND_LABEL, detectCompletion, isSecretPhrase, normalize, spend, type CoinKind, type CoinsState } from "./coins";
 import { levelReached, mascotLook, type MascotLevel } from "./levels";
 
 const KV = "gabagool-coins";
 const LOCAL = "cc.gabagool-coins";
+/** The newest payout this device has already announced (ms epoch). */
+const SEEN = "cc.gabagool-coins.seen";
 
 interface Store {
   s: CoinsState;
   loaded: boolean;
+  /** Open claim cards (things the app can't see, waiting for Nic's yes). */
+  claims: CoinClaim[];
   load: () => Promise<void>;
+  /** Settings only: the gateway keeps the balance, streaks and log as they are. */
   update: (fn: (s: CoinsState) => CoinsState) => Promise<CoinsState>;
 }
 
@@ -30,20 +38,34 @@ const readLocal = (): CoinsState => {
   }
 };
 
+const keepLocal = (s: CoinsState) => {
+  try {
+    localStorage.setItem(LOCAL, JSON.stringify(s));
+  } catch {
+    /* private mode */
+  }
+};
+
 export const useCoins = create<Store>((set, get) => ({
   s: readLocal(),
   loaded: false,
+  claims: [],
   load: async () => {
+    try {
+      const r = await cc.coins();
+      const s = normalize(r.state);
+      set({ s, loaded: true, claims: Array.isArray(r.claims) ? r.claims : [] });
+      keepLocal(s);
+      return;
+    } catch {
+      /* an older gateway (no /coins yet): the kv row */
+    }
     try {
       const r = await cc.kvGet<CoinsState>(KV);
       if (r.value) {
         const s = normalize(r.value);
         set({ s, loaded: true });
-        try {
-          localStorage.setItem(LOCAL, JSON.stringify(s));
-        } catch {
-          /* private mode */
-        }
+        keepLocal(s);
         return;
       }
     } catch {
@@ -51,76 +73,166 @@ export const useCoins = create<Store>((set, get) => ({
     }
     set({ loaded: true });
   },
-  /** Read the latest from the gateway, apply `fn`, write it back (last writer wins on a race). */
   update: async (fn) => {
     await get().load();
     const next = normalize(fn(get().s));
     set({ s: next });
-    try {
-      localStorage.setItem(LOCAL, JSON.stringify(next));
-    } catch {
-      /* private mode */
-    }
+    keepLocal(next);
     await cc.kvSet(KV, next).catch(() => undefined);
-    return next;
+    // The gateway merged the settings into its ledger: read back what it kept.
+    await get().load();
+    return get().s;
   },
 }));
 
 const toast = (title: string, body?: string) => useToasts.getState().push({ tone: "info", title, body });
 
+const readSeen = (): number => {
+  try {
+    return Number(localStorage.getItem(SEEN)) || 0;
+  } catch {
+    return 0;
+  }
+};
+const writeSeen = (at: number) => {
+  try {
+    localStorage.setItem(SEEN, String(at));
+  } catch {
+    /* private mode */
+  }
+};
+
+/** Payouts in `s.log` newer than `seen` (earned coins only), oldest first. Pure. */
+export function newPayouts(s: Pick<CoinsState, "log">, seen: number) {
+  return s.log.filter((e) => e.at > seen && e.coins > 0 && e.kind !== "spend");
+}
+
+/** Look at the gateway's ledger and announce what it paid since this device last looked (a
+ * receipt logged on the phone toasts on the desktop too). The first look only sets the mark. */
+export async function refreshCoins(): Promise<void> {
+  const before = useCoins.getState().s;
+  await useCoins.getState().load();
+  const s = useCoins.getState().s;
+  const seen = readSeen();
+  const latest = s.log.reduce((m, e) => Math.max(m, e.at), 0);
+  if (!seen) return writeSeen(latest || Date.now());
+  const fresh = newPayouts(s, seen);
+  if (latest > seen) writeSeen(latest);
+  if (!fresh.length || !s.enabled) return;
+  const gained = fresh.reduce((a, e) => a + e.coins, 0);
+  announce(gained, fresh.map((e) => e.label), before, s);
+}
+
+/** The toast, the mascot's pop-in and a level-up (Section 28.5) for coins just paid. */
+function announce(gained: number, lines: string[], before: CoinsState, s: CoinsState) {
+  const up: MascotLevel | null = s.levelUps ? levelReached(before.lifetime, s.lifetime) : null;
+  const levelNote = up ? [`Gabagool levelled up: ${up.name}`] : [];
+  if (!before.discovered && s.discovered) {
+    characterEvent({ kind: "reward", text: up ? up.line : `First ${s.name}! +${gained}` });
+    toast(
+      `+${gained} ${s.name}`,
+      `Nice: "${lines[0] ?? ""}". You earn ${s.name} for real progress: receipts logged, estimates and invoices sent, to-dos ticked off, gym visits, and anything you tell Tony you finished (he asks you to confirm those). They unlock your "just for me" fund in Finance. Points only, never money; nothing ever takes them away.${up ? ` ${levelNote[0]}.` : ""}`,
+    );
+    return;
+  }
+  characterEvent(up ? { kind: "reward", text: up.line } : { kind: "reward", text: `+${gained} ${s.name}` });
+  toast(`+${gained} ${s.name}`, [...lines, ...levelNote].join(" · "));
+}
+
+/** One outcome from the gateway → the store, a toast for a payout. */
+export async function afterOutcome(r: CoinOutcome): Promise<void> {
+  if (r.status === "paid" && r.gained > 0) return refreshCoins();
+  if (r.status === "needs_confirm") return useCoins.getState().load();
+}
+
 /** Found the Easter egg (the secret phrase to Tony, or Gabagool mode). */
 export async function discoverCoins(how: "phrase" | "gabagool-mode"): Promise<void> {
   const cur = useCoins.getState().s;
   if (!cur.enabled || cur.discovered) return;
-  const s = await useCoins.getState().update((x) => ({ ...x, discovered: true }));
+  await cc.coinsDiscover().catch(() => undefined);
+  await useCoins.getState().load();
+  const s = useCoins.getState().s;
   characterEvent({ kind: "reward", text: `You found the ${s.name}!` });
   toast(
     `You found the ${s.name}`,
-    `${how === "phrase" ? "Shh." : "Gabagool mode knows things."} Tell Tony when you finish something (a task, a workout, an audition, a job, an invoice, your lines, a good day) and you earn coins. They unlock your "just for me" fund in Finance. Points only, never money.`,
+    `${how === "phrase" ? "Shh." : "Gabagool mode knows things."} You earn coins for real progress: receipts logged, estimates and invoices sent, to-dos ticked off, gym visits. Tell Tony anything else you finished (a workout, an audition, a job, your lines, a good day) and he puts it on a card for you to confirm. They unlock your "just for me" fund in Finance. Points only, never money.`,
   );
 }
 
-/** One of Nic's own lines to Tony: a finished thing earns coins; the secret phrase finds them. */
+/** Kinds a wrap-up answer names ("worked out, learned my lines and sent the Smith estimate"). Pure. */
+export function kindsInAnswer(line: string): CoinKind[] {
+  const out = new Set<CoinKind>();
+  for (const part of line.split(/,|;|\band\b|\balso\b|\bplus\b|\bthen\b/i)) {
+    const p = part.trim();
+    if (!p) continue;
+    // A wrap-up answer often drops the "I": "went to the gym, lines learned".
+    const k = detectCompletion(p) ?? detectCompletion(`I ${p}`) ?? bareKind(p);
+    if (k) out.add(k);
+  }
+  return [...out];
+}
+
+/** A bare noun phrase in a wrap-up answer ("gym", "my lines", "an audition"). Pure. */
+function bareKind(p: string): CoinKind | null {
+  const t = p.toLowerCase();
+  if (/\b(not|no|nothing|didn't|never)\b/.test(t)) return null;
+  if (/\b(gym|la fitness)\b/.test(t)) return "gym";
+  if (/\b(workout|work out|run|ran|yoga|swim|hike|lift(?:ed|ing)?)\b/.test(t)) return "workout";
+  if (/\b(audition|self[- ]?tape|callback)\b/.test(t)) return "audition";
+  if (/\blines?\b/.test(t)) return "lines";
+  if (/\b(estimate|quote|bid)\b/.test(t)) return "estimate";
+  if (/\binvoice/.test(t)) return "invoice";
+  if (/\b(gig|job|shoot|shift)\b/.test(t)) return "job";
+  if (/\bgood day\b/.test(t)) return "goodday";
+  return null;
+}
+
+/** The nightly wrap-up is waiting for Nic's answer until this time (ms epoch; 0 = not open). */
+let wrapOpenUntil = 0;
+export const openWrapUpAnswer = (ms: number) => void (wrapOpenUntil = Date.now() + ms);
+export const wrapUpOpen = () => Date.now() < wrapOpenUntil;
+
+/** One of Nic's own lines to Tony: a finished thing raises a claim card (paid on his yes); the
+ * secret phrase finds the coins. During the nightly wrap-up, every thing the answer names counts. */
 export async function noteLine(line: string): Promise<void> {
   const cur = useCoins.getState().s;
   if (!cur.enabled) return;
   if (isSecretPhrase(line)) return discoverCoins("phrase");
-  const kind = detectCompletion(line);
-  if (!kind || cur.paused) return;
-  let result: ReturnType<typeof award> | null = null;
-  let level: MascotLevel | null = null;
-  await useCoins.getState().update((s) => {
-    result = award(s, kind, localIso(Date.now()), Date.now());
-    // Section 28.5: the mascot levels up on coins earned in all (spending never costs a level).
-    level = result.state.levelUps ? levelReached(s.lifetime, result.state.lifetime) : null;
-    return result.state;
-  });
-  const r = result as ReturnType<typeof award> | null;
-  if (!r || r.gained <= 0) return;
-  const up = level as MascotLevel | null;
-  const name = r.state.name;
-  const levelNote = up ? [`Gabagool levelled up: ${up.name}`] : [];
-  if (r.revealed) {
-    // The teaser's moment: the mascot pops up, awards the first coins and says what they are.
-    characterEvent({ kind: "reward", text: up ? up.line : `First ${name}! +${r.gained}` });
-    toast(
-      `+${r.gained} ${name}`,
-      `Nice: "${KIND_LABEL[kind]}". Every time you tell Tony you finished something, you earn ${name}. They unlock your "just for me" fund in Finance (a share of every payment you get). Points only, never money; nothing ever takes them away.${up ? ` ${levelNote[0]}.` : ""}`,
-    );
-    return;
+  if (cur.paused) return;
+  const wrap = wrapUpOpen();
+  const kinds = wrap ? kindsInAnswer(line) : ([detectCompletion(line)].filter(Boolean) as CoinKind[]);
+  if (wrap && kinds.length) wrapOpenUntil = 0;
+  for (const kind of kinds) {
+    try {
+      await afterOutcome(await cc.coinsAward(kind, { note: line.slice(0, 200), source: wrap ? "wrapup" : "chat" }));
+    } catch {
+      /* gateway away: nothing is paid offline (the ledger is the gateway's) */
+    }
   }
-  // A level-up is the line he says (the pop-in still follows mute, hide, frequency and quiet times).
-  characterEvent(up ? { kind: "reward", text: up.line } : r.bonuses.length ? { kind: "streak", text: `${r.bonuses[0]}!` } : { kind: "reward", text: `+${r.gained} ${name}` });
-  toast(`+${r.gained} ${name}`, [KIND_LABEL[kind], ...r.bonuses, ...levelNote].join(" · "));
+}
+
+/** Nic's answer on a claim card. */
+export async function answerClaim(id: string, yes: boolean): Promise<void> {
+  useCoins.setState((x) => ({ claims: x.claims.filter((c) => c.id !== id) }));
+  try {
+    const r = await cc.coinsClaim(id, yes);
+    if (r.status === "paid") await refreshCoins();
+    else if (r.status === "capped") toast(`No ${useCoins.getState().s.name} for that`, `That's the most for "${KIND_LABEL[(r.kind ?? "task") as CoinKind] ?? r.kind}" today.`);
+    else await useCoins.getState().load();
+  } catch (e) {
+    toast("Couldn't answer the card", e instanceof Error ? e.message : String(e));
+    await useCoins.getState().load();
+  }
 }
 
 /** The fund right now (money set aside so far, minus spent). */
 export async function currentFund(): Promise<number> {
+  const { fundBalance } = await import("./coins");
   const incomes = (await cc.list<{ amount?: number }>("income")).items;
   return fundBalance(incomes, useCoins.getState().s);
 }
 
-/** Spend `amount` of the fund on yourself: uses coins, logs a Personal expense in Finance. */
+/** Spend `amount` of the fund on yourself: uses coins (on the gateway), logs a Personal expense in Finance. */
 export async function treatYourself(amount: number, what: string): Promise<string> {
   const fund = await currentFund();
   const check = spend(useCoins.getState().s, amount, fund, what, Date.now());
@@ -142,14 +254,25 @@ export async function treatYourself(amount: number, what: string): Promise<strin
     verified: true,
     notes: `From the just-for-me fund (${check.coins} ${useCoins.getState().s.name})`,
   });
-  let done = check;
-  await useCoins.getState().update((s) => {
-    const r = spend(s, amount, fund, label, Date.now());
-    if (r.ok) done = r;
-    return r.ok ? r.state : s;
-  });
+  const r = await cc.coinsSpend(amount, label);
+  await useCoins.getState().load();
   characterEvent({ kind: "reward", text: "Treat yourself!" });
-  return `Logged $${amount.toFixed(2)} (${done.coins} coins).`;
+  return `Logged $${amount.toFixed(2)} (${r.coins} coins).`;
+}
+
+/** Keep the coins fresh: after a write that may have paid, every minute while visible, and on focus. */
+export function startCoinsWatch(): () => void {
+  const look = () => void refreshCoins().catch(() => undefined);
+  const onSource = () => window.setTimeout(look, 400);
+  window.addEventListener("cc:coin-source", onSource);
+  window.addEventListener("focus", look);
+  const t = window.setInterval(() => document.visibilityState === "visible" && look(), 60_000);
+  look();
+  return () => {
+    window.removeEventListener("cc:coin-source", onSource);
+    window.removeEventListener("focus", look);
+    window.clearInterval(t);
+  };
 }
 
 /** Section 28.5: the mascot's level look right now (0 = his first look; coins off, not found, or level-ups off). */

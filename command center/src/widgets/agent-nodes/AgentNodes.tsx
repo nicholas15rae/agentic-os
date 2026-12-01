@@ -22,6 +22,15 @@ export function nodeTone(s: { id: string; up: boolean; manual?: boolean; detail?
   return "down";
 }
 
+/**
+ * The widget header's dot. A health fetch that failed only because the phone / browser can't reach
+ * the gateway is amber (the calm row below says why), never red; on the desktop app a failed fetch
+ * of the local gateway is real, so it stays red (as nodeTone). Pure.
+ */
+export function headerTone(error: string | null | undefined, desktop: boolean, up: number, total: number): "down" | "warn" | "ok" | "idle" {
+  if (error) return !desktop && isOfflineError(error) ? "warn" : "down";
+  return up === total && up ? "ok" : up ? "warn" : "idle";
+}
 /** Every node is shown green only after a real probe answered (not just "configured"). */
 export default function AgentNodes() {
   const { services, error, refresh, at } = useServicesHealth();
@@ -54,7 +63,7 @@ export default function AgentNodes() {
         title="Active nodes"
         status={
           <>
-            <StatusDot tone={error ? "down" : up === services.length && up ? "ok" : up ? "warn" : "idle"} label={at ? `${up}/${services.length} up` : "probing"} />
+            <StatusDot tone={headerTone(error, desktop, up, services.length)} label={at ? `${up}/${services.length} up` : "probing"} />
             <button aria-label="Re-check nodes" onClick={() => void refresh()} className="grid size-6 place-items-center rounded-full text-ink-3 hover:text-ink">
               <RefreshCw size={11} />
             </button>

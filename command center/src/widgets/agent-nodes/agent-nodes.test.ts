@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/native-ext", () => ({ xcmd: vi.fn(), onExtEvent: vi.fn() }));
 
-import { nodeTone } from "./AgentNodes";
+import { headerTone, nodeTone } from "./AgentNodes";
 
 const gw = (detail: string) => ({ id: "gateway", up: false, detail });
 
@@ -24,5 +24,23 @@ describe("Active nodes: the gateway row is calm when it is only connectivity", (
     expect(nodeTone({ id: "llm", up: false, detail: "Gateway unreachable" }, false)).toBe("down");
     expect(nodeTone({ id: "llm", up: true }, false)).toBe("up");
     expect(nodeTone({ id: "n8n", up: false, manual: true }, false)).toBe("idle");
+  });
+});
+
+describe("Active nodes: the header dot matches the calm gateway row", () => {
+  it("phone / browser: 'Gateway unreachable' or a timeout is amber, never the red 'down'", () => {
+    for (const e of ["Gateway unreachable", "Gateway timed out"]) expect(headerTone(e, false, 0, 4)).toBe("warn");
+  });
+
+  it("real errors, and any error on the desktop app, stay red", () => {
+    expect(headerTone("token rejected (401): enter the gateway token", false, 0, 4)).toBe("down");
+    expect(headerTone("Gateway unreachable", true, 0, 4)).toBe("down");
+  });
+
+  it("no error: ok / warn / idle by how many are up", () => {
+    expect(headerTone(null, false, 4, 4)).toBe("ok");
+    expect(headerTone(null, false, 2, 4)).toBe("warn");
+    expect(headerTone(null, true, 0, 4)).toBe("idle");
+    expect(headerTone(null, true, 0, 0)).toBe("idle");
   });
 });

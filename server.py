@@ -88,6 +88,12 @@ async def lifespan(app: FastAPI):
             dev_drive_api.start()
         except Exception as e:
             print(f"Dev drive report not available: {e}")
+        # Trading watch: polls the bridge read-only (GETs), and only does anything while switched on.
+        try:
+            import trading_watch
+            trading_watch.start()
+        except Exception as e:
+            print(f"Trading watch not available: {e}")
     yield
     if __name__ == "__main__":
         # A clean stop removes the run marker, so the next start isn't reported as a crash.
@@ -99,6 +105,11 @@ async def lifespan(app: FastAPI):
         try:
             import dev_drive_api
             dev_drive_api.stop()
+        except Exception:
+            pass
+        try:
+            import trading_watch
+            trading_watch.stop()
         except Exception:
             pass
     if _scheduler_instance:
@@ -135,6 +146,11 @@ for _r in (os_api.play_router, os_api.pipeline_router, os_api.comms_router, os_a
 import trading_api  # noqa: E402
 
 app.include_router(trading_api.router)
+
+# Trading watch (fix pass 12-01): read-only fill / stop-out / day P&L lines for the phone; never trades.
+import trading_watch  # noqa: E402
+
+app.include_router(trading_watch.router)
 
 # Language Hub: the phone's path to the local phrase library + Whisper/Kokoro (self-contained store).
 import language_hub_api  # noqa: E402

@@ -28,6 +28,11 @@ import {
   type DragEffect,
   type DragEvent,
   type DragState,
+  RELEASE_CLICK_MS,
+  RELEASE_CLICK_PX,
+  isReleaseClick,
+  sameOrder,
+  visibleBottom,
 } from "./touch-drag";
 
 const CTX: DragCtx = { width: 360, hasPrev: true, hasNext: true, canLeavePage: true };
@@ -253,6 +258,42 @@ describe("touch drag: drop slots", () => {
     expect(autoScrollSpeed(10, 0, 780)).toBeLessThan(0);
     expect(autoScrollSpeed(775, 0, 780)).toBeGreaterThan(autoScrollSpeed(730, 0, 780));
     expect(autoScrollSpeed(10, 0, 100)).toBe(0); // too short to scroll by dwelling
+  });
+
+  it("review: the bottom zone sits above the phone's bottom bar, not under it", () => {
+    // S22: the column runs to 780 under a bar whose top is at 716.
+    const bottom = visibleBottom(780, 716);
+    expect(bottom).toBe(716);
+    expect(autoScrollSpeed(700, 0, bottom)).toBeGreaterThan(0); // just above the bar: scrolls
+    expect(autoScrollSpeed(700, 0, 780)).toBe(0); // (it used to need the finger on the bar)
+    expect(visibleBottom(780, null)).toBe(780); // no bar (tablet / desktop)
+    expect(visibleBottom(780, 0)).toBe(780); // a hidden bar measures 0
+    expect(visibleBottom(600, 716)).toBe(600); // a bar below the area changes nothing
+  });
+
+  it("review: dropping a widget back where it was is not a new order", () => {
+    expect(sameOrder(["a", "b", "c"], moveId(["a", "b", "c"], "b", 1))).toBe(true);
+    expect(sameOrder(["a", "b", "c"], moveId(["a", "b", "c"], "b", 0))).toBe(false);
+    expect(sameOrder(["a"], ["a", "b"])).toBe(false);
+  });
+});
+
+describe("touch drag: the release's own click (review)", () => {
+  const press = { x: 100, y: 300 };
+  const up = { x: 180, y: 520 };
+  it("while the finger is down, only a click near the press is swallowed", () => {
+    const r = { until: Infinity, at: [press] };
+    expect(isReleaseClick(r, { x: 104, y: 305, t: 1e9 })).toBe(true);
+    // Another finger tapping Tony's stop elsewhere goes through.
+    expect(isReleaseClick(r, { x: 330, y: 60, t: 10 })).toBe(false);
+  });
+  it("after the release: a click near the press or the release point, briefly", () => {
+    const r = { until: 1000 + RELEASE_CLICK_MS, at: [press, up] };
+    expect(isReleaseClick(r, { ...up, t: 1100 })).toBe(true);
+    expect(isReleaseClick(r, { x: press.x + RELEASE_CLICK_PX, y: press.y, t: 1100 })).toBe(true);
+    expect(isReleaseClick(r, { x: press.x + RELEASE_CLICK_PX + 1, y: press.y, t: 1100 })).toBe(false);
+    expect(isReleaseClick(r, { ...up, t: 1000 + RELEASE_CLICK_MS + 1 })).toBe(false); // too late: a real tap
+    expect(isReleaseClick(null, { ...up, t: 1100 })).toBe(false);
   });
 });
 

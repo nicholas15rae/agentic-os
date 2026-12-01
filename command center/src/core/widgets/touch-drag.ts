@@ -257,6 +257,44 @@ export function autoScrollSpeed(y: number, top: number, bottom: number, zone = 6
   return 0;
 }
 
+/**
+ * The bottom of the part of the scroll area you can see: on the phone the column scrolls under the
+ * fixed bottom bar, so its auto-scroll zone starts above the bar (`barTop`; null / 0 when there is
+ * no bar showing), not under it. Pure.
+ */
+export function visibleBottom(bottom: number, barTop: number | null): number {
+  return barTop !== null && barTop > 0 && barTop < bottom ? barTop : bottom;
+}
+
+/** Two orders are the same (a lift dropped back where it was: nothing to save). Pure. */
+export function sameOrder(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+// ── The click a release makes ──────────────────────────────────────────────
+
+/** A release's own click lands within this many px of where the finger pressed or let go. */
+export const RELEASE_CLICK_PX = 24;
+/** After the finger is up, its click (if the browser sends one) comes within this long. */
+export const RELEASE_CLICK_MS = 400;
+
+/** The click a hold or a drag may still send: near these points, until `until` (Infinity: the finger is still down). */
+export interface ReleaseClick {
+  until: number;
+  at: readonly { x: number; y: number }[];
+}
+
+/**
+ * True when `click` is the one a hold's / drag's release makes (it is swallowed, so letting go never
+ * presses whatever now sits under the finger, like the Generate box). Only a click near where that
+ * finger pressed or let go, and only briefly: a tap elsewhere (Tony's stop with another finger, the
+ * bottom bar right after) always goes through. Pure.
+ */
+export function isReleaseClick(r: ReleaseClick | null, click: { x: number; y: number; t: number }): boolean {
+  if (!r || click.t > r.until) return false;
+  return r.at.some((p) => Math.hypot(p.x - click.x, p.y - click.y) <= RELEASE_CLICK_PX);
+}
+
 // ── Across pages ───────────────────────────────────────────────────────────
 
 /**

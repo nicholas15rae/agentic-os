@@ -315,6 +315,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
+| Fix pass item 1 (fix/trading-no-orders) | Zero orders 12-01: not a fault. In FULL_AUTO only Engine R trades, once a day at 15:45 ET, and all 7 symbols are in a downtrend. Retired-agent card fixed (it said ON, next run 12:00). Report: docs/reports/trading-zero-orders-2026-12-01.md | Not merged, not pushed, nothing rebuilt or restarted. Waiting on Nic: does he want intraday trading (Engine A auto-scan or an earlier scan time)? |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
@@ -467,6 +468,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| fix/trading-no-orders | pytest tests/test_trading*.py 744 passed, 3 skipped; 2 track-record route tests fail only in trading/.venv (no httpx), 17/17 pass with the gateway's Python; vitest src/features/trading 107/107; tsc clean | worktree, 12-01 |
 | mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
 | claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |
@@ -561,13 +563,20 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:30 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:41 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 35 | `259d971` 2026-12-01 Merge branch 'mobile/mic-orb' into claude/gabagoul-section-pass-e3ade8 | 2 files |
+| `fix/trading-no-orders` | 38 | `8430842` 2026-12-01 fix(trading): retired agent card no longer reads ON, next run 12:00 | 2 files |
+| `fix/chart-drawings` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
+| `fix/chart-drawings-review` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
+| `fix/coins` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
+| `fix/coins-audit` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
+| `fix/duplicate-operations-mode` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 3 files |
+| `fix/tony-trading-watch` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 3 files |
 | `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |
 | `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
 | `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |

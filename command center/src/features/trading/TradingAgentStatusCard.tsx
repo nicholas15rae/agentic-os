@@ -2,12 +2,22 @@ import { ShieldCheck, ShieldAlert } from "lucide-react";
 import { shortModel, useTradingAgent } from "@/features/trading/useTradingAgent";
 import { isOfflineError } from "@/lib/gateway";
 import { calmText } from "@/components/GatewayNotice";
+import type { AgentView } from "@/features/trading/AgentPanel.contract";
 
 const MODE_LABEL: Record<string, string> = {
   ADVISORY: "1-week ADVISORY (paper, non-executing)",
   SEMI_AUTO: "Semi-auto (paper, you approve each trade)",
   FULL_AUTO: "Full-auto (paper, within the caps)",
 };
+
+/**
+ * The Status row. A retired agent never runs (the bridge doesn't start its loop), so it must not read "ON · next
+ * run 12:00": on 12-01 that made FULL_AUTO look like an hourly trader when only Engine R's daily scan places trades.
+ */
+export function agentStatusText(view: Pick<AgentView, "retired" | "enabled" | "nextSlot" | "blocked">): string {
+  if (view.retired) return "Retired: places no trades and has no runs (history only). Engine R's daily scan trades.";
+  return `${view.enabled ? "ON" : "OFF"}${view.enabled && view.nextSlot ? ` · next run ${view.nextSlot}` : ""}${view.blocked ? ` · blocked: ${view.blocked}` : ""}`;
+}
 
 /**
  * The Trading Agent's active configuration (System Map → Deep Inspector). Read-only: on/off and
@@ -31,13 +41,13 @@ export function TradingAgentStatusCard() {
     ["Schedule", c.schedule],
     ["Universe", `ETFs + commodity ETFs: ${c.universe.join(" ")}`],
     ["Mode", `${MODE_LABEL[c.deskMode] ?? c.deskMode}${c.deskMode === "ADVISORY" && daysLeft != null ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left` : ""}`],
-    ["Status", `${view.enabled ? "ON" : "OFF"}${view.enabled && view.nextSlot ? ` · next run ${view.nextSlot}` : ""}${view.blocked ? ` · blocked: ${view.blocked}` : ""}`],
+    ["Status", agentStatusText(view)],
     ["Peer", "Financer only (capital, budget, P&L); Tony can't dispatch to it"],
     ["Risk gate", "Security Detail: deterministic, sizes and can veto every proposal"],
   ];
   return (
     <section className="r-12 border border-lime-500/30 bg-lime-500/[0.04] p-3" aria-label="Trading Agent status">
-      <p className="label-caps mb-2 text-lime-300">Trading Agent · active configuration</p>
+      <p className="label-caps mb-2 text-lime-300">{view.retired ? "Trading Agent · retired (history only)" : "Trading Agent · active configuration"}</p>
       <dl className="grid grid-cols-[84px_1fr] gap-x-2 gap-y-1 fs-12">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">

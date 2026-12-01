@@ -1616,11 +1616,11 @@ async def comms_ws(ws: WebSocket):
 # While a turn runs the desktop may stream Tony's answer (POST /inbox/{id}/delta); the phone
 # long-polls GET /inbox/{id}?wait=&after= for it, and the desktop long-polls GET /inbox?wait=.
 
-_QUEUE_KINDS = {"turn", "command", "pipeline", "playplace", "task", "action"}
+_QUEUE_KINDS = {"turn", "command", "pipeline", "playplace", "task", "action", "director"}
 QUEUE_STATUSES = ("pending", "running", "done", "error", "expired")
 # `action` (the phone's approved confirmation card) is short-lived: an approval nobody ran within
 # five minutes is not run later.
-QUEUE_TTL = {"turn": 600.0, "command": 600.0, "playplace": 3600.0, "pipeline": 86400.0, "task": 86400.0, "action": 300.0}
+QUEUE_TTL = {"turn": 600.0, "command": 600.0, "playplace": 3600.0, "pipeline": 86400.0, "task": 86400.0, "action": 300.0, "director": 300.0}
 LEASE_MAX_SECS = 900
 LEASE_DEFAULT_SECS = 300
 _PAYLOAD_MAX = 64 * 1024
@@ -1773,6 +1773,36 @@ def _validate_action_payload(payload: dict) -> None:
         raise HTTPException(400, "approvedAt must be the approval time (an ISO string)")
 
 
+# Phone -> desktop Director Suite calls (kind `director`). The Android app's Rust side runs on the
+# phone, where the Director's projects (G:\ai-hub\media) and its model don't exist, so the phone's
+# Director page sends each JSON command here and the desktop runs it (pipeline.rs
+# InboxAction::Director -> director_remote.rs, which keeps the same allowlist). Only planning and
+# bookkeeping commands: nothing renders, approves a final, ingests a path or opens a file.
+DIRECTOR_PHONE_CMDS = frozenset({
+    "media_projects", "media_project_create", "media_project_get", "media_project_update",
+    "media_manifest_save", "media_chat_log", "director_turn", "media_review_get",
+    "media_review_write", "media_deliverables_get", "media_transcript_lines", "media_plan_check",
+    "media_intake_status", "media_sides_list", "media_style_get", "media_readiness",
+    "media_render_plan", "media_note_add", "media_note_resolve", "media_asset_update",
+})
+_DIRECTOR_KEYS = {"cmd", "args"}
+# A Director turn carries the project's context (brief, assets, timeline, transcript lines).
+_DIRECTOR_PAYLOAD_MAX = 256 * 1024
+DIRECTOR_DESKTOP_ONLY = "That Director step needs the desktop app on the PC."
+
+
+def _validate_director_payload(payload: dict) -> None:
+    """{cmd, args}: an allowlisted Director command and its arguments object. The desktop checks
+    the command again and validates every argument itself."""
+    if not set(payload) <= _DIRECTOR_KEYS:
+        raise HTTPException(400, f"director keys: {sorted(_DIRECTOR_KEYS)}")
+    cmd = payload.get("cmd")
+    if not isinstance(cmd, str) or cmd not in DIRECTOR_PHONE_CMDS:
+        raise HTTPException(400, DIRECTOR_DESKTOP_ONLY)
+    if not isinstance(payload.get("args", {}), dict):
+        raise HTTPException(400, "director args must be an object")
+
+
 @inbox_router.post("/inbox")
 def inbox_post(request: Request, data: dict = Body(...)):
     """Queue an item. The answer carries desktopSeenAt / desktopBusy (the same values GET
@@ -1780,7 +1810,7 @@ def inbox_post(request: Request, data: dict = Body(...)):
     _ensure_schema()
     kind = str(data.get("kind") or "turn")
     if kind not in _QUEUE_KINDS:
-        raise HTTPException(400, "kind must be turn, command, pipeline, playplace, task or action")
+        raise HTTPException(400, "kind must be turn, command, pipeline, playplace, task, action or director")
     payload = data.get("payload") or {}
     if not isinstance(payload, dict):
         raise HTTPException(400, "payload must be an object")
@@ -1797,8 +1827,10 @@ def inbox_post(request: Request, data: dict = Body(...)):
         _validate_task_payload(payload)
     if kind == "action":
         _validate_action_payload(payload)
+    if kind == "director":
+        _validate_director_payload(payload)
     raw = json.dumps(payload)
-    if len(raw) > _PAYLOAD_MAX:
+    if len(raw) > (_DIRECTOR_PAYLOAD_MAX if kind == "director" else _PAYLOAD_MAX):
         # Never truncate: a cut JSON string would poison GET /inbox for every later item.
         raise HTTPException(413, "payload too large")
     qid = uuid.uuid4().hex

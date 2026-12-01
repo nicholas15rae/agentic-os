@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { isTauri } from "@/lib/platform";
-import { createProject, lastSlug, loadProjects, openProject, refreshAssets, startDirectorEvents, useDirector } from "@/features/director/director-store";
+import { closeProject, createProject, lastSlug, loadProjects, openProject, refreshAssets, startDirectorEvents, useDirector } from "@/features/director/director-store";
 import { onPullDone, startCloud } from "@/features/cloud/cloud-store";
 import { DesktopOnlyView, EmptyStateView } from "@/features/director/EmptyState";
 import { ProjectsBoard } from "@/features/director/ProjectsBoard";
@@ -29,7 +29,7 @@ import "@/features/director/director.css";
 /**
  * Director Suite: stage media, shape a timeline with the Director, approve a CPU render and get a
  * verified output. Four zones on desktop (Studio Bar · brief + bin + shot list · preview + review +
- * timeline + outputs · render plan + chat + verified shelf), stacked below `lg`. Desktop-only.
+ * timeline + outputs · render plan + chat + verified shelf), stacked below `lg`. The PC app and the Android app (on the phone every Director command runs on the desktop: remote.ts).
  * `director-suite` scopes the readability tweaks in director.css to this page.
  */
 export function DirectorSuiteSection() {
@@ -85,7 +85,17 @@ function DirectorStudio() {
           <Loader2 className="animate-spin" />
         </div>
       ) : !manifest ? (
-        <p className="glass r-20 p-5 text-sm text-alert">Couldn't open this project{error ? `: ${error}` : "."}</p>
+        <div className="glass r-20 p-5" role="alert">
+          <p className="text-sm text-alert">Couldn't open this project{error ? `: ${error}` : "."}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => void openProject(slug)} className="pill-primary !h-9 !px-3 text-xs">
+              Retry
+            </button>
+            <button type="button" onClick={closeProject} className="pill-glass !h-9 !px-3 text-xs">
+              Back to projects
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(240px,300px)_minmax(0,1fr)_minmax(280px,360px)]">
           <div className="min-w-0 space-y-4">

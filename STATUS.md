@@ -202,6 +202,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Director self-tape Start stuck on the phone: the Android app ran media_project_create on the phone's own Rust (G:\ai-hub\media can't be made there, Read-only file system) and the Start form swallowed the error. The phone's Director now runs on the desktop through the gateway inbox (kind `director`, allowlist: no render / approve / path ingest); Start shows Starting…, a plain error with Retry and a 90 s timeout; Director turns time out at 200 s with Retry; the project opens before the Director's reply | urgent/director-selftape | see branch | No |
 | Remote readiness 1/5/8 review: away-mode restart restore bounded to 24 h since the last desktop or phone activity (a snapshot left by quitting no longer signs back in forever; phone activity now saved into it); token keeper no longer re-mints the lock-screen token on a Keystore read error | remote/session-tokens-review | see branch | No |
 | Remote readiness 1/5/8: desktop stays signed in while away (setting, default on; step-ups, ID / Finance vaults keep their own timers); phone use counts as activity when it's off; phone token keeper (silent check on resume / 5 min, Pair this phone only on a real 401), GET /api/devices/me | remote/session-tokens | 89cbae7 | No |
 | Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
@@ -352,6 +353,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **Director on the phone (urgent/director-selftape):** merge, then restart the gateway (new inbox kind `director`), rebuild the desktop app (runs the phone's Director calls) and the APK. Until the gateway restart the phone shows "That Director step needs the desktop app on the PC." instead of a dead button. Then try Self-tape audition on the S22.
 - **Remote readiness (remote/session-tokens):** merge, then rebuild the desktop app and the APK and restart the gateway (for /api/devices/me). Until then the live app still locks after 15 min idle / 60 min. Stay signed in is ON by default; turn it off in Settings > Security if you want the old timers. Then the 30-minute locked-screen test from the phone.
 - **Trading heartbeat (feat/trading-heartbeat-review, on top of feat/trading-heartbeat):** merge the review branch, then restart the gateway (starts the 5-minute checks and the route) and rebuild the app / APK (Heartbeat strip, "Trading health" notification category). It changes no strategy, rule, limit, mode or kill-switch setting.
 - **Phone kill switch (mobile/killswitch, review in mobile/killswitch-review):** at 360 px the top bar couldn't hold status pill + kill switch + connection dot + clock + Widgets (Tony's status pill fell to ~16-20 px on Command). The review picked the reversible option: below sm the calm Online dot hides while the connection is fine (it comes back for Slow / Reconnecting / Local cache / Blocked / Pair), giving the status pill ~48 px back (estimate ~65-70 px on Command, ~110 px elsewhere). It still gets squeezed while the connection pill shows. Say if you'd rather drop the clock temperature or show Widgets only while editing instead. Needs a look on the S22.
@@ -491,6 +493,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| urgent/director-selftape | vitest director + dispatcher + sections 964/964 (new selftape-flow 12); tsc clean; pytest os_director_inbox + os_action_inbox + gateway_tony 99/99; cargo director_remote 3/3, pipeline 53/53, director 26/26 | worktree, 12-01 |
 | remote/session-tokens-review | cargo security:: 56/56, session 34/34, gate 75/75, timeout 13/13, presence 2/2 (new away-restore test); pytest remote_readiness + lockscreen 18/18; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | remote/session-tokens | cargo security:: 49/49 + id_vault 6/6; pytest remote_readiness + device_registry + security_layer + lockscreen 40/40; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | feat/trading-heartbeat-review | test_trading_heartbeat 30/30 + test_trading_watch (gateway Python); trading/.venv test_trading_rules + engines + heartbeat 189 pass (route test needs httpx there); vitest trading + notify 169/169; tsc clean. Live read-only smoke 13:47 ET: same line, no limit blocker (P&L 0, no positions) | worktree, 12-01 |
@@ -590,20 +593,22 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 15:37 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 16:38 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `urgent/phone-ui` | 4 | `60a045b` 2026-12-01 docs(status): phone UI fixes (bottom nav, mic pill, plain words) on... | clean |
+| `urgent/phone-ui-review` | 4 | `60a045b` 2026-12-01 docs(status): phone UI fixes (bottom nav, mic pill, plain words) on... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `f92c51c` 2026-12-01 docs(status): remote readiness live on the desktop and the S22; 30-min test skipped at Nic's request
 - `9f1a33b` 2026-12-01 docs: mask the paper account id in the trading report before it goes to the public fork
 - `b831acc` 2026-12-01 docs(status): remote readiness merged on the section-pass branch, all suites green
 - `fe959cf` 2026-12-01 test: the unittest gate isolates the phone-presence file like pytest's conftest
 - `650c08c` 2026-12-01 Merge branch 'remote/tws-check' into claude/gabagoul-section-pass-e3ade8
 - `8a6dbf9` 2026-12-01 Merge branch 'remote/crash-watchdog-review' into claude/gabagoul-section-pass-e3ade8
-- `9657966` 2026-12-01 Merge branch 'remote/no-idle-unload-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

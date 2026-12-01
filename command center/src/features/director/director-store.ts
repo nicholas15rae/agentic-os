@@ -51,6 +51,8 @@ export interface ChatMsg {
   warnings?: string[];
   /** A page-sent corrective follow-up ("[auto-fix]"), not a line Nic typed. */
   autoFix?: boolean;
+  /** This reply failed (an error, a timeout or no answer): the line a Retry click sends again. */
+  retry?: string;
 }
 
 /** The tag every page-sent corrective line starts with. */

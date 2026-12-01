@@ -536,6 +536,9 @@ pub(crate) enum InboxAction {
     /// The phone's approved confirmation card (`kind: action`): one carded tool, run through the
     /// same approved-only path as the desktop card (`run_approved_action`). Never a gateway agent.
     Action,
+    /// The phone's Director Suite (`kind: director`, `{cmd, args}`): one allowlisted Director
+    /// command run here, on the desktop's projects and model (director_remote.rs).
+    Director,
     /// A Capture that arrived under Solo mode: parked in the Ideas Ledger, not queued.
     SoloPark(String),
     Unknown,
@@ -569,6 +572,7 @@ pub(crate) fn inbox_action(queue_id: &str, kind: Option<&str>, p: &Value) -> Inb
         Some("command") => InboxAction::Command,
         Some("playplace") => InboxAction::PlayPlace,
         Some("action") => InboxAction::Action,
+        Some("director") => InboxAction::Director,
         _ => InboxAction::Unknown,
     }
 }
@@ -577,7 +581,8 @@ pub(crate) fn inbox_action(queue_id: &str, kind: Option<&str>, p: &Value) -> Inb
 fn claim_lease(kind: Option<&str>) -> u64 {
     match kind {
         Some("playplace") => 900,
-        Some("turn") | Some("command") => 300,
+        // `director`: a Director turn alone can take its whole 120 s.
+        Some("turn") | Some("command") | Some("director") => 300,
         _ => 120,
     }
 }
@@ -695,6 +700,7 @@ async fn run_inbox_item(app: &AppHandle, id: &str, kind: Option<&str>, p: &Value
             let bridge = app.state::<BridgeState>();
             run_approved_action(&st, &os, &bridge, p).await
         }
+        InboxAction::Director => super::director_remote::run(app, p).await,
         InboxAction::Unknown => Err("unknown queue item".into()),
     }
 }
@@ -1863,7 +1869,9 @@ mod tests {
         assert_eq!(ran_memory(Some("turn")), Duration::from_secs(600));
         assert_eq!(ran_memory(Some("task")), Duration::from_secs(600));
         assert_eq!(ran_memory(Some("playplace")), Duration::from_secs(900 + 120), "a 15-minute Play Place lease");
-        for kind in [None, Some("task"), Some("pipeline"), Some("turn"), Some("command"), Some("playplace")] {
+        assert_eq!(claim_lease(Some("director")), 300, "a Director turn runs up to 120 s");
+        assert_eq!(inbox_action("q", Some("director"), &json!({ "cmd": "media_projects" })), InboxAction::Director);
+        for kind in [None, Some("task"), Some("pipeline"), Some("turn"), Some("command"), Some("playplace"), Some("director")] {
             assert!(ran_memory(kind) > Duration::from_secs(claim_lease(kind)), "{kind:?}");
             assert!(ran_memory(kind) >= RAN_MEMORY);
         }

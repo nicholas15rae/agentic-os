@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Send, TriangleAlert, Undo2 } from "lucide-react";
+import { Loader2, RotateCcw, Send, TriangleAlert, Undo2 } from "lucide-react";
 import { Card, Empty } from "@/components/ui";
 import { sendDirectorTurn } from "./director-chat";
 import { undoDirectorEdit, useDirector } from "./director-store";
@@ -71,6 +71,20 @@ export function DirectorChat() {
                   <TriangleAlert size={10} className="mt-0.5 shrink-0" /> plan check: {w}
                 </p>
               ))}
+              {m.retry && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const line = m.retry;
+                    useDirector.setState((s) => ({ chat: s.chat.map((x) => (x.id === m.id ? { ...x, retry: undefined } : x)) }));
+                    if (line) void sendDirectorTurn(line);
+                  }}
+                  className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-white/[0.12] px-2 py-0.5 fs-11 text-ink-2 hover:bg-white/[0.06] disabled:opacity-50"
+                >
+                  <RotateCcw size={10} /> Retry
+                </button>
+              )}
               {m.errors?.map((e) => (
                 <p key={e} className="mt-1 flex items-start gap-1 font-mono fs-10 text-amber-soft">
                   <TriangleAlert size={10} className="mt-0.5 shrink-0" /> ignored action: {e}

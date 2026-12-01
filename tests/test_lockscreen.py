@@ -206,6 +206,21 @@ class MiddlewareTests(unittest.TestCase):
         self.call("GET", "/api/cc/finance/summary", "nope")
         self.assertEqual([c.args for c in self.note.call_args_list], [("dev-1", "phone"), ("shared", "shared")])
 
+    def test_the_desktop_and_preflights_never_count_as_the_phone(self):
+        local = TestClient(self.c.app, client=("127.0.0.1", 5000))
+        self.assertEqual(local.get("/api/cc/finance/summary").status_code, 200)
+        self.c.options("/api/cc/finance/summary")
+        self.c.get("/api/cc/finance/summary", headers={"Authorization": "Bearer full", "x-forwarded-for": "8.8.8.8"})
+        self.assertEqual(self.note.call_count, 0, "loopback, OPTIONS and tunnel traffic are not the phone")
+
+    def test_lock_off_a_mesh_peer_counts(self):
+        self.patches[0].stop()
+        gone = Path(self.dir.name) / "no-token"
+        with mock.patch.object(self.server.ZeroTrustMiddleware, "TOKEN_FILE", gone):
+            self.assertEqual(self.c.get("/api/cc/finance/summary").status_code, 200)
+        self.patches[0].start()
+        self.assertEqual([c.args for c in self.note.call_args_list], [("mesh", "mesh")])
+
 
 class InboxMarkingTests(unittest.TestCase):
     """os_api.inbox_post with a lock-screen request: plain turns only, always marked."""

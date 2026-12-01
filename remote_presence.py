@@ -32,8 +32,9 @@ _lock = threading.Lock()
 _state: dict[str, Any] = {"at": 0.0, "device": None, "kind": None, "written": 0.0}
 
 
-def note(device: str, kind: Optional[str] = None, now: Optional[float] = None, path: Path = FILE) -> None:
+def note(device: str, kind: Optional[str] = None, now: Optional[float] = None, path: Optional[Path] = None) -> None:
     """Record remote activity. Best effort and cheap: a failed write never fails the request."""
+    path = FILE if path is None else path  # resolved per call, so tests can point FILE at a temp dir
     now = time.time() if now is None else now
     with _lock:
         _state.update(at=now, device=str(device or "remote")[:64], kind=(str(kind)[:16] if kind else None))
@@ -56,8 +57,9 @@ def note(device: str, kind: Optional[str] = None, now: Optional[float] = None, p
             _state["written"] = 0.0
 
 
-def last_seen(path: Path = FILE) -> Optional[float]:
+def last_seen(path: Optional[Path] = None) -> Optional[float]:
     """Epoch seconds of the last remote request (memory first, then the file from an earlier run)."""
+    path = FILE if path is None else path
     with _lock:
         at = float(_state.get("at") or 0.0)
     if at:
@@ -69,13 +71,13 @@ def last_seen(path: Path = FILE) -> Optional[float]:
         return None
 
 
-def active(window_s: float = DEFAULT_WINDOW_S, now: Optional[float] = None, path: Path = FILE) -> bool:
+def active(window_s: float = DEFAULT_WINDOW_S, now: Optional[float] = None, path: Optional[Path] = None) -> bool:
     at = last_seen(path)
     now = time.time() if now is None else now
     return at is not None and window_s > 0 and 0 <= now - at < window_s
 
 
-def status(window_s: float = DEFAULT_WINDOW_S, now: Optional[float] = None, path: Path = FILE) -> dict[str, Any]:
+def status(window_s: float = DEFAULT_WINDOW_S, now: Optional[float] = None, path: Optional[Path] = None) -> dict[str, Any]:
     now = time.time() if now is None else now
     at = last_seen(path)
     with _lock:

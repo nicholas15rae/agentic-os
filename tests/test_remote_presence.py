@@ -50,6 +50,17 @@ class PresenceTests(unittest.TestCase):
         s = rp.status(600, now=2030.0, path=self.path)
         self.assertEqual((s["active"], s["secondsAgo"]), (True, 30))
 
+    def test_the_default_file_is_read_per_call_so_tests_never_touch_the_real_one(self):
+        real = Path(rp.__file__).parent / "data" / "command-center" / "remote-presence.json"
+        saved = rp.FILE
+        rp.FILE = self.path
+        try:
+            rp.note("dev-abc", "phone", now=3000.0)
+        finally:
+            rp.FILE = saved
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["lastSeen"], 3000.0)
+        self.assertNotEqual(rp.FILE, real, "tests/conftest.py points FILE at a temp dir")
+
     def test_presence_route_is_desktop_only(self):
         app = FastAPI()
         app.include_router(rp.router)

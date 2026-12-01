@@ -70,14 +70,15 @@ class GlBoundary extends Component<{ children: ReactNode }, { failed: string | n
 }
 
 /**
- * Pages 2 and 3, full-canvas, with the shared Deep Inspector over them. Only the active page is
+ * Pages 2 and 3, full-canvas, with the shared agent detail panel (Deep Inspector) over them (Page 1
+ * mounts the same panel). `sysmap-view` / `sysmap-glow`: the three views' shared fonts and glow. Only the active page is
  * mounted: leaving Page 3 unmounts its Canvas, which stops its frame loop and releases the WebGL
  * context (0 % GPU while you are elsewhere).
  */
 export function SysMapCanvasPage({ page }: { page: 2 | 3 }) {
   useEffect(() => () => useSysMap.getState().close(), []);
   return (
-    <div className="relative h-full min-h-[480px] overflow-hidden r-14 border border-holo/20 bg-[#03050a]">
+    <div className="sysmap-view sysmap-glow relative h-full min-h-[480px] overflow-hidden r-14 border border-holo/20 bg-[#03050a]">
       {page === 2 || PHONE_LITE ? (
         <SchematicFlowchart />
       ) : (

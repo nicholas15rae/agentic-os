@@ -239,7 +239,9 @@ export function RoutingFlowchart({ orient: forced, className = "" }: { orient?: 
     <section
       ref={root}
       aria-label="Architecture routing flowchart"
-      className={`relative shrink-0 overflow-hidden r-14 border border-holo/20 bg-[rgba(7,11,17,0.78)] shadow-[0_0_24px_-12px_rgba(0,210,255,0.35),inset_0_1px_0_rgba(0,210,255,0.06)] backdrop-blur-md ${className}`}
+      className={`sysmap-view relative shrink-0 overflow-hidden r-14 border border-holo/20 bg-[rgba(7,11,17,0.78)] backdrop-blur-md ${className}`}
+      // The System Map glow (styles/index.css --sysmap-glow, scaled by Appearance's shadow strength).
+      style={{ boxShadow: "var(--sysmap-glow), inset 0 1px 0 rgba(var(--sysmap-glow-rgb), 0.06)" }}
     >
       <header className={`flex min-h-[42px] items-center gap-2 px-3 ${open ? "border-b border-holo/10" : ""}`}>
         <Workflow size={12} className="shrink-0 text-holo" />

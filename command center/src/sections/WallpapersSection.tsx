@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Cloud, Eye, EyeOff, Pin, PinOff, RefreshCw, RotateCcw, Sparkles, Tags, Trash2, Upload, UploadCloud } from "lucide-react";
-import { useWallpapers, type WallpaperTags } from "@/features/wallpaper/wallpaper-store";
+import { shareMessage, useWallpapers, type WallpaperTags } from "@/features/wallpaper/wallpaper-store";
 import { localOnly } from "@/features/wallpaper/wallpaper-sync";
 import { generateWallpaper, importFinished, useWallpaperGen, WALLPAPER_SCENES } from "@/features/wallpaper/wallpaper-generate";
 import { isTauri } from "@/lib/platform";
@@ -70,7 +70,11 @@ function useUploadHandler() {
       patchSurface(target, { enabled: true });
       note = ` ${SURFACE_LABEL[target]} backdrop switched on.`;
     }
-    setMsg([r.added ? `Added ${r.added} wallpaper${r.added > 1 ? "s" : ""} to ${SURFACE_LABEL[target]}.${note}` : "", ...r.rejected].filter(Boolean).join(" "));
+    const text = [r.added ? `Added ${r.added} wallpaper${r.added > 1 ? "s" : ""} to ${SURFACE_LABEL[target]}.${note}` : "", ...r.rejected].filter(Boolean).join(" ");
+    setMsg(text);
+    // The send to the shared library finishes later: say so when it didn't go (offline, refused type).
+    const shared = shareMessage(await r.shared);
+    if (shared) setMsg([text, shared].filter(Boolean).join(" "));
   };
 }
 
@@ -316,7 +320,7 @@ function SharedLibrary() {
     setBusy(true);
     try {
       const r = await shareLocal();
-      setMsg([r.uploaded ? `Sent ${r.uploaded} to the shared library (your copies stay on this device).` : "", r.failed ? `${r.failed} not sent${r.error ? `: ${r.error}` : ""}.` : ""].filter(Boolean).join(" "));
+      setMsg([r.uploaded ? `Sent ${r.uploaded} to the shared library (your copies stay on this device).` : "", shareMessage(r)].filter(Boolean).join(" "));
     } finally {
       setBusy(false);
     }
@@ -324,7 +328,7 @@ function SharedLibrary() {
   const status =
     sync.status === "syncing" ? "Syncing…" : sync.status === "offline" ? "Offline: showing this device's copies" : sync.at ? `Synced ${new Date(sync.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Not synced yet";
   return (
-    <div className="space-y-2 r-12 border border-white/[0.07] bg-black/20 p-3" data-no-hold>
+    <div className="well space-y-2 r-12 p-3" data-no-hold>
       <div className="flex flex-wrap items-center gap-2">
         <Cloud size={14} className={sync.status === "offline" ? "text-ink-3" : "text-teal"} aria-hidden />
         <span className="text-xs text-ink-2" role="status">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localIdFor, localOnly, planSync, sha256Hex, type RemoteWallpaper, type SyncedFields } from "./wallpaper-sync";
+import { isShareableType, localIdFor, localOnly, planSync, sha256Hex, type RemoteWallpaper, type SyncedFields } from "./wallpaper-sync";
 
 const remote = (id: string, sha256: string): RemoteWallpaper => ({ id, name: id, mime: "image/png", size: 1, sha256, created: 0 });
 
@@ -49,6 +49,15 @@ describe("wallpaper sync plan (17.2)", () => {
       { id: "u-2", builtin: false, remoteId: "r" },
     ];
     expect(localOnly(items).map((i) => i.id)).toEqual(["u-1"]);
+  });
+
+  it("local-only skips device-only types the shared library refuses", () => {
+    expect(localOnly([{ id: "u-svg", builtin: false, shareable: false }, { id: "u-1", builtin: false }]).map((i) => i.id)).toEqual(["u-1"]);
+  });
+
+  it("shareable types match the gateway's sniff_image list", () => {
+    for (const t of ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "IMAGE/PNG"]) expect(isShareableType(t)).toBe(true);
+    for (const t of ["image/svg+xml", "image/heic", "image/bmp", "image/tiff", "", "text/html"]) expect(isShareableType(t)).toBe(false);
   });
 
   it("hashes a blob as hex sha256", async () => {

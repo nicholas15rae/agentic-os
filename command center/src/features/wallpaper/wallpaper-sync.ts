@@ -27,23 +27,59 @@ export interface SyncedFields {
   remoteId?: string;
   /** sha256 of the image bytes (hex), when known. */
   sha256?: string;
+  /** false: a type the shared library refuses (SVG, HEIC, BMP …): it stays on this device only. */
+  shareable?: boolean;
 }
+
+/** The image types the gateway accepts (command_center_api.sniff_image). Keep the two in step. */
+export const SHAREABLE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"] as const;
+export const SHAREABLE_LABEL = "JPEG, PNG, WebP, GIF or AVIF";
+/** Whether the shared library takes this MIME type. Pure. */
+export const isShareableType = (mime: string) => (SHAREABLE_TYPES as readonly string[]).includes(mime.toLowerCase().split(";")[0].trim());
+
+/** A wallpaper can be up to 25 MB, so the transfers get far longer than gateway()'s 15 s, but never forever. */
+export const TRANSFER_TIMEOUT_MS = 60_000;
 
 const base = () => useSettings.getState().gatewayUrl.replace(/\/+$/, "");
 
+/** fetch with a deadline; a timeout or network failure becomes a GatewayError like gateway()'s. */
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw new GatewayError("Gateway timed out");
+    throw new GatewayError("Gateway unreachable");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const wallpaperApi = {
   list: () => gateway<{ items: RemoteWallpaper[] }>("/api/cc/wallpapers", { timeoutMs: 8000 }),
-  upload: async (blob: Blob, name: string): Promise<RemoteWallpaper & { existing: boolean }> => {
+  upload: async (blob: Blob, name: string, timeoutMs = TRANSFER_TIMEOUT_MS): Promise<RemoteWallpaper & { existing: boolean }> => {
     const fd = new FormData();
     fd.append("file", blob, name);
-    const res = await fetch(`${base()}/api/cc/wallpapers`, { method: "POST", body: fd, headers: authHeader(requestToken()) });
+    const res = await fetchWithTimeout(`${base()}/api/cc/wallpapers`, { method: "POST", body: fd, headers: authHeader(requestToken()) }, timeoutMs);
     if (!res.ok) throw new GatewayError((await res.json().catch(() => ({}))).detail ?? `Upload failed (${res.status})`, res.status);
     return res.json();
   },
-  blob: async (id: string): Promise<Blob> => {
-    const res = await fetch(`${base()}/api/cc/wallpapers/${encodeURIComponent(id)}`, { headers: authHeader(requestToken()) });
-    if (!res.ok) throw new GatewayError(`Download failed (${res.status})`, res.status);
-    return res.blob();
+  blob: async (id: string, timeoutMs = TRANSFER_TIMEOUT_MS): Promise<Blob> => {
+    // The deadline covers the body too: the timer is only cleared once the download has finished.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${base()}/api/cc/wallpapers/${encodeURIComponent(id)}`, { headers: authHeader(requestToken()), signal: ctrl.signal });
+      if (!res.ok) throw new GatewayError(`Download failed (${res.status})`, res.status);
+      return await res.blob();
+    } catch (err) {
+      if (err instanceof GatewayError) throw err;
+      if (err instanceof Error && err.name === "AbortError") throw new GatewayError("Gateway timed out");
+      throw new GatewayError("Gateway unreachable");
+    } finally {
+      clearTimeout(timer);
+    }
   },
 };
 
@@ -75,8 +111,8 @@ export function planSync(local: readonly SyncedFields[], remote: readonly Remote
   return { link, download };
 }
 
-/** Uploads on this device that aren't in the shared library yet. Pure. */
-export const localOnly = <T extends SyncedFields>(items: readonly T[]): T[] => items.filter((i) => !i.builtin && !i.remoteId);
+/** Uploads on this device that aren't in the shared library yet (and can go there). Pure. */
+export const localOnly = <T extends SyncedFields>(items: readonly T[]): T[] => items.filter((i) => !i.builtin && !i.remoteId && i.shareable !== false);
 
 /** sha256 (hex) of a blob, or undefined where WebCrypto isn't available (plain-http origins). */
 export async function sha256Hex(blob: Blob): Promise<string | undefined> {

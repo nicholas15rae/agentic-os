@@ -2,8 +2,9 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { del, get as idbGet, set as idbSet } from "idb-keyval";
 import type { Atmosphere, TimePhase } from "@/features/weather/weather-store";
+import { GatewayError } from "@/lib/gateway";
 import { surfacesOf, toggleSurface, type Surface } from "./backdrop-model";
-import { localIdFor, localOnly, planSync, sha256Hex, wallpaperApi } from "./wallpaper-sync";
+import { isShareableType, localIdFor, localOnly, planSync, sha256Hex, SHAREABLE_LABEL, wallpaperApi } from "./wallpaper-sync";
 
 /**
  * Wallpapers = built-in files in /public/wallpapers + user uploads.
@@ -31,6 +32,27 @@ export interface Wallpaper {
   remoteId?: string;
   /** sha256 of the image (hex), when known: matches a local upload to the same image on the gateway. */
   sha256?: string;
+  /** false: a type the shared library refuses (SVG, HEIC, BMP …), so it stays on this device only. */
+  shareable?: boolean;
+}
+
+/** What sending local uploads to the shared library did. */
+export interface ShareResult {
+  uploaded: number;
+  failed: number;
+  /** Types the shared library refuses: marked device-only, not retried. */
+  skipped: number;
+  error: string | null;
+}
+
+/** One line for Nic about a send to the shared library, or "" when there's nothing to say. Pure. */
+export function shareMessage(r: ShareResult): string {
+  return [
+    r.failed ? `${r.failed} not sent to the shared library yet${r.error ? ` (${r.error})` : ""}; "Send" tries again.` : "",
+    r.skipped ? `${r.skipped} stay${r.skipped > 1 ? "" : "s"} on this device only: the shared library takes ${SHAREABLE_LABEL}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** The shared library's last sync on this device. */
@@ -91,7 +113,8 @@ interface WallpaperState {
   /** Add / remove a wallpaper from one surface's rolling pool. */
   toggleSurface: (id: string, surface: Surface) => void;
   /** New uploads join `surfaces` (default: Home). */
-  upload: (files: FileList | File[], surfaces?: Surface[]) => Promise<{ added: number; rejected: string[]; ids: string[] }>;
+  /** `shared` settles when the automatic send to the shared library has finished (never rejects). */
+  upload: (files: FileList | File[], surfaces?: Surface[]) => Promise<{ added: number; rejected: string[]; ids: string[]; shared: Promise<ShareResult> }>;
   /** Removes it from this device; a shared one stays on the gateway (and on the other devices). */
   remove: (id: string) => Promise<void>;
   /** Gateway ids removed on this device: a sync never brings them back here. */
@@ -100,7 +123,7 @@ interface WallpaperState {
   /** Download what the shared library has and this device hasn't (the IndexedDB cache). */
   syncLibrary: () => Promise<void>;
   /** Send local-only uploads (all, or `ids`) to the shared library. Local copies always stay. */
-  shareLocal: (ids?: string[]) => Promise<{ uploaded: number; failed: number; error: string | null }>;
+  shareLocal: (ids?: string[]) => Promise<ShareResult>;
 }
 
 let syncing = false;
@@ -180,6 +203,7 @@ export const useWallpapers = create<WallpaperState>()(
         const targets = localOnly(get().items).filter((w) => !ids || ids.includes(w.id));
         let uploaded = 0;
         let failed = 0;
+        let skipped = 0;
         let error: string | null = null;
         for (const w of targets) {
           const blob = await idbGet<Blob>(idbKey(w.id)).catch(() => undefined);
@@ -187,16 +211,28 @@ export const useWallpapers = create<WallpaperState>()(
             failed++;
             continue;
           }
+          // An older upload of a type the gateway refuses: mark it device-only instead of failing every time.
+          if (blob.type && !isShareableType(blob.type)) {
+            set((s) => ({ items: s.items.map((i) => (i.id === w.id ? { ...i, shareable: false } : i)) }));
+            skipped++;
+            continue;
+          }
           try {
             const r = await wallpaperApi.upload(blob, `${w.name}.${extOf(blob.type)}`);
             set((s) => ({ items: s.items.map((i) => (i.id === w.id ? { ...i, remoteId: r.id, sha256: r.sha256 } : i)) }));
             uploaded++;
           } catch (e) {
+            // 415: the bytes aren't a type the gateway takes (whatever the file said): device-only too.
+            if (e instanceof GatewayError && e.status === 415) {
+              set((s) => ({ items: s.items.map((i) => (i.id === w.id ? { ...i, shareable: false } : i)) }));
+              skipped++;
+              continue;
+            }
             failed++;
             error = errText(e);
           }
         }
-        return { uploaded, failed, error };
+        return { uploaded, failed, skipped, error };
       },
 
       next: (dir = 1, shuffle = false, allowed) => {
@@ -233,6 +269,9 @@ export const useWallpapers = create<WallpaperState>()(
             continue;
           }
           const id = `u-${crypto.randomUUID().slice(0, 8)}`;
+          // Fingerprint now, so a sync running while this one is being sent links it instead of
+          // downloading the gateway's copy as a second wallpaper.
+          const sha256 = await sha256Hex(file);
           await idbSet(idbKey(id), file);
           added.push({
             id,
@@ -242,13 +281,20 @@ export const useWallpapers = create<WallpaperState>()(
             src: URL.createObjectURL(file),
             tags: tag([], []),
             surfaces: [...surfaces],
+            ...(sha256 ? { sha256 } : {}),
+            ...(isShareableType(file.type) ? {} : { shareable: false }),
           });
         }
         // Only a Home upload jumps the Home slideshow to it.
         if (added.length) set((s) => ({ items: [...s.items, ...added], currentId: surfaces.includes("home") ? added[0].id : s.currentId }));
         // New uploads go to the shared library too; offline they stay local and can be sent later.
-        if (added.length) void get().shareLocal(added.map((a) => a.id));
-        return { added: added.length, rejected, ids: added.map((a) => a.id) };
+        const deviceOnly = added.filter((a) => a.shareable === false).length;
+        const toShare = added.filter((a) => a.shareable !== false).map((a) => a.id);
+        const empty: ShareResult = { uploaded: 0, failed: 0, skipped: 0, error: null };
+        const shared = (toShare.length ? get().shareLocal(toShare) : Promise.resolve(empty))
+          .catch((e): ShareResult => ({ ...empty, failed: toShare.length, error: errText(e) }))
+          .then((r) => ({ ...r, skipped: r.skipped + deviceOnly }));
+        return { added: added.length, rejected, ids: added.map((a) => a.id), shared };
       },
 
       remove: async (id) => {

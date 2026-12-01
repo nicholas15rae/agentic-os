@@ -98,7 +98,10 @@ async function liveDeps(): Promise<KeeperDeps> {
       }
     },
     ensureLockscreen: async () => {
-      if (!(await quick.hasLockscreenToken())) await quick.renewLockscreenToken();
+      // Read the Keystore directly: `hasLockscreenToken` reads an error as "none", and minting on
+      // a failed read would replace (revoke) a good lock-screen token every 5 minutes.
+      const have = await cmd("phone_secret_get", { key: "lockscreen-token" });
+      if (!have) await quick.renewLockscreenToken();
     },
   };
 }

@@ -23,6 +23,39 @@ interface ReportsStore {
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+// ── Dismissed here, not yet confirmed by the gateway (it was down) ─────────
+// Kept on this device and applied to every load until the gateway says `seen`, so a dismissed
+// notice never comes back because the POST failed.
+
+const DISMISSED_KEY = "gabagoul.systemReports.dismissed";
+
+function readIds(key: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeIds(key: string, ids: string[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(ids.slice(0, 50)));
+  } catch {
+    /* private window: kept for this session only (the store state) */
+  }
+}
+
+const postSeen = (id: string) => gateway(`/api/snapshots/reports/${encodeURIComponent(id)}/seen`, { method: "POST" });
+
+/** Pure: the gateway's list with this device's pending dismissals applied, and the ids still pending. */
+export function applyDismissed(reports: SystemReport[], pending: string[]): { reports: SystemReport[]; pending: string[] } {
+  const confirmed = new Set(reports.filter((r) => r.seen).map((r) => r.id));
+  const still = pending.filter((id) => !confirmed.has(id));
+  const set = new Set(still);
+  return { reports: reports.map((r) => (set.has(r.id) ? { ...r, seen: true } : r)), pending: still };
+}
+
 export const useReports = create<ReportsStore>((set, get) => ({
   reports: [],
   loaded: false,
@@ -31,14 +64,24 @@ export const useReports = create<ReportsStore>((set, get) => ({
   load: async () => {
     try {
       const { reports } = await gateway<{ reports: SystemReport[] }>("/api/snapshots/reports?limit=30", { timeoutMs: 6000 });
-      set({ reports, loaded: true, error: null });
+      const { reports: shown, pending } = applyDismissed(reports, readIds(DISMISSED_KEY));
+      writeIds(DISMISSED_KEY, pending);
+      set({ reports: shown, loaded: true, error: null });
+      // The gateway is back: tell it about dismissals it missed (it answers ok:false for a repeat).
+      for (const id of pending) if (reports.some((r) => r.id === id)) void postSeen(id).then(() => writeIds(DISMISSED_KEY, readIds(DISMISSED_KEY).filter((x) => x !== id)), () => undefined);
     } catch (e) {
       set({ loaded: true, error: errText(e) });
     }
   },
   dismiss: async (id) => {
+    writeIds(DISMISSED_KEY, [id, ...readIds(DISMISSED_KEY).filter((x) => x !== id)]);
     set({ reports: get().reports.map((r) => (r.id === id ? { ...r, seen: true } : r)), notice: get().notice === id ? null : get().notice });
-    await gateway(`/api/snapshots/reports/${encodeURIComponent(id)}/seen`, { method: "POST" }).catch(() => undefined);
+    try {
+      await postSeen(id);
+      writeIds(DISMISSED_KEY, readIds(DISMISSED_KEY).filter((x) => x !== id));
+    } catch {
+      /* gateway down: stays pending here and is applied to every load until the gateway confirms */
+    }
   },
 }));
 
@@ -46,30 +89,20 @@ export const useReports = create<ReportsStore>((set, get) => ({
 
 const TOLD_KEY = "gabagoul.systemReports.told";
 
-function told(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(TOLD_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
+const told = () => readIds(TOLD_KEY);
+/* A private window can't store it: Tony may repeat it once, nothing breaks. */
+const markTold = (id: string) => writeIds(TOLD_KEY, [id, ...told().filter((x) => x !== id)]);
 
-function markTold(id: string): void {
-  try {
-    localStorage.setItem(TOLD_KEY, JSON.stringify([id, ...told().filter((x) => x !== id)].slice(0, 50)));
-  } catch {
-    /* private window: Tony may repeat it once, nothing breaks */
-  }
-}
-
-/** Which device posts a report as Tony's message: the desktop app posts every one; the phone (whose
- * chat mirrors the desktop's) only posts its own reconnect, so a report is never said twice. */
+/** Which device posts a report as Tony's message: the desktop app posts every one except the phone's
+ * own reconnect, which the phone posts itself (the chats mirror each other), so a report is never
+ * said twice. */
 export function postsTonyMessage(r: Pick<SystemReport, "kind" | "source">, desktop: boolean): boolean {
-  return desktop || (r.kind === "reconnect" && r.source === "phone");
+  const phoneReconnect = r.kind === "reconnect" && r.source === "phone";
+  return desktop ? !phoneReconnect : phoneReconnect;
 }
 
-function surface(r: SystemReport | null): void {
+/** Show a report: the first-screen notice (unless dismissed / turned off) and Tony's message (once per device). */
+export function surface(r: SystemReport | null): void {
   if (!r) return;
   const s = useSettings.getState().systemReports;
   if (s.showOnLogin && !r.seen) useReports.setState({ notice: r.id });

@@ -1,11 +1,9 @@
 import { useEffect } from "react";
 import type { WidgetProps } from "@/core/widgets/types";
 import { Empty, StatusDot, WidgetHeader } from "@/components/WidgetHeader";
-import { useSettings } from "@/stores/settings";
+import { SYSTEM_REPORTS_DEFAULTS, useSettings } from "@/stores/settings";
 import { ReportRow, useDevDetail } from "@/features/snapshots/ReportViews";
 import { useReports } from "@/features/snapshots/store";
-
-const DEFAULT_PREFS = { showOnLogin: true, tonyMessage: true, reconnectAfterSec: 60 };
 
 /** The history of what-happened reports. Normal mode: one line each + Details; Dev mode: details open. */
 export default function SystemReports({ config, setBadge }: WidgetProps<{ limit: number }>) {
@@ -38,7 +36,26 @@ export default function SystemReports({ config, setBadge }: WidgetProps<{ limit:
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={prefs.tonyMessage} onChange={(e) => setPrefs({ tonyMessage: e.target.checked })} /> Tony says it
         </label>
-        <button type="button" className="pill-glass !h-7 !px-2 fs-11 ml-auto" onClick={() => useSettings.getState().set({ systemReports: { ...DEFAULT_PREFS } })}>
+        <label className="flex items-center gap-1.5" title="How long the gateway must be unreachable before getting it back files a reconnect report">
+          Reconnect report after
+          <input
+            type="number"
+            min={10}
+            max={3600}
+            step={10}
+            className="w-16 rounded bg-transparent px-1 font-mono fs-11 text-ink ring-1 ring-white/10"
+            key={prefs.reconnectAfterSec}
+            defaultValue={prefs.reconnectAfterSec}
+            onBlur={(e) => {
+              const v = Math.round(Number(e.target.value));
+              const next = Number.isFinite(v) && e.target.value !== "" ? Math.min(3600, Math.max(10, v)) : prefs.reconnectAfterSec;
+              if (next !== prefs.reconnectAfterSec) setPrefs({ reconnectAfterSec: next });
+              else e.target.value = String(next);
+            }}
+          />
+          s
+        </label>
+        <button type="button" className="pill-glass !h-7 !px-2 fs-11 ml-auto" onClick={() => useSettings.getState().set({ systemReports: { ...SYSTEM_REPORTS_DEFAULTS } })}>
           Reset
         </button>
       </div>

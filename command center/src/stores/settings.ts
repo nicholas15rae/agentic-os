@@ -33,6 +33,8 @@ export interface MediaDuckSettings {
   webApiFallback: boolean;
 }
 
+/** What-happened reports defaults (also the System reports widget's Reset). */
+export const SYSTEM_REPORTS_DEFAULTS: SettingsState["systemReports"] = { showOnLogin: true, tonyMessage: true, reconnectAfterSec: 60 };
 export const MEDIA_DUCK_DEFAULTS: MediaDuckSettings = { enabled: true, reductionPct: 15, restoreMs: 800, onWakeListen: true, webApiFallback: true };
 
 export interface SettingsState {
@@ -226,7 +228,7 @@ const defaults: Omit<SettingsState, "set"> = {
   reminders: { osFallback: true },
   chat: { showAgentConversation: true },
   fastPath: { builtins: true, userCues: true },
-  systemReports: { showOnLogin: true, tonyMessage: true, reconnectAfterSec: 60 },
+  systemReports: { ...SYSTEM_REPORTS_DEFAULTS },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
   waveColors: ["#00F0FF", "#A855F7", "#FF6B4A"],

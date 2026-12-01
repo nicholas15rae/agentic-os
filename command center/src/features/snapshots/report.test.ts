@@ -45,11 +45,16 @@ describe("what-happened reports", () => {
     expect(tonyText(report({ needsNic: [], crashLog: [] }))).toMatch(/Nothing needs you\.$/);
   });
 
-  it("only the desktop says every report; the phone says only its own reconnect", () => {
+  it("the desktop says every report but the phone's reconnect; the phone says only its own reconnect", () => {
     expect(postsTonyMessage(report(), true)).toBe(true);
     expect(postsTonyMessage(report(), false)).toBe(false);
     expect(postsTonyMessage(report({ kind: "reconnect", source: "phone" }), false)).toBe(true);
+    expect(postsTonyMessage(report({ kind: "reconnect", source: "phone" }), true)).toBe(false);
     expect(postsTonyMessage(report({ kind: "reconnect", source: "app" }), false)).toBe(false);
+  });
+
+  it("Tony lists what was already down apart from what needs Nic", () => {
+    expect(tonyText(report({ stillDown: ["ComfyUI"] }))).toMatch(/Needs you: Whisper\. Still down, as before: ComfyUI\.$/);
   });
 });
 

@@ -34,6 +34,7 @@ export function ReportDetail({ r }: { r: SystemReport }) {
       {r.recovered.length > 0 && <Line label="Back on its own">{r.recovered.join(", ")}</Line>}
       {r.reconnectedOnRetry.length > 0 && <Line label="Back on a second check">{r.reconnectedOnRetry.join(", ")}</Line>}
       <Line label="Needs you">{r.needsNic.length ? r.needsNic.join(", ") : "nothing"}</Line>
+      {r.stillDown?.length ? <Line label="Still down, as before">{r.stillDown.join(", ")}</Line> : null}
       {r.connectors.length > 0 && (
         <div>
           <span className="label-caps text-ink-3">Connectors</span>
@@ -104,10 +105,10 @@ export function SystemReportNotice() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed left-1/2 top-16 z-[70] max-h-[70dvh] w-[min(620px,calc(100%-32px))] -translate-x-1/2 overflow-y-auto rounded-[var(--radius-card)] border border-white/10 bg-[var(--cc-card-bg)] p-4 shadow-xl backdrop-blur-[var(--cc-glass-blur)]"
+      className="glass fixed left-1/2 top-16 z-[70] max-h-[70dvh] w-[min(620px,calc(100%-32px))] -translate-x-1/2 overflow-y-auto rounded-[var(--radius-card)] p-4"
     >
       <div className="mb-2 flex items-center gap-2">
-        <Activity size={14} className="text-amber" />
+        <Activity size={14} className="text-[rgb(var(--cc-accent-rgb))]" />
         <h2 className="label-caps text-ink-2">What happened</h2>
         <span className="ml-auto font-mono fs-11 text-ink-3">{r.title}</span>
       </div>

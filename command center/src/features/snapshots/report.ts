@@ -35,6 +35,8 @@ export interface SystemReport {
   recovered: string[];
   reconnectedOnRetry: string[];
   needsNic: string[];
+  /** Down in the snapshot before too (idle by design or already broken): not "needs you". Older reports lack it. */
+  stillDown?: string[];
   connectors: ConnectorRow[];
   note: string;
   seen: boolean;
@@ -88,6 +90,7 @@ export function tonyText(r: SystemReport): string {
   if (r.recovered.length) bits.push(`Back on its own: ${r.recovered.slice(0, 8).join(", ")}${r.recovered.length > 8 ? "…" : ""}.`);
   if (r.reconnectedOnRetry.length) bits.push(`Came back on a second check: ${r.reconnectedOnRetry.join(", ")}.`);
   bits.push(r.needsNic.length ? `Needs you: ${r.needsNic.join(", ")}.` : "Nothing needs you.");
+  if (r.stillDown?.length) bits.push(`Still down, as before: ${r.stillDown.join(", ")}.`);
   return bits.join(" ");
 }
 

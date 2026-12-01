@@ -3,6 +3,13 @@
 Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
+## REMOTE READINESS item 6: crash watchdog (branch `remote/crash-watchdog`, from 54e771f, not merged, not live)
+
+- **Gateway supervisor** (desktop app, `gateway_supervisor.rs`): a gateway that doesn't answer for 60 s is restarted through `gateway_ensure` (one gateway per port, CREATE_NO_WINDOW); backoff 30 s doubling to 10 min, max 5 tries in 30 min, then one more round after 30 min. A manual stop wins: `gateway.autostart` off or `logs\gateway.hold` (stop-command-center.ps1 -KeepDesktopApp writes it, start-command-center.ps1 clears it). A hung gateway that still holds :8080 is never killed.
+- **Engine watchdog** (`engine/watchdog.py`): backoff 15 s doubling to 5 min between restarts; after giving up it tries again after 30 min; a model loaded again by hand clears the give-up (it used to stay stuck until a gateway restart); crash lines carry the exit code.
+- Both log to `logs\watchdog.log` (plain lines); the engine keeps `data\engine\logs\watchdog.jsonl` too. No phone notification (no push path while the gateway is down).
+- Tests: cargo lib gateway_supervisor/lifecycle/services 36/36; pytest engine watchdog/api/snapshots/startup 60 + launcher-related 41; cc-app-restart.tests.ps1 18/18. **Needs, to go live:** merge, desktop rebuild + gateway restart (Nic's go).
+
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
 
 - **LIVE 12-01 08:51-08:52 (Nic's go):** release build from main f3a57c4 (`F:\cargo-target-main-release`, 11 m 24 s) copied over `target\release\command-center.exe` (old exe kept as `command-center.exe.pre-section-pass.bak`); app restarted with `scripts\restart-desktop-app.ps1` -> pid **29280**, app_start logged, no panic. The 08:37 logon had left TWO gateways on 8080/8443 (logon task 25268 + one the app spawned, 1424); both stopped (process only), one started with the handoff command -> pid **19856** (8080 + 8443 on loopback + NetBird); Tony's engine llama-server 28544 kept running. `/api/snapshots/latest` answers 200. Not checked: a spoken Tony turn, the phone.
@@ -576,20 +583,26 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 14:08 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 14:47 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `remote/crash-watchdog` | 3 | `9c71cfc` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | 1 files |
+| `remote/no-idle-unload` | 3 | `87df053` 2026-12-01 docs(status): remote readiness item 4, phone keeps Tony loaded | clean |
+| `remote/no-idle-unload-review` | 3 | `87df053` 2026-12-01 docs(status): remote readiness item 4, phone keeps Tony loaded | clean |
+| `remote/session-tokens` | 3 | `8b30753` 2026-12-01 docs(status): remote readiness 1/5/8 on remote/session-tokens | 1 files |
+| `remote/session-tokens-review` | 3 | `8b30753` 2026-12-01 docs(status): remote readiness 1/5/8 on remote/session-tokens | 4 files |
+| `remote/tws-check` | 1 | `ddad323` 2026-12-01 docs(trading): TWS auto-restart check: off (05:00 auto log-off), br... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `54e771f` 2026-12-01 docs(status): everything live on the desktop and the S22 (main b975c49)
 - `b975c49` 2026-12-01 docs(status): trading heartbeat merged, all suites green
 - `1cfc69a` 2026-12-01 Merge branch 'feat/trading-heartbeat-review' into claude/gabagoul-section-pass-e3ade8
 - `3489fda` 2026-12-01 docs(status): drop the BOM PowerShell added
 - `d352f4c` 2026-12-01 docs(status): fix pass 12-01 merged on the section-pass branch, all suites green
 - `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-section-pass-e3ade8
-- `f54fee6` 2026-12-01 Merge branch 'fix/duplicate-operations-mode-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

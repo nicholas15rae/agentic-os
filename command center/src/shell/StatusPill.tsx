@@ -20,8 +20,11 @@ import { safety } from "@/lib/safety";
  * The top-left status pill (UI Phase 1 item 3), on every page of the main app.
  *
  *   Tap         Tony busy: the stop, at once (never delayed). Tony resting: after the ~250 ms
- *               double-tap window, a locked mic unlocks (the Mic switch's own path, no listen
- *               yet); an unlocked one is an orb tap (talk), after bringing a closed bubble back.
+ *               double-tap window: a closed bubble comes back at its last edge and the mic arms
+ *               (unlocked first if locked, then listening); else a locked mic unlocks (the Mic
+ *               switch's own path, no listen yet) and an unlocked one is an orb tap (talk). Only a
+ *               trusted tap on the pill itself does this (pillSingleTap checks the event); a busy
+ *               tap is only the stop and leaves a closed bubble closed.
  *   Double-tap  locks the mic off, from any state (a busy first tap has already stopped Tony).
  *   Long-press  ~500 ms: Settings → Voice & Triggers. It never touches the mic, and the click that
  *               follows it is swallowed. Moving the finger cancels it. Only while Tony rests
@@ -126,8 +129,8 @@ export const createPillPress = (): LongPress => createLongPress({ onLongPress: o
 
 /** The pill's tap sequencer: a busy tap stops at once, a resting one waits for a double-tap.
  * StatusPill uses exactly this (and so do the tests). */
-export const createPillTapper = (): PillTaps =>
-  createPillTaps({ isBusy: () => pressIsStop(useVoice.getState().state), onStop: pillTap, onSingle: pillSingleTap, onDouble: lockMicFromPill });
+export const createPillTapper = (): PillTaps<Event> =>
+  createPillTaps<Event>({ isBusy: () => pressIsStop(useVoice.getState().state), onStop: pillTap, onSingle: pillSingleTap, onDouble: lockMicFromPill });
 
 /** The long-press: open Settings on the Voice & Triggers tab. */
 export function openVoiceSettings(): void {
@@ -190,7 +193,7 @@ export function StatusPill() {
   const press = useRef<LongPress | null>(null);
   // While Tony is busy the pill is a stop: no long-press arms, any press is the tap on release.
   press.current ??= createPillPress();
-  const taps = useRef<PillTaps | null>(null);
+  const taps = useRef<PillTaps<Event> | null>(null);
   taps.current ??= createPillTapper();
 
   // While this pill is on screen, a closed bubble may unmount (the pill is then Tony's stop).
@@ -227,9 +230,11 @@ export function StatusPill() {
       taps.current?.press();
     },
     onPointerMove: (e) => press.current?.move(e.clientX, e.clientY),
-    onPointerUp: () => {
+    onPointerUp: (e) => {
       const r = press.current?.up();
-      if (r === "tap") taps.current?.tap();
+      // The release's own event rides with the tap: only a trusted press on this pill may bring
+      // a closed orb back and arm the mic (pillSingleTap checks it).
+      if (r === "tap") taps.current?.tap(e.nativeEvent);
       else if (r === "late") taps.current?.lateTap();
       // A long-press opened Settings: a single tap still waiting must not follow it.
       else if (r === "long") taps.current?.cancel();
@@ -250,7 +255,7 @@ export function StatusPill() {
     onClick: (e) => {
       if (e.detail !== 0) return;
       if (pressIsStop(useVoice.getState().state)) pillTap();
-      else pillSingleTap();
+      else pillSingleTap(e.nativeEvent);
     },
   };
 

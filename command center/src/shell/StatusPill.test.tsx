@@ -35,13 +35,23 @@ vi.mock("@/stores/settings", () => ({ useSettings: () => ({ callsign: "GABAGOUL"
 vi.mock("@/features/os/os-store", () => ({ useOsName: () => "Tony" }));
 
 import { LONG_PRESS_MS, StatusPillView, createLongPress, createPillPress, createPillTapper, openVoiceSettings } from "./StatusPill";
-import { clearMicLockedState, micLockedToast, pillTap } from "@/features/voice/voice-launch";
+import * as launch from "@/features/voice/voice-launch";
+import { clearMicLockedState, isPillGesture, lockMicFromPill, micLockedToast, pillSingleTap, pillTap } from "@/features/voice/voice-launch";
+import { readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { DOUBLE_TAP_MS } from "@/features/voice/pill-taps";
 import { pressIsStop } from "@/features/voice/voice-status";
 import { useBubble, useVoice, type VoiceState } from "@/features/voice/voice-store";
-import { DEFAULT_BUBBLE } from "@/features/voice/bubble";
+import { DEFAULT_BUBBLE, EDGE_MARGIN, bubbleToPx } from "@/features/voice/bubble";
 
 const setState = (state: VoiceState) => useVoice.setState({ state, held: null });
+
+// A stand-in for the pill's DOM element and for a release event on it. `isTrusted` and `target` are
+// set as own properties (a real browser event gets them from the input that made it).
+const pillEl = { closest: (sel: string) => (sel === "[data-status-pill]" ? pillEl : null) };
+const otherEl = { closest: () => null };
+const gesture = ({ trusted = true, target = pillEl as object } = {}): Event =>
+  Object.create(Event.prototype, { isTrusted: { value: trusted }, target: { value: target } }) as Event;
 
 beforeEach(() => {
   h.micOn = true;
@@ -86,10 +96,12 @@ describe("status pill tap (same path as an orb tap)", () => {
     expect(h.push).toHaveBeenCalledTimes(1);
   });
 
-  it("a tap brings a closed bubble back (clears orbHidden)", () => {
+  it("the busy tap (the stop) leaves a closed bubble closed", () => {
+    setState("speaking");
     useBubble.setState({ hidden: true });
     pillTap();
-    expect(useBubble.getState().hidden).toBe(false);
+    expect(h.toggleListening).toHaveBeenCalledTimes(1);
+    expect(useBubble.getState().hidden).toBe(true);
   });
 });
 
@@ -283,7 +295,7 @@ describe("pill taps: unlock, double-tap lock, an immediate stop (mobile pass ite
     lp.down(0, 0);
     taps.press();
     const r = lp.up();
-    if (r === "tap") taps.tap();
+    if (r === "tap") taps.tap(gesture());
     else if (r === "late") taps.lateTap();
     else if (r === "long") taps.cancel();
     else taps.drop();
@@ -291,9 +303,10 @@ describe("pill taps: unlock, double-tap lock, an immediate stop (mobile pass ite
 
   it("StatusPill wires exactly createPillTapper (busy = pressIsStop, stop = pillTap, single, double = lock)", () => {
     const src = readFileSync(fileURLToPath(new URL("./StatusPill.tsx", import.meta.url)), "utf8");
-    expect(src).toContain("createPillTaps({ isBusy: () => pressIsStop(useVoice.getState().state), onStop: pillTap, onSingle: pillSingleTap, onDouble: lockMicFromPill })");
+    expect(src).toContain("createPillTaps<Event>({ isBusy: () => pressIsStop(useVoice.getState().state), onStop: pillTap, onSingle: pillSingleTap, onDouble: lockMicFromPill })");
     expect(src).toContain("taps.current ??= createPillTapper();");
-    expect(src).toContain('if (r === "tap") taps.current?.tap();');
+    expect(src).toContain('if (r === "tap") taps.current?.tap(e.nativeEvent);');
+    expect(src).toContain("else pillSingleTap(e.nativeEvent);");
     expect(src).toContain('else if (r === "late") taps.current?.lateTap();');
     expect(src).toContain("taps.current?.press();");
   });
@@ -316,7 +329,7 @@ describe("pill taps: unlock, double-tap lock, an immediate stop (mobile pass ite
     h.micOn = false;
     h.setMicEnabled.mockResolvedValueOnce(false);
     const taps = createPillTapper();
-    taps.tap();
+    taps.tap(gesture());
     await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
     expect(h.push).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't unlock the mic" }));
   });
@@ -415,6 +428,146 @@ describe("pill taps: unlock, double-tap lock, an immediate stop (mobile pass ite
     vi.advanceTimersByTime(1000);
     expect(h.toggleListening).not.toHaveBeenCalled();
     expect(h.go).toHaveBeenCalledWith("settings");
+  });
+});
+
+describe("closed orb: a pill tap brings it back and arms the mic (Nic's addition to item 1)", () => {
+  const tapPill = (lp: ReturnType<typeof createPillPress>, taps: ReturnType<typeof createPillTapper>) => {
+    lp.down(0, 0);
+    taps.press();
+    const r = lp.up();
+    if (r === "tap") taps.tap(gesture());
+    else if (r === "late") taps.lateTap();
+    else taps.drop();
+  };
+  // The Mic switch path really flips the gate (the shared mock only resolves).
+  const realUnlock = () => h.setMicEnabled.mockImplementation(async (on: boolean) => ((h.micOn = on), on));
+  afterEach(() => h.setMicEnabled.mockImplementation(async (on: boolean) => on));
+
+  it("closed + one tap: the orb comes back on its last edge, where it was, and Tony listens", async () => {
+    vi.useFakeTimers();
+    useBubble.setState({ hidden: true, side: "left", x: 0.02, y: 0.4, scale: 0.8 });
+    tapPill(createPillPress(), createPillTapper());
+    expect(useBubble.getState().hidden).toBe(true); // nothing before the double-tap window ends
+    await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
+    expect(useBubble.getState()).toMatchObject({ hidden: false, side: "left", x: 0.02, y: 0.4, scale: 0.8 });
+    expect(h.toggleListening).toHaveBeenCalledTimes(1);
+    expect(h.setMicEnabled).not.toHaveBeenCalled();
+    // ... and that spot is drawn snapped to the left edge, clamped on screen.
+    const p = bubbleToPx(useBubble.getState(), 64, { w: 360, h: 780 }, { top: 24, right: 0, bottom: 16, left: 0 }, 80);
+    expect(p.x).toBe(EDGE_MARGIN);
+    expect(p.y).toBeGreaterThanOrEqual(24);
+    expect(p.y).toBeLessThanOrEqual(780 - 16 - 64);
+  });
+
+  it("a stored spot off screen comes back clamped on its edge", () => {
+    const p = bubbleToPx({ side: "right", x: 1, y: 1 }, 64, { w: 360, h: 780 }, { top: 0, right: 0, bottom: 0, left: 0 }, 80);
+    expect(p).toEqual({ x: 360 - EDGE_MARGIN - 64, y: 780 - 64 });
+  });
+
+  it("locked + closed + one tap: unlocks through the Mic switch path, brings the orb back, then listens", async () => {
+    vi.useFakeTimers();
+    h.micOn = false;
+    realUnlock();
+    useBubble.setState({ hidden: true, side: "right", x: 0.8, y: 0.3 });
+    tapPill(createPillPress(), createPillTapper());
+    await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
+    expect(h.setMicEnabled).toHaveBeenCalledWith(true);
+    expect(h.micOn).toBe(true);
+    expect(useBubble.getState()).toMatchObject({ hidden: false, side: "right" });
+    expect(h.toggleListening).toHaveBeenCalledTimes(1);
+    // The unlock went first: the listen started only after it was acked.
+    expect(h.setMicEnabled.mock.invocationCallOrder[0]).toBeLessThan(h.toggleListening.mock.invocationCallOrder[0]);
+  });
+
+  it("locked + closed: a refused unlock stays locked, says so and never listens", async () => {
+    vi.useFakeTimers();
+    h.micOn = false;
+    h.setMicEnabled.mockResolvedValueOnce(false);
+    useBubble.setState({ hidden: true, side: "left" });
+    tapPill(createPillPress(), createPillTapper());
+    await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
+    expect(h.toggleListening).not.toHaveBeenCalled();
+    expect(h.push).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't unlock the mic" }));
+  });
+
+  it("closed + double-tap: locks, the orb stays closed, nothing listens", async () => {
+    vi.useFakeTimers();
+    useBubble.setState({ hidden: true, side: "left", x: 0.02, y: 0.5 });
+    const lp = createPillPress();
+    const taps = createPillTapper();
+    tapPill(lp, taps);
+    await vi.advanceTimersByTimeAsync(100);
+    tapPill(lp, taps);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.setMicEnabled).toHaveBeenCalledTimes(1);
+    expect(h.setMicEnabled).toHaveBeenCalledWith(false);
+    expect(h.toggleListening).not.toHaveBeenCalled();
+    expect(useBubble.getState()).toMatchObject({ hidden: true, side: "left", x: 0.02, y: 0.5 });
+  });
+
+  it("a lock while the restore's unlock is still in flight cancels the listen", async () => {
+    vi.useFakeTimers();
+    h.micOn = false;
+    let ack: (on: boolean) => void = () => {};
+    h.setMicEnabled.mockImplementationOnce(() => new Promise<boolean>((r) => (ack = (on) => ((h.micOn = on), r(on)))));
+    useBubble.setState({ hidden: true, side: "left" });
+    tapPill(createPillPress(), createPillTapper());
+    await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
+    expect(h.setMicEnabled).toHaveBeenCalledWith(true);
+    lockMicFromPill(); // a double-tap lands before Rust acked the unlock
+    ack(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.toggleListening).not.toHaveBeenCalled();
+  });
+
+  it("busy + closed: a tap is only the stop, at once; the orb stays closed", () => {
+    vi.useFakeTimers();
+    setState("speaking");
+    useBubble.setState({ hidden: true });
+    tapPill(createPillPress(), createPillTapper());
+    expect(h.toggleListening).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    expect(h.toggleListening).toHaveBeenCalledTimes(1);
+    expect(useBubble.getState().hidden).toBe(true);
+    expect(h.setMicEnabled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no event (Tony, a tool, a widget)", undefined],
+    ["an event-shaped object that is not an Event", { isTrusted: true, target: pillEl }],
+    ["an untrusted event (dispatchEvent / .click())", "untrusted"],
+    ["a trusted event on another surface (its own shortcut)", "elsewhere"],
+  ] as const)("%s cannot restore-and-arm", async (_label, kind) => {
+    vi.useFakeTimers();
+    h.micOn = false;
+    useBubble.setState({ hidden: true, side: "left" });
+    const g = kind === "untrusted" ? gesture({ trusted: false }) : kind === "elsewhere" ? gesture({ target: otherEl }) : kind;
+    pillSingleTap(g);
+    const taps = createPillTapper();
+    taps.tap(g as Event | undefined);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useBubble.getState().hidden).toBe(true);
+    expect(h.setMicEnabled).not.toHaveBeenCalled();
+    expect(h.toggleListening).not.toHaveBeenCalled();
+  });
+
+  it("the restore-and-arm itself is not exported, and only the pill calls the gated entry", () => {
+    expect(Object.keys(launch)).not.toContain("restoreAndArm");
+    expect(isPillGesture(gesture())).toBe(true);
+    expect(isPillGesture(gesture({ trusted: false }))).toBe(false);
+    // Nothing outside voice-launch and the status pill names pillSingleTap (tests aside).
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    const users: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && readFileSync(p, "utf8").includes("pillSingleTap")) users.push(relative(root, p).replace(/\\/g, "/"));
+      }
+    };
+    walk(root);
+    expect(users.sort()).toEqual(["features/voice/voice-launch.ts", "shell/StatusPill.tsx"]);
   });
 });
 

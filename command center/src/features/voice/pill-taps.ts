@@ -17,28 +17,32 @@
  * single runs after all, since the first tap meant it.
  *
  * Pure apart from the timer (setTimeout, so fake timers drive it). `now` is injectable.
+ *
+ * Each tap may carry its gesture (the pill passes the DOM event of the release): the single runs
+ * with the gesture of the tap it belongs to, so the voice side can check it was a real, trusted
+ * press on the pill itself (the closed-orb restore-and-arm needs that).
  */
 
 export const DOUBLE_TAP_MS = 250;
 
-export interface PillTapHooks {
+export interface PillTapHooks<G = unknown> {
   /** Is a tap right now a stop (Tony busy)? Read at each tap. */
   isBusy: () => boolean;
   /** A busy tap: stop Tony now. */
   onStop: () => void;
-  /** A resting tap with no second press in the window. */
-  onSingle: () => void;
+  /** A resting tap with no second press in the window, with that tap's gesture (if it carried one). */
+  onSingle: (gesture: G | undefined) => void;
   /** A double-tap. */
   onDouble: () => void;
   windowMs?: number;
   now?: () => number;
 }
 
-export interface PillTaps {
+export interface PillTaps<G = unknown> {
   /** A press started (pointer down). */
   press: () => void;
-  /** The press ended as a tap (the detector's "tap"). */
-  tap: () => void;
+  /** The press ended as a tap (the detector's "tap"), with the gesture that ended it. */
+  tap: (gesture?: G) => void;
   /** A stop press released after Tony went to rest ("late"): never a single tap of its own, but
    * it still completes a double-tap begun by the tap before it. */
   lateTap: () => void;
@@ -50,13 +54,15 @@ export interface PillTaps {
   pending: () => boolean;
 }
 
-export function createPillTaps({ isBusy, onStop, onSingle, onDouble, windowMs = DOUBLE_TAP_MS, now = Date.now }: PillTapHooks): PillTaps {
+export function createPillTaps<G = unknown>({ isBusy, onStop, onSingle, onDouble, windowMs = DOUBLE_TAP_MS, now = Date.now }: PillTapHooks<G>): PillTaps<G> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastTap: number | null = null;
   // The current press began inside the window: its tap release is the double.
   let second = false;
   // ... and it is holding back a resting single that was still waiting.
   let held = false;
+  // The gesture of the tap whose single is waiting.
+  let gesture: G | undefined;
   const clear = () => {
     if (timer) clearTimeout(timer);
     timer = null;
@@ -66,6 +72,7 @@ export function createPillTaps({ isBusy, onStop, onSingle, onDouble, windowMs = 
     lastTap = null;
     second = false;
     held = false;
+    gesture = undefined;
   };
   const double = () => {
     reset();
@@ -82,7 +89,7 @@ export function createPillTaps({ isBusy, onStop, onSingle, onDouble, windowMs = 
         held = false;
       }
     },
-    tap() {
+    tap(g) {
       if (second) return double();
       reset();
       if (isBusy()) {
@@ -90,10 +97,13 @@ export function createPillTaps({ isBusy, onStop, onSingle, onDouble, windowMs = 
         return onStop();
       }
       lastTap = now();
+      gesture = g;
       timer = setTimeout(() => {
+        const mine = gesture;
         timer = null;
         lastTap = null;
-        onSingle();
+        gesture = undefined;
+        onSingle(mine);
       }, windowMs);
     },
     lateTap() {
@@ -102,8 +112,9 @@ export function createPillTaps({ isBusy, onStop, onSingle, onDouble, windowMs = 
     },
     drop() {
       const run = second && held;
+      const mine = gesture;
       reset();
-      if (run) onSingle();
+      if (run) onSingle(mine);
     },
     cancel: reset,
     pending: () => timer !== null || held,

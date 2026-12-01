@@ -45,9 +45,11 @@ export function launchToggle(): void {
   toggleListening();
 }
 
-/** The status pill's tap: bring the bubble back if it was closed, then exactly an orb tap. */
+/**
+ * The status pill's busy tap: the stop, at once, exactly an orb tap (it never opens a locked mic).
+ * It does not bring a closed bubble back: a stop is only a stop.
+ */
 export function pillTap(): void {
-  useBubble.getState().show();
   launchToggle();
 }
 
@@ -72,22 +74,73 @@ export function unlockMicFromPill(): Promise<boolean> {
   return unlocking;
 }
 
+// Bumped by every pill lock: a restore-and-arm whose unlock was still in flight must not listen
+// after a double-tap muted the mic again.
+let lockGen = 0;
+
 /** Lock the mic off from the pill (a double-tap). Applied at once: every capture stops first. */
 export function lockMicFromPill(): void {
+  lockGen++;
   void setMicEnabled(false);
 }
 
+/** The status pill's element (StatusPillView sets `data-status-pill`). */
+export const STATUS_PILL_SELECTOR = "[data-status-pill]";
+
 /**
- * The pill's resting single tap (it waited out the double-tap window): a locked mic unlocks (and
- * does not listen yet); an unlocked one is an orb tap (talk). If Tony got busy during the window,
- * the tap is dropped: it was meant as a talk, and must not turn into a stop he never saw coming.
+ * Was this a real, trusted user gesture on the status pill itself? A DOM event (instanceof Event),
+ * `isTrusted` (made by the browser from real input, never `dispatchEvent` / `.click()`), and its
+ * target inside the pill. Tony (intents, tools), widgets, shortcuts handled on other surfaces and
+ * any programmatic caller have no such event, so they can never restore-and-arm.
  */
-export function pillSingleTap(): void {
+export function isPillGesture(g: unknown): boolean {
+  if (typeof Event === "undefined" || !(g instanceof Event) || g.isTrusted !== true) return false;
+  const t = g.target as { closest?: (sel: string) => unknown } | null;
+  return !!t && typeof t.closest === "function" && !!t.closest(STATUS_PILL_SELECTOR);
+}
+
+/**
+ * The closed orb's restore-and-arm (mobile pass, Nic's addition to item 1). Deliberately NOT
+ * exported: the only way in is `pillSingleTap` with a trusted gesture on the pill.
+ *
+ * Brings the bubble back where it was (`show()` keeps its side and position; `bubbleToPx` clamps it
+ * on screen and onto that edge on every read), then arms the mic: a locked mic unlocks through the
+ * Mic switch's own path first (a refusal stays locked and says so), then the listen starts as an
+ * orb tap. A lock (double-tap) while the unlock was in flight, or Tony getting busy, cancels the listen.
+ */
+async function restoreAndArm(): Promise<void> {
+  useBubble.getState().show();
+  const gen = lockGen;
   if (!micEnabled()) {
-    useBubble.getState().show();
+    const on = await unlockMicFromPill();
+    if (!on) return;
+  }
+  if (gen !== lockGen || !micEnabled() || pressIsStop(useVoice.getState().state)) return;
+  launchToggle();
+}
+
+/**
+ * The pill's resting single tap (it waited out the double-tap window), with that tap's gesture.
+ * Anything but a trusted gesture on the pill itself is refused outright (see `isPillGesture`).
+ *
+ *   Bubble closed  bring it back at its last edge and arm the mic (unlock if locked, then listen).
+ *   Mic locked     unlock it (no listen yet).
+ *   Otherwise      an orb tap (talk).
+ *
+ * If Tony got busy during the window, a talk (or restore-and-arm) is dropped: it must not turn into
+ * a stop he never saw coming.
+ */
+export function pillSingleTap(gesture: unknown): void {
+  if (!isPillGesture(gesture)) return;
+  const busy = pressIsStop(useVoice.getState().state);
+  if (useBubble.getState().hidden) {
+    if (!busy) void restoreAndArm();
+    return;
+  }
+  if (!micEnabled()) {
     void unlockMicFromPill();
     return;
   }
-  if (pressIsStop(useVoice.getState().state)) return;
-  pillTap();
+  if (busy) return;
+  launchToggle();
 }

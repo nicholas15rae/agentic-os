@@ -7,6 +7,13 @@ data/command-center/devices.json, with the device's name, kind and when it was l
 device out revokes its token on the spot. The old shared token keeps working (nothing breaks), and
 devices still using it are listed by address as "shared token".
 
+Pairing never expires (urgent fix pass): nothing here has a lifetime. A token stops working only
+when the desktop signs that device out ("Unpair this phone", `revoke`) or rotates the shared token
+(the old one is then remembered as retired). Everything else (a devices.json the desktop is
+rewriting this instant, a gateway restart, a PC reboot, the phone on a new mesh address) must never
+read as "signed out": `authorize` says "revoked" only for those two explicit desktop actions, and
+"busy" (a 503 the phone retries silently) when it can't tell.
+
 Managing devices is desktop-only: the /api/devices routes answer loopback callers (the desktop
 app on this PC) and nobody else, whatever token they hold.
 """
@@ -28,22 +35,50 @@ from pydantic import BaseModel
 FILE = Path(__file__).parent / "data" / "command-center" / "devices.json"
 KINDS = ("phone", "laptop", "desktop", "tablet", "other")
 SEEN_EVERY_S = 60  # last-seen is written at most once a minute per device
+RETIRED_KEEP = 20  # retired shared-token hashes remembered (newest last)
 _lock = threading.Lock()
 _seen_at: dict[str, float] = {}
+# The last devices.json each path read cleanly: a read that fails while the file is being replaced
+# falls back to it instead of reading as "no devices" (a 401 for a paired phone, and a writer
+# saving that empty list over every device).
+_last_good: dict[str, dict[str, Any]] = {}
+_shared_seen: dict[str, str] = {}
+
+
+class RegistryUnavailable(Exception):
+    """devices.json exists but can't be read right now and nothing is cached: answer "busy"."""
 
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _copy(data: dict[str, Any]) -> dict[str, Any]:
+    return json.loads(json.dumps(data))
+
+
 def _load(path: Path = FILE) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("devices"), list):
-            return data
-    except (OSError, ValueError):
-        pass
-    return {"devices": []}
+    """devices.json. A missing file is an empty registry; one that exists but can't be read or
+    parsed right now (Windows: being replaced this instant) is retried briefly, then the last good
+    copy is used, and with none `RegistryUnavailable` is raised: never an empty list."""
+    key = str(path)
+    for i in range(4):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("devices"), list):
+                _last_good[key] = _copy(data)
+                return data
+        except FileNotFoundError:
+            return {"devices": []}
+        except (OSError, ValueError):
+            pass
+        if not path.exists():
+            return {"devices": []}
+        if i < 3:
+            time.sleep(0.03)
+    if key in _last_good:
+        return _copy(_last_good[key])
+    raise RegistryUnavailable(f"{path.name} is unreadable right now")
 
 
 def _save(data: dict[str, Any], path: Path = FILE) -> None:
@@ -53,6 +88,7 @@ def _save(data: dict[str, Any], path: Path = FILE) -> None:
     for i in range(5):  # Windows: a reader may hold the file for a moment
         try:
             os.replace(tmp, path)
+            _last_good[str(path)] = _copy(data)
             return
         except PermissionError:
             if i == 4:
@@ -125,6 +161,77 @@ def match(token: str, path: Path = FILE) -> dict[str, Any] | None:
         if not d.get("revokedAt") and d.get("kind") != "shared" and hmac.compare_digest(str(d.get("tokenHash", "")), h):
             return d
     return None
+
+
+def was_revoked(token: str, path: Path = FILE) -> bool:
+    """True only when the desktop explicitly ended this token: its device was signed out
+    ("Unpair this phone"), or it is a shared token the desktop has since rotated."""
+    if not token:
+        return False
+    h = _hash(token)
+    data = _load(path)
+    for d in data["devices"]:
+        if d.get("revokedAt") and hmac.compare_digest(str(d.get("tokenHash", "")), h):
+            return True
+    return any(hmac.compare_digest(str(r), h) for r in data.get("retiredShared") or [])
+
+
+def note_shared_token(token: str, path: Path = FILE) -> None:
+    """The shared token the gateway enforces now. When it differs from the one recorded last (the
+    desktop rotated it), the old one is remembered as retired, so a phone still holding it is told
+    "signed out" instead of retrying forever. Persisted, so a gateway restart in between still
+    notices. Cheap when unchanged (an in-memory compare)."""
+    if not token:
+        return
+    h = _hash(token)
+    key = str(path)
+    if _shared_seen.get(key) == h:
+        return
+    try:
+        with _lock:
+            data = _load(path)
+            old = data.get("sharedHash")
+            if old != h:
+                if old:
+                    retired = [r for r in (data.get("retiredShared") or []) if r != h and r != old]
+                    retired.append(old)
+                    data["retiredShared"] = retired[-RETIRED_KEEP:]
+                data["sharedHash"] = h
+                _save(data, path)
+        _shared_seen[key] = h
+    except Exception:
+        pass  # best effort: tried again on the next request
+
+
+def authorize(sent: str, shared: str | None, path: Path = FILE) -> tuple[str, dict[str, Any] | None]:
+    """The network lock's verdict for a mesh request (no clock anywhere: nothing expires):
+
+    - ("shared", None): the shared gateway token;
+    - ("device", dev): a live per-device token;
+    - ("missing", None): no token sent (e.g. the phone app still reading its Keystore at launch);
+    - ("revoked", None): signed out on the desktop, or a shared token the desktop rotated. The ONLY
+      verdict the phone answers with "Pair this phone";
+    - ("unknown", None): a token never issued here;
+    - ("busy", None): can't tell right now (token file or devices.json mid-rewrite): a 503.
+
+    `shared` is the token file's text ("" when empty, None when it couldn't be read)."""
+    if shared and sent and hmac.compare_digest(sent.encode(), shared.encode()):
+        return "shared", None
+    if not sent:
+        return "missing", None
+    try:
+        dev = match(sent, path)
+        if dev is not None:
+            return "device", dev
+        if was_revoked(sent, path):
+            return "revoked", None
+    except RegistryUnavailable:
+        return "busy", None
+    # The shared token couldn't be read (or was empty mid-write): this may well be it. Never a 401
+    # on a guess.
+    if not shared:
+        return "busy", None
+    return "unknown", None
 
 
 def seen(dev_id: str, ip: str, ua: str, now: float | None = None, path: Path = FILE, name: str | None = None, kind: str | None = None) -> None:
@@ -202,9 +309,10 @@ def add_device(body: NewDevice, request: Request):
 @router.get("/me")
 def whoami(request: Request):
     """Remote readiness: the phone's silent token check (on resume and every few minutes). A
-    request that reaches here was accepted by the network lock, so the token is good; a revoked
-    or rotated one never gets here (401 from the middleware), which is the phone's cue to show
-    "Pair this phone". Says nothing secret: the device's own id, name, kind and scope."""
+    request that reaches here was accepted by the network lock, so the token is good. A revoked or
+    rotated one gets 401 with `code: TOKEN_REVOKED` from the middleware, the phone's only cue to
+    show "Pair this phone"; any other 401 / 503 is retried silently. Says nothing secret: the
+    device's own id, name, kind and scope."""
     dev = getattr(request.state, "cc_device", None)
     if dev is None:
         host = (request.client.host if request.client else "") or ""

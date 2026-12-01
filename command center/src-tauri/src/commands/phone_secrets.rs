@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 /// The only secrets the phone may keep.
 /// "lockscreen-token": lock-screen quick launch's narrow gateway token (device_registry scope
 /// "lockscreen"); read only by `security_quick_state`, while a quick launch is live.
-const ALLOWED: [&str; 2] = ["gateway-token", "lockscreen-token"];
+/// "pairing-record": the versioned pairing (gateway address; pairing never expires, so an app
+/// update that loses the webview's localStorage restores it from here: pairing-record.ts).
+const ALLOWED: [&str; 3] = ["gateway-token", "lockscreen-token", "pairing-record"];
 
 fn check(key: &str) -> Result<(), String> {
     if ALLOWED.contains(&key) {
@@ -105,6 +107,7 @@ mod tests {
     #[test]
     fn only_allow_listed_keys() {
         assert!(check("gateway-token").is_ok());
+        assert!(check("pairing-record").is_ok());
         assert!(check("elevenlabs").is_err());
         assert!(check("../x").is_err());
     }

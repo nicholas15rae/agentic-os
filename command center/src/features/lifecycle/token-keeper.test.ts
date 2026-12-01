@@ -38,11 +38,11 @@ describe("token keeper (remote readiness)", () => {
     expect(set).toBe("stored-tok");
   });
 
-  it("only a 401 (the PC signed this phone out) says Pair this phone", async () => {
-    expect(await checkTokens(deps({ probe: async () => 401 }), 5)).toBe("rejected");
+  it("only TOKEN_REVOKED (the desktop's Unpair this phone) says Pair this phone", async () => {
+    expect(await checkTokens(deps({ probe: async () => ({ status: 401, code: "TOKEN_REVOKED" }) }), 5)).toBe("rejected");
     expect(useTokenKeeper.getState().rejected).toBe(true);
     // No answer, a restarting or older gateway: nothing changes, nothing is minted.
-    for (const status of [null, 502, 503, 404]) {
+    for (const status of [null, 502, 503, 404, { status: 503, code: "GATEWAY_BUSY" }]) {
       const d = deps({ probe: async () => status });
       expect(await checkTokens(d)).toBe("offline");
       expect(useTokenKeeper.getState().rejected).toBe(true);
@@ -53,6 +53,31 @@ describe("token keeper (remote readiness)", () => {
     // The next good answer clears it.
     expect(await checkTokens(deps())).toBe("ok");
     expect(useTokenKeeper.getState().rejected).toBe(false);
+  });
+
+  it("a transient 401 (gateway booting, token not read yet, wifi to mobile data) never unpairs", async () => {
+    for (const answer of [401, { status: 401 }, { status: 401, code: "TOKEN_MISSING" }, { status: 401, code: "TOKEN_UNKNOWN" }, { status: 403 }]) {
+      const d = deps({ probe: async () => answer, token: () => "tok", readStored: async () => "tok" });
+      expect(await checkTokens(d)).toBe("offline");
+      expect(useTokenKeeper.getState().rejected).toBe(false);
+    }
+  });
+
+  it("a 401 because the token wasn't read yet reloads the stored one, silently", async () => {
+    const d = deps({ probe: async () => ({ status: 401, code: "TOKEN_MISSING" }), readStored: async () => "stored-tok" });
+    expect(await checkTokens(d)).toBe("offline");
+    expect(d.tokenNow()).toBe("stored-tok");
+    expect(useTokenKeeper.getState().rejected).toBe(false);
+  });
+
+  it("24 h+ of checks with the gateway restarting and the phone switching networks: still paired", async () => {
+    // Every 5 min for 26 h: mostly fine, with boot 503s, no-answer windows and codeless 401s.
+    const answers: (number | null | { status: number; code?: string })[] = [200, null, { status: 503, code: "GATEWAY_BUSY" }, { status: 401, code: "TOKEN_MISSING" }, 200, null, 401];
+    for (let i = 0; i < (26 * 60) / 5; i++) {
+      const a = answers[i % answers.length];
+      await checkTokens(deps({ probe: async () => a }), i * 300_000);
+      expect(useTokenKeeper.getState().rejected).toBe(false);
+    }
   });
 
   it("skips off Android, over the lock screen and before pairing", async () => {

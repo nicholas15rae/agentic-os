@@ -13,6 +13,8 @@ export interface DeviceRow {
   lastIp: string | null;
   userAgent: string | null;
   revokedAt: number | null;
+  /** "lockscreen": a phone's narrow lock-screen token (lockscreen.py). */
+  scope?: string | null;
 }
 
 /** "just now" / "5 min ago" / "3 h ago" / "2 days ago" / "never". Pure. */
@@ -27,6 +29,17 @@ export function seenAgo(ts: number | null, now = Date.now() / 1000): string {
 
 /** Can this row be signed out on its own? (Not this PC, not shared-token rows, not already out.) Pure. */
 export const canSignOut = (d: Pick<DeviceRow, "kind" | "revokedAt">) => !d.revokedAt && d.kind !== "local" && d.kind !== "shared";
+
+/** Pairing never expires, so this button is the kill switch: a phone stays paired until it is
+ *  pressed. Phones say "Unpair this phone"; other devices "Sign out". Pure. */
+const isPairedPhone = (d: Pick<DeviceRow, "kind" | "scope">) => (d.kind === "phone" || d.kind === "tablet") && !d.scope;
+
+export const unpairLabel = (d: Pick<DeviceRow, "kind" | "scope">) => (isPairedPhone(d) ? "Unpair this phone" : "Sign out");
+
+export const unpairPrompt = (d: Pick<DeviceRow, "kind" | "name" | "scope">) =>
+  isPairedPhone(d)
+    ? `Unpair “${d.name}”? Its token stops working right away and the phone shows "Pair this phone" until you pair it again. Nothing else ever unpairs it.`
+    : `Sign out “${d.name}”? Its token stops working right away; it needs a new one to connect again.`;
 
 const ICON = { phone: Smartphone, tablet: Smartphone, laptop: Laptop, desktop: Monitor, local: Monitor, shared: Users, other: Monitor } as const;
 
@@ -65,7 +78,7 @@ export function DevicesCard() {
     }
   };
   const signOut = async (d: DeviceRow) => {
-    if (!confirm(`Sign out “${d.name}”? Its token stops working right away; it needs a new one to connect again.`)) return;
+    if (!confirm(unpairPrompt(d))) return;
     setBusy(d.id);
     try {
       await gateway(`/api/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" });
@@ -98,7 +111,7 @@ export function DevicesCard() {
                 </span>
                 {canSignOut(d) && (
                   <button className="pill-glass ml-auto !h-7 !px-2.5 fs-11 hover:!border-alert/50 hover:!text-alert" disabled={busy === d.id} onClick={() => void signOut(d)}>
-                    {busy === d.id ? <Loader2 size={11} className="animate-spin" /> : <LogOut size={11} />} Sign out
+                    {busy === d.id ? <Loader2 size={11} className="animate-spin" /> : <LogOut size={11} />} {unpairLabel(d)}
                   </button>
                 )}
               </li>

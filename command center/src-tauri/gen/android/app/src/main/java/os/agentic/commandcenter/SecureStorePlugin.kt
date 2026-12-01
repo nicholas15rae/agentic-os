@@ -66,9 +66,11 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
             ret.put("value", String(cipher.doFinal(ct), Charsets.UTF_8))
         } catch (e: Exception) {
-            // Key invalidated (e.g. a reset lock screen) or a damaged entry: forget it, ask again.
-            prefs.edit().remove(args.key).apply()
-            ret.put("value", "")
+            // Pairing never expires: this used to delete the entry ("forget it, ask again"), so a
+            // Keystore that wasn't ready yet (early boot, a busy keystore daemon) silently unpaired
+            // the phone. Keep the ciphertext and report the failure; the app retries the read.
+            // Only Nic emptying the field (`set` with "") or the desktop's unpair ever forgets it.
+            return invoke.reject("could not decrypt: ${e.javaClass.simpleName}")
         }
         invoke.resolve(ret)
     }

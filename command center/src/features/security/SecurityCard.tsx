@@ -15,6 +15,21 @@ import { formatPairCode, isShortPairCode, makePairCode, normPairCode } from "./p
 /** The desktop's pairing QR text (companion.rs `pair_payload`). */
 const isPairingCode = (t: string) => t.trim().startsWith("gbgpair1|");
 
+/** The desktop id inside a pairing QR (`gbgpair1|key|expires|desktop`). Pure. */
+const pairingDesktop =(payload: string): string => payload.trim().split("|").slice(3).join("|").slice(0, 80);
+
+/** Phone: tell the desktop it holds the QR key (companion.rs `pair_confirm_sign`). Best effort:
+ *  without it, the first approved request still finishes the pairing as before. */
+async function confirmPairing(payload: string): Promise<boolean> {
+  try {
+    const proof = await securityApi.companionPairProof(pairingDesktop(payload));
+    await gateway("/api/security/companion/pair-confirm", { method: "POST", body: JSON.stringify({ device: proof.deviceId, sig: proof.sig }) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const TONE: Record<AuditEntry["severity"], string> = { info: "text-ink-3", warn: "text-amber-soft", critical: "text-alert" };
 
 /** Security commands check their own step-up (the gate lets every `security_*` through), so a
@@ -62,7 +77,10 @@ export function SecurityCard() {
       }
       setStatus(await withStepUp(() => securityApi.companionStoreKey(payload)));
       setKey("");
-      setMsg("Paired: this device can now approve desktop unlocks.");
+      // Pairing never expires: confirm it with the desktop now, instead of waiting for an
+      // approval request within the QR's 2 minutes (which never came, so it never paired).
+      const confirmed = isPairingCode(payload) ? await confirmPairing(payload) : false;
+      setMsg(confirmed ? "Paired: the desktop has it. This phone can now approve desktop unlocks." : "Paired: this device can now approve desktop unlocks.");
     } catch (e) {
       setMsg(errText(e));
     } finally {
@@ -280,9 +298,27 @@ function PairingQr({ paired }: { paired: boolean }) {
     const iv = setInterval(tick, 1000);
     return () => clearInterval(iv);
   }, [qr]);
+  // Pairing never expires: the phone confirms by itself once it has scanned the code; pick that
+  // up while the code is on screen (no approval needed any more).
+  useEffect(() => {
+    if (!qr) return;
+    let stop = false;
+    const check = async () => {
+      const paired = await securityApi.companionPairCheck().catch(() => false);
+      if (paired && !stop) {
+        setQr(null);
+        setNote("Paired with your phone. It stays paired until you pair another one.");
+      }
+    };
+    const iv = setInterval(() => void check(), 2000);
+    return () => {
+      stop = true;
+      clearInterval(iv);
+    };
+  }, [qr]);
   const svg = useMemo(() => (qr ? qrSvgPath(encodeQr(qr.payload)) : null), [qr]);
   const show = async () => {
-    if (paired && !confirm("Pair a phone with a QR code?\n\nThis makes a NEW pairing key. It replaces the current pairing once the new phone approves its first request within 2 minutes; if no phone uses it in time, the current pairing stays.")) return;
+    if (paired && !confirm("Pair a phone with a QR code?\n\nThis makes a NEW pairing key. It replaces the current pairing once a phone scans it within 2 minutes; if no phone uses it in time, the current pairing stays.")) return;
     setBusy(true);
     setNote(null);
     try {
@@ -309,7 +345,7 @@ function PairingQr({ paired }: { paired: boolean }) {
         <button className="pill-glass !h-8 fs-11" disabled={busy} onClick={() => void (qr ? (setQr(null), setNote(null)) : show())}>
           {busy ? <Loader2 size={12} className="animate-spin" /> : <QrCode size={12} />} {qr ? "Hide pairing code" : "Pair phone with QR"}
         </button>
-        <span className="text-ink-3">Scan it in the phone app (Settings → Security), then approve one request on the phone within 2 minutes to finish pairing. The code works for one phone only; unused, it expires and nothing changes.</span>
+        <span className="text-ink-3">Scan it in the phone app (Settings → Security) within 2 minutes; the phone confirms by itself and stays paired. The code works for one phone only; unused, it expires and nothing changes.</span>
       </div>
       {qr && svg && (
         <div className="mt-2 flex items-center gap-3">

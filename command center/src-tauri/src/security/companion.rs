@@ -345,6 +345,70 @@ fn forget(id: &str) {
     }
 }
 
+// ── Pairing confirmation (urgent fix pass: "pairing never expires") ──────────────────────────
+//
+// A QR key only became the desktop's active pairing on the first phone APPROVAL signed with it
+// within the 2-minute QR window. Nothing asked for one, so in practice it never happened: the
+// security audit shows ten `companion_pair_qr` events between Nov 28 and Dec 1, every one with
+// `replaced: false` (the desktop was never paired), while the phone kept the key and believed it
+// was. So the phone now confirms on its own, right after it stores a QR key: it signs
+// `pairconfirm|<desktop id>|<phone id>` with the new key (proof it holds it, nothing more: it
+// unlocks nothing) and leaves it at the gateway; the desktop, while its QR is on screen, picks it
+// up and promotes the pending key exactly as the first approval would have.
+
+fn pair_confirm_msg(desktop: &str, device: &str) -> String {
+    format!("pairconfirm|{desktop}|{device}")
+}
+
+/// Phone side: the confirmation for the key it just stored from `desktop`'s QR.
+pub fn pair_confirm_sign(dir: &Path, desktop: &str, device: &str) -> Result<String, String> {
+    let key = device_key(dir).ok_or("COMPANION_UNPAIRED: scan the desktop's pairing QR first")?;
+    Ok(super::hex(&super::token::hmac_bytes(&key, pair_confirm_msg(desktop, device).as_bytes())))
+}
+
+/// Desktop side (pure): does this confirmation prove the phone holds the pending QR key, within
+/// its TTL? A confirmation never touches an already active pairing on its own.
+pub fn pair_confirm_ok(pending: Option<&PendingPair>, now: f64, desktop: &str, device: &str, sig_hex: &str) -> bool {
+    let Some(p) = pending else { return false };
+    if now > p.expires_at || device.is_empty() || device.len() > 80 {
+        return false;
+    }
+    let Some(tag) = super::unhex(sig_hex.trim()) else { return false };
+    super::token::hmac_verify(&p.key, pair_confirm_msg(desktop, device).as_bytes(), &tag)
+}
+
+/// Desktop side: promote the pending QR key on a valid confirmation from `device`. True when
+/// this paired the phone.
+pub fn confirm_pairing(dir: &Path, desktop: &str, device: &str, sig_hex: &str) -> Result<bool, String> {
+    let now = super::now();
+    let pending = pending_pair(now);
+    if !pair_confirm_ok(pending.as_ref(), now, desktop, device, sig_hex) {
+        return Ok(false);
+    }
+    let p = pending.ok_or("no pending pairing")?;
+    store_key(PAIR_ACCOUNT, dir, PAIR_FILE, &super::hex(&p.key))?;
+    super::shared::write_atomic(&dir.join(BOUND_FILE), device.as_bytes()).map_err(|e| e.to_string())?;
+    mark_paired(dir);
+    clear_pending();
+    Ok(true)
+}
+
+/// Desktop side: fetch (and clear) the confirmation the phone left at the gateway, if any.
+pub async fn fetch_pair_confirm(gateway: &str) -> Result<Option<(String, String)>, String> {
+    let r = client(Duration::from_secs(4))?
+        .get(format!("{}/api/security/companion/pair-confirm", gateway.trim_end_matches('/')))
+        .send()
+        .await
+        .map_err(|_| "COMPANION_OFFLINE: the gateway mailbox is unreachable".to_string())?;
+    if !r.status().is_success() {
+        return Ok(None);
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
+    let device = v["device"].as_str().unwrap_or("").to_string();
+    let sig = v["sig"].as_str().unwrap_or("").to_string();
+    Ok((!device.is_empty() && !sig.is_empty()).then_some((device, sig)))
+}
+
 /// Phone side: sign an approval (after its own biometric check, done by the caller).
 pub fn sign(dir: &Path, id: &str, nonce: &str, device: &str, code: &str) -> Result<String, String> {
     let key = device_key(dir).ok_or("COMPANION_UNPAIRED: enter the pairing key from `gabagool-cli pair-companion` first")?;
@@ -354,6 +418,23 @@ pub fn sign(dir: &Path, id: &str, nonce: &str, device: &str, code: &str) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_qr_confirms_itself_without_an_approval() {
+        let key = vec![5u8; 32];
+        let p = PendingPair { key: key.clone(), expires_at: 1_120.0 };
+        let sig = super::super::hex(&super::super::token::hmac_bytes(&key, pair_confirm_msg("DESK-1", "PHONE-A").as_bytes()));
+        assert!(pair_confirm_ok(Some(&p), 1_050.0, "DESK-1", "PHONE-A", &sig));
+        // Only within the QR's TTL, only for this desktop and phone, only with the QR's key.
+        assert!(!pair_confirm_ok(Some(&p), 1_121.0, "DESK-1", "PHONE-A", &sig));
+        assert!(!pair_confirm_ok(Some(&p), 1_050.0, "DESK-2", "PHONE-A", &sig));
+        assert!(!pair_confirm_ok(Some(&p), 1_050.0, "DESK-1", "PHONE-B", &sig));
+        assert!(!pair_confirm_ok(Some(&PendingPair { key: vec![6u8; 32], expires_at: 1_120.0 }), 1_050.0, "DESK-1", "PHONE-A", &sig));
+        assert!(!pair_confirm_ok(None, 1_050.0, "DESK-1", "PHONE-A", &sig));
+        assert!(!pair_confirm_ok(Some(&p), 1_050.0, "DESK-1", "PHONE-A", "zz"));
+        // The confirmation is not an approval: it can't pass as one.
+        assert!(!super::super::token::companion_verify(&key, "DESK-1", "PHONE-A", "PHONE-A", "", &sig));
+    }
 
     #[test]
     fn matching_codes_are_two_digits_and_one_request_waits_at_a_time() {

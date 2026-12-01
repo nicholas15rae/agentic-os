@@ -26,4 +26,16 @@ describe("gateway() before the phone is paired", () => {
     await expect(gateway("/api/status")).resolves.toEqual({ ok: true });
     expect(fetch.mock.calls[0][0]).toBe("https://10.0.0.5:8443/api/status");
   });
+
+  it("a refusal carries the network lock's code (only TOKEN_REVOKED means unpaired)", async () => {
+    useSettings.getState().set({ gatewayUrl: "https://10.0.0.5:8443" });
+    for (const [status, code] of [[401, "TOKEN_REVOKED"], [401, "TOKEN_MISSING"], [503, "GATEWAY_BUSY"]] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "x", code }), { status })));
+      const err = (await gateway("/api/devices/me").catch((e: unknown) => e)) as GatewayError;
+      expect([err.status, err.code]).toEqual([status, code]);
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("not json", { status: 401 })));
+    const err = (await gateway("/api/devices/me").catch((e: unknown) => e)) as GatewayError;
+    expect([err.status, err.code]).toEqual([401, undefined]);
+  });
 });

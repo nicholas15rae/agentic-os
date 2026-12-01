@@ -1,5 +1,6 @@
-import { cmd } from "@/lib/platform";
+import { cmd, type PhoneSecretKey } from "@/lib/platform";
 import { isAndroidApp, useSettings } from "@/stores/settings";
+import { encodePairing, PAIRING_FORMAT, PAIRING_KEY, reconcilePairing, usableGatewayUrl } from "./pairing-record";
 
 /**
  * Android app: keep the gateway token across restarts. It's never in localStorage (the settings
@@ -64,12 +65,12 @@ async function untilUnlocked(): Promise<void> {
  * limit, the lock can last any time; the backoff only matters if the status were ever stale). Any
  * other failure is retried for ~7 s. `null` (nothing stored) is an answer, not a failure.
  */
-async function readSaved(d: TokenDeps): Promise<string | null> {
+async function readSaved(d: TokenDeps, key: PhoneSecretKey = "gateway-token"): Promise<string | null> {
   let failures = 0;
   let lockWaits = 0;
   for (;;) {
     try {
-      return (await cmd("phone_secret_get", { key: "gateway-token" })) ?? null;
+      return (await cmd("phone_secret_get", { key })) ?? null;
     } catch (e) {
       if (isLockRefusal(e)) {
         await Promise.all([d.unlocked(), d.wait(Math.min(RETRY_MS * 2 ** lockWaits++, LOCKED_BACKOFF_MAX_MS))]);
@@ -92,9 +93,29 @@ export async function initPhoneToken(deps: Partial<TokenDeps> = {}): Promise<(()
   } catch {
     /* store unavailable: the field still works for this session */
   }
+  // Pairing never expires: the gateway address comes back from the Keystore record when the
+  // settings copy was lost (app update, settings migration, cleared web data), and an install
+  // from before the record existed writes one now (silent migration).
+  try {
+    const stored = await readSaved(d, PAIRING_KEY);
+    const { url, save } = reconcilePairing(useSettings.getState().gatewayUrl, stored);
+    if (url && url !== useSettings.getState().gatewayUrl.trim().replace(/\/+$/, "")) useSettings.getState().set({ gatewayUrl: url });
+    if (save) await cmd("phone_secret_set", { key: PAIRING_KEY, value: save }).catch(() => undefined);
+  } catch {
+    /* store unavailable: the settings copy still works for this session */
+  }
   let last = useSettings.getState().gatewayToken;
+  let lastUrl = useSettings.getState().gatewayUrl;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let urlTimer: ReturnType<typeof setTimeout> | undefined;
   const unsubscribe = useSettings.subscribe((s) => {
+    if (s.gatewayUrl !== lastUrl) {
+      lastUrl = s.gatewayUrl;
+      // Only a usable address is recorded: an emptied box never forgets the pairing.
+      const url = usableGatewayUrl(lastUrl);
+      clearTimeout(urlTimer);
+      if (url) urlTimer = setTimeout(() => void cmd("phone_secret_set", { key: PAIRING_KEY, value: encodePairing({ v: PAIRING_FORMAT, url, pairedAt: Date.now() }) }).catch(() => undefined), 600);
+    }
     if (s.gatewayToken === last) return;
     last = s.gatewayToken;
     clearTimeout(timer);
@@ -102,6 +123,7 @@ export async function initPhoneToken(deps: Partial<TokenDeps> = {}): Promise<(()
   });
   return () => {
     clearTimeout(timer);
+    clearTimeout(urlTimer);
     unsubscribe();
   };
 }

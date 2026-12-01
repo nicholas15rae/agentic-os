@@ -59,7 +59,7 @@ describe("phone gateway token", () => {
     useSettings.getState().set({ gatewayToken: " b" });
     useSettings.getState().set({ gatewayToken: " bb " });
     await vi.advanceTimersByTimeAsync(700);
-    expect(h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_set")).toEqual([["phone_secret_set", { key: "gateway-token", value: "bb" }]]);
+    expect(h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_set" && c[1]?.key === "gateway-token")).toEqual([["phone_secret_set", { key: "gateway-token", value: "bb" }]]);
     useSettings.getState().set({ gatewayToken: "" });
     await vi.advanceTimersByTimeAsync(700);
     expect(h.saved).toBeNull();
@@ -77,7 +77,7 @@ describe("phone gateway token", () => {
     useSettings.getState().set({ gatewayToken: "" });
     const mod = await import("./phone-token");
     stops.push(await mod.initPhoneToken({ wait: async () => undefined }));
-    expect(h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_get")).toHaveLength(4);
+    expect(h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_get" && c[1]?.key === "gateway-token")).toHaveLength(4);
     expect(useSettings.getState().gatewayToken).toBe("c".repeat(64));
   });
 
@@ -98,7 +98,7 @@ describe("phone gateway token", () => {
     const mod = await import("./phone-token");
     const done = mod.initPhoneToken({ wait: async () => undefined, unlocked: () => unlockedP });
     await vi.advanceTimersByTimeAsync(60_000); // a long time at the lock screen
-    const gets = () => h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_get").length;
+    const gets = () => h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_get" && c[1]?.key === "gateway-token").length;
     expect(gets()).toBe(1); // no spinning against the gate while locked
     expect(useSettings.getState().gatewayToken).toBe("");
     locked = false;
@@ -119,7 +119,7 @@ describe("phone gateway token", () => {
     useSettings.getState().set({ gatewayToken: "" });
     const mod = await import("./phone-token");
     stops.push(await mod.initPhoneToken({ wait: async () => undefined }));
-    expect(h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_get")).toHaveLength(29);
+    expect(h.cmd.mock.calls.filter((c) => c[0] === "phone_secret_get" && c[1]?.key === "gateway-token")).toHaveLength(29);
     useSettings.getState().set({ gatewayToken: "typed" });
     await vi.advanceTimersByTimeAsync(700);
     expect(h.saved).toBe("typed");
@@ -132,6 +132,46 @@ describe("phone gateway token", () => {
     expect(isLockRefusal(new Error("LOCKED: x"))).toBe(true);
     expect(isLockRefusal("STEP_UP_REQUIRED:finance: read-only")).toBe(false);
     expect(isLockRefusal("secure store not ready")).toBe(false);
+  });
+
+  describe("pairing never expires: the versioned pairing record", () => {
+    const store = new Map<string, string>();
+    beforeEach(() => {
+      store.clear();
+      h.cmd.mockImplementation(async (name: string, args: { key: string; value?: string }) => {
+        if (name === "phone_secret_get") return store.get(args.key) ?? null;
+        if (name === "phone_secret_set") {
+          if (args.value) store.set(args.key, args.value);
+          else store.delete(args.key);
+        }
+        return undefined;
+      });
+    });
+
+    it("an APK update that lost the webview's settings: the address comes back silently", async () => {
+      store.set("gateway-token", "t".repeat(64));
+      store.set("pairing-record", JSON.stringify({ v: 1, url: "https://100.84.84.1:8443", pairedAt: 5 }));
+      const { useSettings, initPhoneToken } = await fresh();
+      useSettings.getState().set({ gatewayUrl: "" }); // localStorage gone
+      await initPhoneToken();
+      expect(useSettings.getState().gatewayUrl).toBe("https://100.84.84.1:8443");
+      expect(useSettings.getState().gatewayToken).toBe("t".repeat(64));
+    });
+
+    it("an install from before the record (old format): migrated on launch, nothing asked", async () => {
+      store.set("gateway-token", "t".repeat(64));
+      const { useSettings, initPhoneToken } = await fresh();
+      useSettings.getState().set({ gatewayUrl: "https://100.84.84.1:8443/" });
+      await initPhoneToken();
+      expect(JSON.parse(store.get("pairing-record")!)).toMatchObject({ v: 1, url: "https://100.84.84.1:8443" });
+      // A later address change is recorded; an emptied box never forgets the pairing.
+      useSettings.getState().set({ gatewayUrl: "https://100.84.9.9:8443" });
+      await vi.advanceTimersByTimeAsync(700);
+      expect(JSON.parse(store.get("pairing-record")!).url).toBe("https://100.84.9.9:8443");
+      useSettings.getState().set({ gatewayUrl: "" });
+      await vi.advanceTimersByTimeAsync(700);
+      expect(JSON.parse(store.get("pairing-record")!).url).toBe("https://100.84.9.9:8443");
+    });
   });
 
   it("does nothing off Android", async () => {

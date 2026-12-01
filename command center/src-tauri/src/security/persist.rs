@@ -5,7 +5,8 @@
 //! session comes back only when the signature checks out, the epoch is unchanged (no lock or
 //! revocation happened anywhere since), and neither the idle lock nor the re-verification window
 //! has run out. Any lock deletes the file. Step-up elevations are never restored.
-//! Desktop only: the phone has no keychain (it keeps locking at start and unlocks with biometrics).
+//! The phone has no keychain: its sealing key is a file in the app-private data folder
+//! (`file_key`), so its session survives restarts too (pairing never expires).
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -57,8 +58,29 @@ pub fn refuse(s: &Snapshot, now: f64, epoch: u64, idle_s: f64, reauth_s: f64) ->
     None
 }
 
-/// The sealing key from the OS keychain (made once). None where there is no keychain.
+/// The phone app's sealing key: a file in its app-private data folder (Android's sandbox keeps
+/// other apps out; the phone has no keyring backend). Pairing never expires: without it every
+/// cold start (Android kills the app in the background) asked for the fingerprint / PIN again.
+const KEY_FILE: &str = "session-seal.key";
+
+fn file_key(dir: &Path, rotate: bool) -> Option<Vec<u8>> {
+    let p = dir.join(KEY_FILE);
+    if !rotate {
+        if let Some(k) = std::fs::read_to_string(&p).ok().and_then(|h| super::unhex(h.trim())).filter(|k| k.len() == 32) {
+            return Some(k);
+        }
+    }
+    let fresh = super::token::random_hex(32);
+    let _ = std::fs::create_dir_all(dir);
+    super::shared::write_atomic(&p, fresh.as_bytes()).ok()?;
+    super::unhex(&fresh)
+}
+
+/// The sealing key from the OS keychain (made once), or the phone's app-private key file.
 fn key() -> Option<Vec<u8>> {
+    if super::config::MOBILE {
+        return file_key(&super::dir(), false);
+    }
     let e = super::keychain(KEY_ACCOUNT)?;
     if let Some(k) = e.get_password().ok().and_then(|h| super::unhex(&h)).filter(|k| k.len() == 32) {
         return Some(k);
@@ -88,6 +110,9 @@ pub fn clear(dir: &Path) {
 /// lives in a plain file), so a lock always rotates the key too. False when the keychain refused
 /// (the caller then stops saving for the rest of this run: fail closed).
 pub fn revoke() -> bool {
+    if super::config::MOBILE {
+        return file_key(&super::dir(), true).is_some();
+    }
     let Some(e) = super::keychain(KEY_ACCOUNT) else { return true };
     e.set_password(&super::token::random_hex(32)).is_ok()
 }
@@ -108,6 +133,22 @@ mod tests {
 
     fn snap() -> Snapshot {
         Snapshot { v: VERSION, id: "s1".into(), verified: 1000.0, activity: 1500.0, epoch: 9 }
+    }
+
+    #[test]
+    fn pairing_phone_seal_key_file_is_stable_until_a_lock_rotates_it() {
+        let dir = std::env::temp_dir().join(format!("cc-seal-{}", super::super::token::random_hex(4)));
+        let a = file_key(&dir, false).unwrap();
+        assert_eq!(a.len(), 32);
+        // Restart / reboot: the same key reads back, so the sealed session comes back.
+        assert_eq!(file_key(&dir, false).unwrap(), a);
+        let t = seal(&a, &snap());
+        assert_eq!(unseal(&file_key(&dir, false).unwrap(), &t), Some(snap()));
+        // A lock rotates it: every earlier copy is dead.
+        let b = file_key(&dir, true).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(unseal(&b, &t), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

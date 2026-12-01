@@ -29,7 +29,7 @@ import { ModesManagerCard } from "./settings/ModesManager";
 import { SwitchboardCard } from "./settings/SwitchboardSettings";
 import { ClockCard, EffectsCard } from "./settings/ClockEffectsSettings";
 import { SUBTABS, stepSettings, subOf, useSettingsTab } from "./settings/settings-tab-store";
-import { createSettingsSwipe, swipeStartAllowed } from "./settings/settings-swipe";
+import { createSettingsSwipe, revealContentTop, swipeStartAllowed } from "./settings/settings-swipe";
 import { useNavPrefs, type BackExit } from "@/stores/nav-prefs";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useSettingsLayout } from "./settings/panels";
@@ -300,7 +300,10 @@ function useSettingsSwipe() {
       if (!dir) return;
       const { tab, sub, set } = useSettingsTab.getState();
       const to = stepSettings(tab, sub, dir);
-      if (to) set(to.tab, to.sub ?? undefined);
+      if (!to) return;
+      // A swipe from far down a long tab: show the new tab from its top (its sub-tab row).
+      revealContentTop(e.currentTarget);
+      set(to.tab, to.sub ?? undefined);
     },
     onTouchCancel: () => machine.current.cancel(),
   };

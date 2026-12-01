@@ -8,6 +8,7 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 - **Done (not merged):** a sideways swipe on the Settings content goes to the previous / next tab, through sub-tabs (Integrations, Business, Appearance) in tab order; no wrap. Axis lock (> 60 px and > 1.5x vertical, under 0.9 s, vertical start locks out); never from sliders, inputs, maps / canvas, sideways scrollers, nested ScrollZones or the pill rows. Content root is `data-no-swipe`, so the Command page swipe never claims it. Sideways pill rows scroll the active pill into view. New `sections/settings/settings-swipe.ts`, `components/pill-scroll.ts`.
 - **Test results:** `tsc -b` clean; vitest settings / shell / components 25 files pass (28 new swipe tests).
 - **Waiting on you:** a look on the S22 (swipe feel, Activation Threshold slider, vertical scrolling, pill row scroll).
+- **Review (branch `mobile/settings-swipe-review`):** fixed: a swipe from far down a long tab now shows the new tab from its top (sub-tab row in view) instead of leaving you mid-page with no pill in sight (`revealContentTop`, scrolls only up). Added a test that the Settings surface's own layout-page swipe (LayoutSurface, `SWIPE_IGNORE`) can't fire alongside it. Judged fine: axis lock, guards, step order, pill scroll, no safety controls touched. `tsc -b` clean; vitest 37 files / 309 tests pass.
 
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
 
@@ -561,23 +562,26 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 11:58 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:07 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `mobile/operations-sync` | 2 | `a283e7f` 2026-12-01 feat(operations): phone reads the desktop's businesses via a gatewa... | clean |
+| `mobile/mic-pill` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/mic-pill-review` | 3 | `d016d3e` 2026-12-01 docs(status): refresh branch block | 2 files |
+| `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
+| `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
+| `mobile/agents-header-review` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | 5 files |
+| `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 2 | `3c81758` 2026-12-01 docs: mobile pass item 1 addition (closed orb comes back from a dir... | 1 files |
+| `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/settings-swipe-review` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | 4 files |
 | `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
-| `mobile/copy-blocks-review` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
 | `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
-| `mobile/sysmap-zoom-review` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
-| `claude/gabagoul-section-pass-e3ade8` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 1 files |
-| `mobile/agents-header` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
-| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 2 files |
-| `mobile/mic-pill` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 8 files |
-| `mobile/operations-sync` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 6 files |
-| `mobile/settings-swipe` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 7 files |
-| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 3 files |
+| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 11 files |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

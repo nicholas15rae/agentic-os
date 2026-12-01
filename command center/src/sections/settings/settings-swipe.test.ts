@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { classifySettingsSwipe, createSettingsSwipe, swipeStartAllowed, type SwipePt } from "./settings-swipe";
+import { classifySettingsSwipe, createSettingsSwipe, revealContentTop, revealTopDelta, swipeStartAllowed, type SwipePt } from "./settings-swipe";
+import { SWIPE_IGNORE } from "@/core/widgets/subpages";
 import { SETTINGS_TAB_ORDER, SUBTABS, settingsStops, stepSettings } from "./settings-tab-store";
 import { swipeAllowedFrom } from "@/shell/page-swipe";
 import { pillScrollLeft } from "@/components/pill-scroll";
@@ -216,6 +217,51 @@ describe("swipeStartAllowed", () => {
   it("the Command page swipe never claims a touch inside Settings content (data-no-swipe)", () => {
     const { leaf } = tree({});
     expect(swipeAllowedFrom(leaf)).toBe(false);
+  });
+});
+
+describe("the Settings surface's own sub-page swipe (LayoutSurface)", () => {
+  it("ignores data-no-swipe, so it never turns the layout page from inside Settings content", () => {
+    // LayoutSurface skips a touch whose target is inside SWIPE_IGNORE; the content root is data-no-swipe.
+    expect(SWIPE_IGNORE.split(",")).toContain("[data-no-swipe]");
+  });
+});
+
+describe("revealContentTop (a swipe from far down shows the new tab from its top)", () => {
+  it("revealTopDelta: scrolls up just enough, never down", () => {
+    expect(revealTopDelta(100, -400)).toBe(-400 - 8 - 100);
+    expect(revealTopDelta(100, 300)).toBe(0);
+    expect(revealTopDelta(100, 104)).toBe(-4);
+  });
+  const box = (top: number, scrollTop: number, parent: any = null): any => ({ parentElement: parent, scrollTop, getBoundingClientRect: () => ({ top }) });
+  it("scrolls the panel's zone and the page up, innermost first; leaves unscrolled ones and the document alone", () => {
+    const body: any = { parentElement: null, scrollTop: 50 };
+    const doc = { body, documentElement: body };
+    const page = box(60, 900, body);
+    const idle = box(60, 0, page); // not scrolled: skipped
+    const zone = box(120, 300, idle);
+    let rootTop = -500;
+    const root: any = { parentElement: zone, ownerDocument: doc, getBoundingClientRect: () => ({ top: rootTop }) };
+    // Each scroll moves the content down by the amount scrolled.
+    for (const s of [zone, page]) {
+      let v = s.scrollTop;
+      Object.defineProperty(s, "scrollTop", {
+        get: () => v,
+        set: (x: number) => {
+          rootTop += v - x;
+          v = x;
+        },
+      });
+    }
+    revealContentTop(root);
+    expect(zone.scrollTop).toBe(0); // 300 up, clamped at 0 (needed 628): the content is then at -200
+    expect(page.scrollTop).toBe(900 - 268); // the rest: -200 - 8 - 60
+    expect(rootTop).toBe(68);
+    expect(idle.scrollTop).toBe(0);
+    expect(body.scrollTop).toBe(50);
+  });
+  it("no root: nothing happens", () => {
+    expect(() => revealContentTop(null)).not.toThrow();
   });
 });
 

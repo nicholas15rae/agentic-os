@@ -127,3 +127,31 @@ export function swipeStartAllowed(el: Element | null, root: Element | null): boo
   if (sel && !sel.isCollapsed && sel.toString().length > 0) return false;
   return true;
 }
+
+/** Room (px) left above the content's top when a swipe brings it back into view. */
+export const REVEAL_PAD_PX = 8;
+
+/**
+ * How far (px) a scroller must move to show a target's top with `pad` to spare: negative scrolls
+ * up, 0 when the top is already in view. Only ever scrolls up. Pure.
+ */
+export function revealTopDelta(containerTop: number, targetTop: number, pad = REVEAL_PAD_PX): number {
+  const d = targetTop - pad - containerTop;
+  return d < 0 ? d : 0;
+}
+
+/**
+ * After a swipe changed the tab: bring the top of the Settings content (its sub-tab row) back into
+ * view, so a swipe from far down a long tab never lands mid-page with the pills out of sight.
+ * Scrolls each scrolled ancestor up only as far as needed (innermost first: the panel's
+ * ScrollZone, then the page), instantly; never the document itself and never sideways.
+ */
+export function revealContentTop(root: Element | null): void {
+  const doc = root?.ownerDocument;
+  for (let n: Element | null = root?.parentElement ?? null; n && n !== doc?.body && n !== doc?.documentElement; n = n.parentElement) {
+    const h = n as HTMLElement;
+    if (!(h.scrollTop > 0)) continue;
+    const d = revealTopDelta(h.getBoundingClientRect().top, (root as Element).getBoundingClientRect().top);
+    if (d < 0) h.scrollTop = Math.max(0, h.scrollTop + d);
+  }
+}

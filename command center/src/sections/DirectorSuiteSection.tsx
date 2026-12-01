@@ -8,6 +8,7 @@ import { ProjectsBoard } from "@/features/director/ProjectsBoard";
 import { startFromPreset } from "@/features/director/launcher";
 import { StudioBar } from "@/features/director/StudioBar";
 import { StagingBin } from "@/features/director/StagingBin";
+import { PhoneSharesCard } from "@/features/director/PhoneSharesCard";
 import { ShotList } from "@/features/director/ShotList";
 import { PreviewPlayer } from "@/features/director/PreviewPlayer";
 import { Compare, compareRenders } from "@/features/director/Compare";
@@ -74,6 +75,7 @@ function DirectorStudio() {
           board={
             <>
               <SceneReaderCard />
+              <PhoneSharesCard />
               <ProjectsBoard />
             </>
           }
@@ -90,6 +92,7 @@ function DirectorStudio() {
             <BriefCard />
             <AuditionCard />
             <StagingBin />
+            <PhoneSharesCard />
             <ShotList />
           </div>
           <div className="min-w-0 space-y-4">

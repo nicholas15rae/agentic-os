@@ -372,7 +372,8 @@ def to_markdown(rep: dict) -> str:
     hdr = ["| Worktree | Drive | Branch | Size | Merged into main | Uncommitted | Why |", "|---|---|---|---|---|---|---|"]
     L.append(f"## Safe to remove after Nic's OK ({len(safe)}, {gb(rep['safeBytes'])})")
     L.append("")
-    L.append("Clean and already merged into main. Remove with `git worktree remove <path>` only after Nic says yes.")
+    L.append("Clean and already merged into main. Remove with `git worktree remove <path>` only after Nic says yes, "
+             "and only once no Claude session or app is still working in it (locked worktrees are always kept).")
     L.append("")
     if safe:
         L += hdr + [_row(w) for w in sorted(safe, key=lambda w: -w["bytes"])]

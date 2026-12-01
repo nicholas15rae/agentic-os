@@ -34,9 +34,11 @@ const panel = (id: string, title: string, description: string, icon: WidgetDefin
 const mod = () => import("@/sections/OperationsSection");
 
 export const OPERATIONS_PANELS: WidgetDefinition[] = [
-  // Operations runs on the desktop app: in a browser the page is this one notice.
-  panel("op-desktop-only", "Desktop app only", "Operations runs on the desktop app.", MonitorSmartphone, async () => (await mod()).OpsDesktopNotice, { w: 12, h: 8 }, 0, ["mobile"]),
-  panel("op-businesses", "Businesses", "Each business you run, kept apart: its cards, key numbers, edit, archive and Add business.", Building2, async () => (await mod()).OpsBusinesses, { w: 7, h: 5 }, 1, ["desktop"]),
+  // The old phone / browser page (a notice). Kept registered so saved layouts that hold it still
+  // render; the panels below now show the PC's copy on the phone (12-01, item 4).
+  panel("op-desktop-only", "Desktop app note", "Where Operations' data comes from.", MonitorSmartphone, async () => (await mod()).OpsDesktopNotice, { w: 12, h: 8 }, 0, ["mobile"]),
+  // Everywhere: the desktop edits; the phone / browser reads the PC's mirror (GET /api/ops/mirror), read-only.
+  panel("op-businesses", "Businesses", "Each business you run, kept apart: its cards, key numbers, edit, archive and Add business.", Building2, async () => (await mod()).OpsBusinesses, { w: 7, h: 5 }, 1),
   panel("op-review", "Review Queue", "Flagged notes, empty or half-written files and purges waiting for your yes.", ClipboardCheck, async () => {
     const [{ OpsReview }, { useOps }] = await Promise.all([mod(), import("@/features/ops/ops-store")]);
     return function OpsReviewPanel({ setBadge, display }: WidgetProps) {
@@ -46,9 +48,9 @@ export const OPERATIONS_PANELS: WidgetDefinition[] = [
       // Collapsed to an icon, only the badge copy is mounted: it never marks the digest seen.
       return <OpsReview markSeen={display !== "icon"} />;
     };
-  }, { w: 5, h: 5 }, 2, ["desktop"]),
-  panel("op-audit", "Audit", "Rules integrity, the audit chain and the append-only audit trail.", ScrollText, async () => (await mod()).OpsAudit, { w: 7, h: 3 }, 3, ["desktop"]),
-  panel("op-digest", "Digest and alerts", "When you hear about the Review Queue: daily digest hour, early threshold and an optional counts-only webhook.", Bell, async () => (await mod()).OpsDigest, { w: 5, h: 3 }, 4, ["desktop"]),
+  }, { w: 5, h: 5 }, 2),
+  panel("op-audit", "Audit", "Rules integrity, the audit chain and the append-only audit trail.", ScrollText, async () => (await mod()).OpsAudit, { w: 7, h: 3 }, 3),
+  panel("op-digest", "Digest and alerts", "When you hear about the Review Queue: daily digest hour, early threshold and an optional counts-only webhook.", Bell, async () => (await mod()).OpsDigest, { w: 5, h: 3 }, 4),
 ];
 for (const p of OPERATIONS_PANELS) registerWidget(p);
 
@@ -59,8 +61,11 @@ export const OPERATIONS_DEFAULT_DESKTOP: WidgetInstance[] = [
   { instanceId: "audit", widgetId: "op-audit", col: 1, row: 6, w: 7, h: 3, config: {} },
   { instanceId: "digest", widgetId: "op-digest", col: 8, row: 6, w: 5, h: 3, config: {} },
 ];
-/** Browser / phone: every Operations block is desktop-only, so the page is the notice. */
-export const OPERATIONS_DEFAULT_WEB: WidgetInstance[] = [{ instanceId: "desktop-only", widgetId: "op-desktop-only", col: 1, row: 1, w: 12, h: 8, config: {} }];
+/**
+ * Browser / phone: the same four blocks, showing the PC's data read-only (the phone stacks them in
+ * compactOrder). Only the default (what Reset restores): a phone's saved layout is left as it is.
+ */
+export const OPERATIONS_DEFAULT_WEB: WidgetInstance[] = OPERATIONS_DEFAULT_DESKTOP.map((i) => ({ ...i, config: {} }));
 export const OPERATIONS_DEFAULT = isDesktopApp() ? OPERATIONS_DEFAULT_DESKTOP : OPERATIONS_DEFAULT_WEB;
 
 export const useOperationsLayout = surfaceStore({ surface: OPERATIONS_SURFACE, defaults: OPERATIONS_DEFAULT });

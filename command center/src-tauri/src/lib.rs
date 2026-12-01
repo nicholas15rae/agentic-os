@@ -437,6 +437,9 @@ pub fn run() {
                 // Maps trips: recompute the next 48 h of calendar trips (~10 min) and publish the
                 // snapshot to the loopback gateway for the phone, widget on screen or not.
                 tauri::async_runtime::spawn(commands::trips::publisher_loop(app.handle().clone()));
+                // Operations mirror: businesses, review queue, audit and integrity for the phone
+                // (PUT /api/ops/mirror on the loopback gateway; ~30 s when changed, 5 min heartbeat).
+                tauri::async_runtime::spawn(commands::ops_mirror::publisher_loop(app.handle().clone()));
                 #[cfg(desktop)]
                 if let Err(e) = build_tray(app) {
                     eprintln!("[tray] {e}");

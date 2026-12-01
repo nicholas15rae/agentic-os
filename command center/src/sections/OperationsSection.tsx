@@ -14,10 +14,12 @@ import type { Check, Income, Invoice } from "@/features/finance/types";
 import type { Reminder } from "@/features/reminders/types";
 import { useCollection, useNow } from "@/lib/cc-api";
 import { useSettings } from "@/stores/settings";
-import { useOps } from "@/features/ops/ops-store";
+import { useOps, watchOpsMirror } from "@/features/ops/ops-store";
+import { mirrorAgeLabel, mirrorIsStale } from "@/features/ops/mirror";
+import { OpsNote } from "@/features/ops/OpsNote";
 import type { AuditView, Business, IntegrityStatus, ReviewSettings } from "@/features/ops/types";
 import { ReviewQueue } from "@/features/review/ReviewQueue";
-import { isTauri } from "@/lib/platform";
+import { isDesktopApp } from "@/lib/platform";
 
 type Tab = "businesses" | "review" | "audit" | "settings";
 
@@ -35,25 +37,48 @@ const TAB_HELP: Record<Tab, string> = {
  */
 export function OperationsSection() {
   useEffect(() => {
+    // Phone / browser: the PC's mirror, re-read every 30 s while the page is open.
+    if (!isDesktopApp()) return watchOpsMirror();
     void useOps.getState().refresh();
     void useOps.getState().refreshReview();
   }, []);
   return <LayoutSurface store={useOperationsLayout} label="Operations" />;
 }
 
-/** A panel body: the block's help line, then the block (desktop app only). */
+/**
+ * A panel body: the block's help line on its own card, then the block. On the phone / browser the
+ * card also says the data is the PC's (read-only here) and how fresh it is.
+ */
 function Block({ tab, children }: { tab: Tab; children: React.ReactNode }) {
   return (
     <div className="space-y-4">
-      <p className="fs-12 text-ink-3">{TAB_HELP[tab]}</p>
-      {isTauri() ? children : <Empty>Operations runs on the desktop app.</Empty>}
+      <OpsNote tone="muted">
+        <p>{TAB_HELP[tab]}</p>
+        {!isDesktopApp() && <MirrorLine />}
+      </OpsNote>
+      {children}
     </div>
+  );
+}
+
+/** Phone: where the data comes from and how old it is. */
+function MirrorLine() {
+  const age = useOps((s) => s.mirrorAgeS);
+  const stale = mirrorIsStale(age);
+  return (
+    <p className={`mt-1.5 fs-12 font-semibold ${stale ? "text-amber-light" : "text-teal-soft"}`}>
+      {mirrorAgeLabel(age)} · read-only here{stale ? " · may be out of date" : ""}
+    </p>
   );
 }
 
 /** Browser / phone: the page's notice. */
 export function OpsDesktopNotice() {
-  return <Empty>Operations runs on the desktop app.</Empty>;
+  return (
+    <OpsNote tone="muted" center>
+      Operations comes from the desktop app. Add the Businesses, Review Queue, Audit and Digest panels (Edit layout) to see the PC's copy here.
+    </OpsNote>
+  );
 }
 
 export function OpsBusinesses() {
@@ -93,6 +118,8 @@ export function OpsDigest() {
 function Businesses() {
   const businesses = useOps((s) => s.businesses);
   const error = useOps((s) => s.error);
+  const loaded = useOps((s) => s.loaded);
+  const readOnly = !isDesktopApp();
   const [adding, setAdding] = useState(false);
   const active = businesses.filter((b) => b.status === "active").length;
   // The collections the cards' numbers come from (pure: features/ops/card-stats.ts).
@@ -107,19 +134,29 @@ function Businesses() {
   const now = useNow(60_000);
   return (
     <div className="space-y-4" data-no-hold>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      <div className={`glass grid grid-cols-2 gap-3 r-16 p-3 ${readOnly ? "" : "md:grid-cols-3"}`}>
         <Stat label="Businesses" value={businesses.length} sub={`${active} active`} tone="teal" />
         <Stat label="Isolation" value="Per business" sub="workspace · memory · ledger" />
-        <div className="col-span-2 flex items-center md:col-span-1">
-          <button onClick={() => setAdding(true)} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-amber text-sm font-semibold text-canvas">
-            <Plus size={16} /> Add business
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="col-span-2 flex items-center md:col-span-1">
+            <button onClick={() => setAdding(true)} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-amber text-sm font-semibold text-canvas">
+              <Plus size={16} /> Add business
+            </button>
+          </div>
+        )}
       </div>
-      {error && <p className="text-sm text-alert">{error}</p>}
-      {!businesses.length && <Empty>No businesses yet.</Empty>}
+      {error && (
+        <OpsNote tone="alert" role="alert">
+          {error}
+        </OpsNote>
+      )}
+      {!businesses.length && (
+        <OpsNote tone="muted" center>
+          {readOnly && !loaded ? "Loading businesses from the PC…" : readOnly ? "No businesses on the PC yet. Add them in Operations on the desktop app." : "No businesses yet."}
+        </OpsNote>
+      )}
       {businesses.map((b) => (
-        <BusinessCard key={b.businessId} b={b} inputs={inputs} now={now} />
+        <BusinessCard key={b.businessId} b={b} inputs={inputs} now={now} readOnly={readOnly} />
       ))}
       {/* Portaled: the panel may sit in a glass frame, a window or a zoomed cell. */}
       {adding && createPortal(<AddBusinessModal onClose={() => setAdding(false)} />, document.body)}
@@ -127,7 +164,8 @@ function Businesses() {
   );
 }
 
-function BusinessCard({ b, inputs, now }: { b: Business; inputs: CardInputs; now: number }) {
+/** `readOnly`: the phone's copy of the PC's registry: no edit, archive, restore or setup here. */
+function BusinessCard({ b, inputs, now, readOnly = false }: { b: Business; inputs: CardInputs; now: number; readOnly?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [form, setForm] = useState(() => draftOf(b));
@@ -186,12 +224,12 @@ function BusinessCard({ b, inputs, now }: { b: Business; inputs: CardInputs; now
       action={
         <>
           <span className={`label-caps ${tone}`}>{provisionLabel(b)}</span>
-          {b.status === "provisioning" && (
+          {!readOnly && b.status === "provisioning" && (
             <button onClick={provision} disabled={busy} className="flex items-center gap-1 fs-12 text-ink-2 hover:text-ink disabled:opacity-40">
               <RefreshCw size={12} /> Finish setup
             </button>
           )}
-          {b.status !== "archived" ? (
+          {readOnly ? null : b.status !== "archived" ? (
             <button onClick={archive} disabled={busy} title="Archive" className="text-ink-3 hover:text-ink disabled:opacity-40">
               <Archive size={14} />
             </button>
@@ -224,21 +262,23 @@ function BusinessCard({ b, inputs, now }: { b: Business; inputs: CardInputs; now
       {b.provision.lastError && b.status === "provisioning" && <p className="mt-3 r-10 border border-alert/30 bg-alert/10 px-3 py-2 fs-12 text-alert">{b.provision.lastError}</p>}
       {!editing ? (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {b.aliases.map((a) => (
+          {(b.aliases ?? []).map((a) => (
             <span key={a} className="rounded-full border border-white/10 px-2 py-0.5 fs-11 text-ink-2">
               {a}
             </span>
           ))}
-          <span className="fs-11 text-ink-3">· {b.crossDomainBlocklist.length} protected client / vendor names</span>
-          <button
-            onClick={() => {
-              setForm(draftOf(b));
-              setEditing(true);
-            }}
-            className="ml-auto fs-12 text-amber-light hover:underline"
-          >
-            Edit
-          </button>
+          <span className="fs-11 text-ink-3">· {(b.crossDomainBlocklist ?? []).length} protected client / vendor names</span>
+          {!readOnly && (
+            <button
+              onClick={() => {
+                setForm(draftOf(b));
+                setEditing(true);
+              }}
+              className="ml-auto fs-12 text-amber-light hover:underline"
+            >
+              Edit
+            </button>
+          )}
         </div>
       ) : (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -312,6 +352,19 @@ function Row({ k, v, wide }: { k: string; v: string; wide?: boolean }) {
 }
 
 function Audit() {
+  return isDesktopApp() ? <DesktopAudit /> : <MirroredAudit />;
+}
+
+/** Phone: the PC's audit chain, rules check and trail, from the mirror. */
+function MirroredAudit() {
+  const audit = useOps((s) => s.audit);
+  const integrity = useOps((s) => s.integrity);
+  const error = useOps((s) => s.error);
+  const refresh = useOps((s) => s.refreshMirror);
+  return <AuditBody audit={audit} integrity={integrity} error={error} reload={() => void refresh()} />;
+}
+
+function DesktopAudit() {
   const [audit, setAudit] = useState<AuditView | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -328,14 +381,30 @@ function Audit() {
   useEffect(() => {
     void load();
   }, []);
+  return <AuditBody audit={audit} integrity={integrity} error={error} reload={() => void load()} />;
+}
+
+function AuditBody({ audit, integrity, error, reload }: { audit: AuditView | null; integrity: IntegrityStatus | null; error: string | null; reload: () => void }) {
   return (
     <div className="space-y-4">
-      {error && <p className="text-sm text-alert">{error}</p>}
+      {error && (
+        <OpsNote tone="alert" role="alert">
+          {error}
+        </OpsNote>
+      )}
       <div className="grid gap-3 md:grid-cols-2">
-        <StatusTile ok={!integrity?.failClosed} title={integrity?.failClosed ? "Rules integrity: halted" : "Rules integrity: verified"} detail={integrity?.failClosed ?? `${integrity?.files.length ?? 0} rules files match the copies built into the app`} />
-        <StatusTile ok={!!audit?.chain.ok} title={audit?.chain.ok ? "Audit chain: intact" : "Audit chain: broken"} detail={audit?.chain.ok ? `${audit.chain.rows} rows, each linked to the one before` : (audit?.chain.error ?? "…")} />
+        {!integrity ? (
+          <StatusTile ok={null} title="Rules integrity: checking…" detail="Waiting for the rules check." />
+        ) : (
+          <StatusTile ok={!integrity.failClosed} title={integrity.failClosed ? "Rules integrity: halted" : "Rules integrity: verified"} detail={integrity.failClosed ?? `${integrity.files?.length ?? 0} rules files match the copies built into the app`} />
+        )}
+        {!audit ? (
+          <StatusTile ok={null} title="Audit chain: checking…" detail="Waiting for the audit log." />
+        ) : (
+          <StatusTile ok={!!audit.chain?.ok} title={audit.chain?.ok ? "Audit chain: intact" : "Audit chain: broken"} detail={audit.chain?.ok ? `${audit.chain.rows} rows, each linked to the one before` : (audit.chain?.error ?? "…")} />
+        )}
       </div>
-      <Card title="Audit trail" hint="Append-only. Every flag, quarantine, purge, restore, hand-off and webhook digest." action={<button onClick={() => void load()} className="fs-12 text-ink-3 hover:text-ink">Refresh</button>}>
+      <Card title="Audit trail" hint="Append-only. Every flag, quarantine, purge, restore, hand-off and webhook digest." action={<button onClick={reload} className="fs-12 text-ink-3 hover:text-ink">Refresh</button>}>
         {!audit?.rows.length ? (
           <Empty>No audit entries yet.</Empty>
         ) : (
@@ -373,19 +442,57 @@ function Audit() {
   );
 }
 
-function StatusTile({ ok, title, detail }: { ok: boolean; title: string; detail: string }) {
+/** A status row on its own dark card (`glass`), tinted by state. `ok: null` = not known yet. */
+function StatusTile({ ok, title, detail }: { ok: boolean | null; title: string; detail: string }) {
+  const bad = ok === false;
   return (
-    <div className={`flex items-start gap-3 r-16 border p-4 ${ok ? "border-teal/25 bg-teal/[0.05]" : "border-alert/40 bg-alert/10"}`}>
-      {ok ? <ShieldCheck size={18} className="mt-0.5 shrink-0 text-teal" /> : <ShieldAlert size={18} className="mt-0.5 shrink-0 text-alert" />}
-      <div className="min-w-0">
-        <p className={`text-sm font-semibold ${ok ? "text-ink" : "text-alert"}`}>{title}</p>
-        <p className="mt-0.5 break-words fs-12 text-ink-3">{detail}</p>
+    <div className="glass r-16">
+      <div className={`flex items-start gap-3 r-16 border p-4 ${ok ? "border-teal/30 bg-teal/[0.08]" : bad ? "border-alert/40 bg-alert/10" : "border-white/10"}`}>
+        {bad ? <ShieldAlert size={18} className="mt-0.5 shrink-0 text-alert" /> : <ShieldCheck size={18} className={`mt-0.5 shrink-0 ${ok ? "text-teal" : "text-ink-3"}`} />}
+        <div className="min-w-0">
+          <p className={`text-sm font-bold ${bad ? "text-alert" : "text-ink"}`}>{title}</p>
+          <p className="mt-0.5 break-words fs-12 font-medium text-ink-2">{detail}</p>
+        </div>
       </div>
     </div>
   );
 }
 
 function DigestSettings() {
+  return isDesktopApp() ? <DesktopDigestSettings /> : <MirroredDigestSettings />;
+}
+
+/** Phone: the PC's digest settings, read-only (they are changed on the desktop app). */
+function MirroredDigestSettings() {
+  const s = useOps((st) => st.settings);
+  if (!s?.config) {
+    return (
+      <OpsNote tone="muted" center>
+        Loading the PC's digest settings…
+      </OpsNote>
+    );
+  }
+  return (
+    <Card title="Digest" hint="Set on the desktop app; shown here read-only.">
+      <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+        <div className="flex gap-2">
+          <dt className="text-ink-3">Daily digest hour</dt>
+          <dd className="ml-auto font-mono text-ink">{s.config.digestHour}:00</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-ink-3">Digest early at</dt>
+          <dd className="ml-auto font-mono text-ink">{s.config.threshold} items</dd>
+        </div>
+        <div className="flex gap-2 sm:col-span-2">
+          <dt className="text-ink-3">External alert</dt>
+          <dd className="ml-auto text-ink">{s.webhookConfigured ? `${s.config.webhookEnabled ? "On" : "Off"} (${s.webhookHost ?? "host hidden"})` : "No webhook set"}</dd>
+        </div>
+      </dl>
+    </Card>
+  );
+}
+
+function DesktopDigestSettings() {
   const [s, setS] = useState<ReviewSettings | null>(null);
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -399,7 +506,13 @@ function DigestSettings() {
   useEffect(() => {
     void load();
   }, []);
-  if (!s) return <Empty>Loading…</Empty>;
+  if (!s) {
+    return (
+      <OpsNote tone="muted" center>
+        Loading…
+      </OpsNote>
+    );
+  }
   const act = async (f: () => Promise<unknown>, ok: string) => {
     try {
       await f();
@@ -451,7 +564,7 @@ function DigestSettings() {
           )}
         </div>
       </Card>
-      {msg && <p className={`text-sm ${msg.bad ? "text-alert" : "text-teal-soft"}`}>{msg.text}</p>}
+      {msg && <OpsNote tone={msg.bad ? "alert" : "ink"}>{msg.text}</OpsNote>}
     </div>
   );
 }

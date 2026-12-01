@@ -47,6 +47,7 @@ import { isOverLock, startQuickWatch, useQuick } from "@/features/quick/quick-st
 import { QuickMode } from "@/features/quick/QuickMode";
 import { useQuickLaunch } from "@/features/quick/useQuickLaunch";
 import { installAppBack } from "@/lib/android-back-live";
+import { startTradingWatch } from "@/features/trading/trading-watch-live";
 
 // Heavier tabs load on demand.
 const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.Element> | (() => React.JSX.Element)> = {
@@ -149,6 +150,9 @@ function MainApp() {
   // Section 27.2: the desktop forwards agent reports / urgent trading alerts to the phone; the
   // phone watches money owed, unpaid commissions and bookings.
   useEffect(() => (isDesktopApp() ? startReportForwarder() : isAndroidApp() ? startPhoneWatchers() : undefined), []);
+  // Fix pass 12-01: trading watch lines (fills, stop-outs, day P&L) in their own category, desktop and phone;
+  // the phone can have Tony say them when idle. Read-only feed: it never loads trading onto Tony.
+  useEffect(() => (isDesktopApp() || isAndroidApp() ? startTradingWatch({ phone: isAndroidApp() }) : undefined), []);
   // Tony + Maps: directions the PC sent to this phone (Show on map / Open in Google Maps).
   useEffect(() => (isAndroidApp() ? startHandoffOffers() : undefined), []);
   // Section 27.5: location reminders (opt-in; the position never leaves the phone).

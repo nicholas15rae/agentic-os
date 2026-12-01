@@ -49,6 +49,8 @@ export type FastHandlerId =
   | "music.play"
   | "music.stop"
   | "music.next"
+  | "watch.on"
+  | "watch.off"
   | `mode.${WorkModeId}`
   | `open.${OpenSectionId}`;
 
@@ -82,6 +84,8 @@ export const FAST_HANDLERS: readonly { id: FastHandlerId; label: string }[] = [
   { id: "music.play", label: "Start music (Spotify)" },
   { id: "music.stop", label: "Stop music (Spotify)" },
   { id: "music.next", label: "Next track (Spotify)" },
+  { id: "watch.on", label: "Trade watch on (fill / stop / P&L updates only)" },
+  { id: "watch.off", label: "Trade watch off" },
   ...MODES.map((m) => ({ id: `mode.${m}` as FastHandlerId, label: `Switch to ${MODE_LABEL[m]} mode` })),
   ...OPEN_SECTIONS.map(([id, label]) => ({ id: `open.${id}` as FastHandlerId, label: `Open ${label}` })),
 ];
@@ -98,6 +102,9 @@ export const MUSIC_LINES: Readonly<Record<"music.play" | "music.stop" | "music.n
   "music.stop": "pause spotify",
   "music.next": "next song",
 };
+/** Trade watch toggle (fix pass 12-01): flips the gateway's read-only watcher, nothing else. It
+ * never loads trading tools or trading context onto Tony and can't place or cancel anything. */
+export const isWatchHandler = (h: FastTarget): h is "watch.on" | "watch.off" => h === "watch.on" || h === "watch.off";
 export const modeOfHandler = (h: FastTarget): WorkModeId | null => (h.startsWith("mode.") ? (h.slice(5) as WorkModeId) : null);
 /** `open.finance` → "finance": a section to show (UI only: no tool, no model, nothing sent). */
 export const sectionOfHandler = (h: FastTarget): OpenSectionId | null => {
@@ -110,7 +117,7 @@ export const openReply = (id: OpenSectionId): string => `${sectionLabel(id)} is 
 
 /** Built-in phrases (already normalised). Whole-line matches only. Music and mode switches are
  * NOT here: the existing Spotify and mode-switch fast paths already answer them without a model. */
-export const BUILTIN_PHRASES: Readonly<Record<"time" | "date" | "weather" | "pending", readonly string[]>> = {
+export const BUILTIN_PHRASES: Readonly<Record<"time" | "date" | "weather" | "pending" | "watch.on" | "watch.off", readonly string[]>> = {
   time: ["what time is it", "what time is it now", "whats the time", "whats the time now", "what time it is", "time check", "the time", "current time", "got the time"],
   date: ["whats the date", "whats the date today", "whats todays date", "todays date", "what date is it", "what date is it today", "what date it is", "what day is it", "what day is it today", "what day is today", "what day it is"],
   weather: [
@@ -123,6 +130,17 @@ export const BUILTIN_PHRASES: Readonly<Record<"time" | "date" | "weather" | "pen
   // (finance.ask on the gateway's live data): the client's Finance collections are only synced
   // while a Finance view is open, so an instant answer could be stale (review).
   pending: ["whats on my to do list", "whats on my todo list", "whats on my list", "what reminders do i have", "any reminders", "what reminders are there"],
+  // Trade watch (fix pass 12-01). Nothing here starts with "stop": a line that starts with "stop"
+  // is Tony's hard stop first (reflex-parse), and that must keep winning.
+  "watch.on": [
+    "watch the trades", "watch my trades", "watch trades", "watch the trading", "watch mode on", "turn on watch mode", "turn watch mode on",
+    "trade watch on", "turn on trade watch", "start trade watch", "start watching the trades", "start watching my trades",
+    "keep an eye on the trades", "keep an eye on my trades",
+  ],
+  "watch.off": [
+    "watch mode off", "turn off watch mode", "turn watch mode off", "trade watch off", "turn off trade watch", "end trade watch", "end watch mode",
+    "quit watching the trades", "quit watching my trades", "done watching the trades", "dont watch the trades", "no more trade updates",
+  ],
 };
 const BUILTIN_INDEX = new Map<string, FastHandlerId>(Object.entries(BUILTIN_PHRASES).flatMap(([h, ps]) => ps.map((p) => [p, h as FastHandlerId] as const)));
 

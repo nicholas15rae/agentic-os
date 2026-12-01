@@ -5,7 +5,9 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
 
-- **PAUSED 12-01 (Nic went to sleep), merge done, swap not done:** main fast-forwarded to f3a57c4 on Nic's go (not pushed). A release build from main was started into `F:\cargo-target-main-release` (log `G:\agentic os\logs\section-pass-build.log`); it doesn't touch the running app. **Not done:** swapping the app onto it (running app pid 14468 = the old build) and the gateway restart (snapshot, wallpaper sync, dev-drive routes; the gateway's files on disk are already main's). To finish: stop the app, copy `F:\cargo-target-main-release\release\command-center.exe` over `G:\agentic os\command center\src-tauri\target\release\command-center.exe` (or pass `-Exe`), then `scripts\restart-desktop-app.ps1`. `ui-mobile-pass` (Phase 1) is still a separate branch, not in main.
+- **LIVE 12-01 08:51-08:52 (Nic's go):** release build from main f3a57c4 (`F:\cargo-target-main-release`, 11 m 24 s) copied over `target\release\command-center.exe` (old exe kept as `command-center.exe.pre-section-pass.bak`); app restarted with `scripts\restart-desktop-app.ps1` -> pid **29280**, app_start logged, no panic. The 08:37 logon had left TWO gateways on 8080/8443 (logon task 25268 + one the app spawned, 1424); both stopped (process only), one started with the handoff command -> pid **19856** (8080 + 8443 on loopback + NetBird); Tony's engine llama-server 28544 kept running. `/api/snapshots/latest` answers 200. Not checked: a spoken Tony turn, the phone.
+- **Startup "popping up and glitching" (Nic, 12-01):** read-only investigation, verified causes + exact fixes in `docs/reports/startup-glitch-2026-12-01.md`: (1) a console flashes every ~10 s from the app-spawned gateway's watchdog `tasklist` (services.rs DETACHED_PROCESS, engine/watchdog.py + models.py without CREATE_NO_WINDOW); (2) duplicate gateways: server.py boots the engine inside lifespan (~108 s), the logon script waits 60 s and the app probes once then spawns, SO_REUSEADDR lets both bind; (3) the logon task's PowerShell opens as a visible Windows Terminal window that never closes (Ollama `-NoNewWindow`); (4) the trading bridge's minimized Terminal window (DETACHED venv python); (5) catch-up backup + Quantgress tasks open two more windows ~7 min after logon; (6) Bionic / app / Docker / MiniTool windows at logon. Nothing changed yet. **Don't close the two leftover Terminal windows: closing one stops Ollama, the other stops the trading bridge.**
+- **(earlier) PAUSED 12-01 (Nic went to sleep), merge done, swap not done:** main fast-forwarded to f3a57c4 on Nic's go (not pushed). A release build from main was started into `F:\cargo-target-main-release` (log `G:\agentic os\logs\section-pass-build.log`); it doesn't touch the running app. **Not done:** swapping the app onto it (running app pid 14468 = the old build) and the gateway restart (snapshot, wallpaper sync, dev-drive routes; the gateway's files on disk are already main's). To finish: stop the app, copy `F:\cargo-target-main-release\release\command-center.exe` over `G:\agentic os\command center\src-tauri\target\release\command-center.exe` (or pass `-Exe`), then `scripts\restart-desktop-app.ps1`. `ui-mobile-pass` (Phase 1) is still a separate branch, not in main.
 
 - **Pushed main** (12872cf) to the fork `nicholas15rae/agentic-os`. `gh repo set-default` = the fork; `upstream` push URL = `no-push`; AGENTS.md rule: never touch upstream without Nic's OK (99ced12).
 - **Upstream PR #6 secret scan** (11 commits, 402 files): no live keys, tokens or private keys. Hits were test fixtures, package-lock hashes and the old droplet's private NetBird IP (100.84.1.36, droplet destroyed). Nothing to rotate.
@@ -547,43 +549,28 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 00:08 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 08:52 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 116 | `5b1802a` 2026-12-01 Merge section-pass-puzzle-factory (puzzle factory software side) in... | 2 files |
-| `section-pass-puzzle-factory` | 93 | `3c72dae` 2026-12-01 fix(puzzle): keep opencode's output; docs record the first live run | no worktree |
-| `puzzle/human-bytes-20261130-eee6` | 91 | `c9d1348` 2026-11-30 fix(puzzle): report line ends; opencode never fetches or downloads | no worktree |
-| `puzzle/human-bytes-20261130-0de6` | 91 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
-| `section-pass-never-speak` | 89 | `b87a47b` 2026-11-30 feat(gateway): sensitive data never spoken on /api/cc/lang/tts | no worktree |
-| `section-pass-agent-fence` | 87 | `9b46dd6` 2026-11-30 feat(mcp): new MCP servers default to no grants instead of every agent | no worktree |
-| `ui-mobile-pass` | 40 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | clean |
-| `ui-p1/topbar` | 40 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | no worktree |
-| `section-pass-just-listen` | 89 | `9d94a34` 2026-11-30 feat(voice): just listen never answers a card, lets the kill switch... | no worktree |
-| `ui-p1/fix` | 39 | `171e936` 2026-11-30 fix(ui-p1): record why MobileHud keeps isTauri (no display-only ite... | no worktree |
-| `section-pass-disk-startup-report` | 88 | `262668d` 2026-11-30 feat(startup): classify on name before summary; list start-command-... | no worktree |
-| `section-pass-integrations-misc` | 16 | `db8bdfb` 2026-11-30 feat(maps): trips resolve calendar locations that name a saved plac... | no worktree |
-| `ui-p1/u4` | 10 | `7361454` 2026-11-30 feat(ui-p1): Settings sub-tabs (nothing buried), back-button settin... | no worktree |
-| `ui-p1/u3` | 10 | `b3bdfe1` 2026-11-30 feat(ui-p1): poller gating and memory caps (pipeline mirror, thread... | no worktree |
-| `ui-p1/u2` | 10 | `879503a` 2026-11-30 feat(ui-p1): FloatingOrb becomes a draggable, snapping, pinchable b... | no worktree |
-| `section-pass-brainstorm` | 13 | `e2d9ced` 2026-11-30 feat(brainstorm): a memory quote must sit inside one of Nic's lines | no worktree |
-| `ui-p1/u1` | 7 | `e17ebcb` 2026-11-30 feat(ui-p1): PC-only gates use isDesktopApp(), not isTauri() | no worktree |
-| `section-pass-system-views` | 10 | `7aef719` 2026-11-30 feat(memmap): flowchart pulses on frameLoop; measured hop label sta... | no worktree |
-| `section-pass-learned-cues` | 8 | `3bb90c4` 2026-11-30 feat(learned-cues): style library Reset asks first; Undo survives l... | no worktree |
-| `section-pass-snapshots` | 8 | `1903e55` 2026-11-30 feat(snapshots): reconnect reports said once, dismissals survive a ... | no worktree |
-| `section-pass-trading-workspace` | 7 | `a970e03` 2026-11-30 feat(trading): refetch a cached shared poll when it is resubscribed | no worktree |
-| `section-pass-wallpapers-sidepanel` | 10 | `e8cead0` 2026-11-30 feat(navigation): rail group divider uses the theme ink token | no worktree |
-| `section-pass-appearance` | 9 | `0c4d8a4` 2026-11-30 feat(appearance): scrollbar thumb colours follow the theme tokens | no worktree |
-| `section-pass-small-sections` | 7 | `39aae80` 2026-11-30 feat(language): daily offer ignores a leftover voice error and cach... | no worktree |
+| `claude/gabagoul-section-pass-e3ade8` | 1 | `b2a9ef9` 2026-12-01 docs(status): paused after merge into main; build running, app swap... | 3 files |
+| `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
+| `ui-mobile-pass` | 37 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | clean |
+| `ui-p1/topbar` | 37 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | no worktree |
+| `ui-p1/fix` | 36 | `171e936` 2026-11-30 fix(ui-p1): record why MobileHud keeps isTauri (no display-only ite... | no worktree |
+| `ui-p1/u4` | 7 | `7361454` 2026-11-30 feat(ui-p1): Settings sub-tabs (nothing buried), back-button settin... | no worktree |
+| `ui-p1/u3` | 7 | `b3bdfe1` 2026-11-30 feat(ui-p1): poller gating and memory caps (pipeline mirror, thread... | no worktree |
+| `ui-p1/u2` | 7 | `879503a` 2026-11-30 feat(ui-p1): FloatingOrb becomes a draggable, snapping, pinchable b... | no worktree |
+| `ui-p1/u1` | 4 | `e17ebcb` 2026-11-30 feat(ui-p1): PC-only gates use isDesktopApp(), not isTauri() | no worktree |
 
 **Latest on main**
 
-- `12872cf` 2026-11-29 fix(tests): unit tests never reach the real Gmail / Calendar account
-- `4d11d80` 2026-11-29 docs(status): branch cleanup (2 merged, 4 deleted), gateway + app restarted from main, Gmail-touching cargo test warning
-- `cc6ec7a` 2026-11-29 test(lockscreen): put the repo root on sys.path before importing device_registry
-- `c150842` 2026-11-29 docs(status): phone Screen button fix installed on the S22
-- `9f557c1` 2026-11-29 fix(phone): no Screen button on the phone; a 403 isn't a pairing problem
-- `c968f38` 2026-11-29 docs(status): quick launch + phone Vision fix merged into main d1a6e60, APK verified on the S22
+- `f3a57c4` 2026-12-01 docs(status): puzzle factory merged + first CPU live run; known-good tag
+- `5b1802a` 2026-12-01 Merge section-pass-puzzle-factory (puzzle factory software side) into claude/gabagoul-section-pass-e3ade8
+- `bb68935` 2026-11-30 docs(status): wave 2 merged
+- `9b8de92` 2026-11-30 Merge section-pass-just-listen (section pass wave 2) into claude/gabagoul-section-pass-e3ade8
+- `4b0bd0c` 2026-11-30 Merge section-pass-never-speak (section pass wave 2) into claude/gabagoul-section-pass-e3ade8
+- `1a5b771` 2026-11-30 Merge section-pass-disk-startup-report (section pass wave 2) into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

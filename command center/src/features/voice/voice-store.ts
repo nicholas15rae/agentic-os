@@ -6,6 +6,8 @@ import { useShallow } from "zustand/react/shallow";
 import type { AgentRole } from "@/features/dispatcher/agents";
 import type { ActionPlan } from "@/features/orchestrator/plan";
 import type { Section } from "@/stores/nav";
+import { isAndroidApp, uiPlatform } from "@/lib/platform-detect";
+import { DEFAULT_BUBBLE, bubbleStorageKey, canCloseBubble, clampScale, sanitizeBubble, type BubblePrefs } from "./bubble";
 
 /**
  * The conversation store. The floating HUD, the Voice Console widget, the
@@ -149,6 +151,21 @@ interface VoiceStore {
 /** Turns kept per thread (`cap`); transcript-store places cards against it. */
 export const PER_THREAD = 120;
 
+/** The phone keeps fewer (UI Phase 1 item 5: agent log memory capped on the phone's WebView). */
+export const PHONE_PER_THREAD = 60;
+
+/** The phone: the Android app, or the phone HUD page. */
+const ON_PHONE = HUD_VIEW || isAndroidApp();
+
+/**
+ * A card that still waits on Nic and must never be evicted by the cap: a memory card whose
+ * proposals are unanswered, or a dispatch packet held / pending approval. Pure.
+ */
+export function isOpenCard(t: Pick<VoiceTurn, "pendingMemory" | "memoryEnd" | "dispatch">): boolean {
+  if (t.pendingMemory?.length && !t.memoryEnd) return true;
+  return t.dispatch?.state === "held" || t.dispatch?.state === "pending";
+}
+
 /** Should a mirrored copy of a turn replace the local one? Pure. */
 export function remoteIsNewer(local: VoiceTurn, remote: VoiceTurn): boolean {
   const lr = local.rev ?? 0;
@@ -157,18 +174,30 @@ export function remoteIsNewer(local: VoiceTurn, remote: VoiceTurn): boolean {
   return remote.at >= local.at && (remote.text !== local.text || remote.meta !== local.meta);
 }
 
-function cap(turns: VoiceTurn[]): VoiceTurn[] {
+/**
+ * Keep the newest `perThread` turns of each thread. On the phone (`phone`) the cap is
+ * PHONE_PER_THREAD and counts only settled turns: an open card (a pending memory card or an
+ * approval packet) is never evicted and never uses up a slot. Pure.
+ */
+export function capTurns(turns: VoiceTurn[], phone = ON_PHONE): VoiceTurn[] {
+  const limit = phone ? PHONE_PER_THREAD : PER_THREAD;
   const counts = new Map<ThreadId, number>();
   const out: VoiceTurn[] = [];
   for (let i = turns.length - 1; i >= 0; i--) {
+    if (phone && isOpenCard(turns[i])) {
+      out.push(turns[i]);
+      continue;
+    }
     const n = counts.get(turns[i].thread) ?? 0;
-    if (n < PER_THREAD) {
+    if (n < limit) {
       out.push(turns[i]);
       counts.set(turns[i].thread, n + 1);
     }
   }
   return out.reverse();
 }
+
+const cap = (turns: VoiceTurn[]) => capTurns(turns);
 
 export const useVoice = create<VoiceStore>()(
   persist(
@@ -246,6 +275,62 @@ export const useThreadTurns = (thread?: ThreadId) =>
       return s.turns.filter((t) => t.thread === th);
     }),
   );
+
+// ── The floating Tony bubble (UI Phase 1 item 4) ────────────────────────────────
+
+interface BubbleStore extends BubblePrefs {
+  /** Status pills on screen (not persisted). While none is, a closed bubble still shows: it is the stop. */
+  pills: number;
+  /** Place the bubble (fractions + side); a "center" side puts it back on the default spot. */
+  place: (p: Pick<BubblePrefs, "x" | "y" | "side">) => void;
+  setScale: (s: number) => void;
+  /** Close it. Refused (false) while Tony is busy or no status pill is mounted to stop him. */
+  close: () => boolean;
+  /** Bring it back (`orbHidden` cleared): the status pill's tap, Settings. */
+  show: () => void;
+  setOverApps: (v: boolean) => void;
+  /** Settings → Reset position: the default spot and size (shown, over-apps unchanged). */
+  reset: () => void;
+  pillMounted: () => () => void;
+}
+
+/**
+ * Per-platform bubble prefs (`cc.voice.bubble.desktop` / `.mobile`): where it sits, its size and
+ * whether it is closed. Sanitised on rehydrate, so a bad or off-screen stored value comes back on screen.
+ */
+export const useBubble = create<BubbleStore>()(
+  persist(
+    (set, get) => ({
+      ...DEFAULT_BUBBLE,
+      pills: 0,
+      place: ({ x, y, side }) => set(sanitizeBubble({ ...get(), x, y, side })),
+      setScale: (s) => set({ scale: clampScale(s) }),
+      close: () => {
+        if (!canCloseBubble(useVoice.getState().state) || get().pills < 1) return false;
+        set({ hidden: true });
+        return true;
+      },
+      show: () => {
+        if (get().hidden) set({ hidden: false });
+      },
+      setOverApps: (overApps) => set({ overApps }),
+      reset: () => set({ x: DEFAULT_BUBBLE.x, y: DEFAULT_BUBBLE.y, side: DEFAULT_BUBBLE.side, scale: DEFAULT_BUBBLE.scale, hidden: false }),
+      pillMounted: () => {
+        set((s) => ({ pills: s.pills + 1 }));
+        return () => set((s) => ({ pills: Math.max(0, s.pills - 1) }));
+      },
+    }),
+    {
+      name: bubbleStorageKey(uiPlatform()),
+      version: 1,
+      partialize: (s) => ({ x: s.x, y: s.y, side: s.side, scale: s.scale, hidden: s.hidden, overApps: s.overApps }),
+      merge: (persisted, current) => ({ ...current, ...sanitizeBubble(persisted) }),
+    },
+  ),
+);
+
+/** `orbHidden`: the bubble is closed. */
+export const orbHidden = (): boolean => useBubble.getState().hidden;
 
 /**
  * Audio level 0..1, written ~60×/s by the mic capture or TTS playback and

@@ -1,35 +1,23 @@
 import { useEffect } from "react";
 import { AwayButton } from "@/features/arbiter/AwayButton";
 import { Command, LayoutGrid, Check } from "lucide-react";
-import { useSettings } from "@/stores/settings";
 import { useNav } from "@/stores/nav";
 import { useActiveSurface } from "@/core/widgets/surface-context";
 import { useLayout } from "@/core/widgets/layout-store";
 import { TopBarClock } from "./TopBarClock";
-import { STATE_LABEL, useVoice } from "@/features/voice/voice-store";
-import { STATE_DOT } from "@/features/voice/VoiceParts";
-import { headerSubtitle } from "@/features/voice/voice-status";
+import { StatusPill } from "./StatusPill";
+import { useVoice } from "@/features/voice/voice-store";
 import { ActiveSlotPill, ComputeModeSwitch, DropletBadge, KillSwitch, PrivacyPill } from "@/features/os/OsControls";
 import { LockNowButton } from "@/features/security/SecurityGate";
 import { ModePill } from "@/features/modes/ModePill";
-import { MicLockBadge, useMicIndicator } from "@/features/voice/MicLockBadge";
-import { isMicOff } from "@/features/voice/mic-indicator";
 import { BusinessSwitcher } from "@/features/ops/BusinessSwitcher";
 
 export function TopBar() {
-  const identity = useSettings((s) => s.identity);
   const section = useNav((s) => s.section);
   // The page on screen: home, or a page drawn with the shared LayoutSurface.
   const surface = useActiveSurface((s) => s.store);
   const editing = surface((s) => s.editing);
   const setEditing = surface((s) => s.setEditing);
-  const wakeMode = useSettings((s) => s.wakeMode);
-  const voiceState = useVoice((s) => s.state);
-  // Phase 2 Part D: a locked-off mic replaces the state dot with a static red MicOff at every width.
-  const mic = useMicIndicator();
-  // Derived on every render, never written back: the subtitle setting stays what the user typed.
-  // "error" is a resting state (capture already stopped), so it reads STANDBY; the dot still shows red.
-  const status = headerSubtitle(identity.subtitle, wakeMode || (voiceState !== "idle" && voiceState !== "error"), voiceState === "holding");
 
   // The HUD's typed input autofocuses when the panel expands.
   const openCommand = () => useVoice.getState().setExpanded(true);
@@ -47,16 +35,9 @@ export function TopBar() {
 
   return (
     <header className="flex items-center gap-3 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-6 xl:px-8">
-      {/* Below md the callsign keeps ~3 characters next to the clock and Widgets (it never pushes them off). */}
-      <div className="glass-thin flex h-11 min-w-0 items-center gap-3 rounded-full px-4 max-sm:min-w-[5.75rem]">
-        {isMicOff(mic) ? <MicLockBadge variant="dot" /> : <span className={`size-2 shrink-0 rounded-full ${STATE_DOT[voiceState]}`} />}
-        <span data-callsign className="truncate font-mono fs-13 font-semibold tracking-wider text-ink">{identity.callsign}</span>
-        <span className="hidden h-4 w-px bg-white/15 sm:block" />
-        <span className="label-caps hidden text-teal sm:block">{status.text}</span>
-        {status.chip && (
-          <span className="label-caps hidden shrink-0 rounded-full border border-teal/30 px-2 py-0.5 text-ink-2 sm:block">{STATE_LABEL[voiceState]}</span>
-        )}
-      </div>
+      {/* The status pill (every width): tap to talk / stop Tony (it brings a closed bubble back),
+          hold for voice settings. Below md the callsign truncates; the state word always shows. */}
+      <StatusPill />
 
       {/* md–lg: icon only, so the clock and the callsign keep their room (the name stays as the aria-label). */}
       <button onClick={openCommand} aria-label="Command (Ctrl K)" title="Command (Ctrl K)" className="glass-thin hidden h-11 shrink-0 items-center gap-2 rounded-full px-4 text-ink-2 transition-colors hover:text-ink md:flex">
@@ -79,6 +60,8 @@ export function TopBar() {
           <LockNowButton />
           <KillSwitch />
         </div>
+        {/* Connection status slot (phone): the join step mounts Unit 3's
+            `<ConnectionPill />` (features/lifecycle/ConnectionPill.tsx, `md:hidden`) here, before the clock. */}
         <TopBarClock />
         {(section === "command" || surface !== useLayout) && <EditToggle editing={editing} setEditing={setEditing} />}
       </div>

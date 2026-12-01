@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/sections/TradingSection", () => ({ TradingToolbar: () => null, TradingWatchlist: () => null, TradingChart: () => null, TradingNews: () => null, TradingZones: () => null, TradingPriceChart: () => null, TradingDrawingChart: () => null }));
 
-import { TRADING_DEFAULT, TRADING_PANELS, TRADING_SURFACE, useTradingLayout } from "./panels";
+import { TRADING_DEFAULT, TRADING_PANELS, TRADING_SURFACE, migrateTradingLayout, useTradingLayout } from "./panels";
 import { getWidget, isLockedWidget } from "@/core/widgets/registry";
 import { fits } from "@/core/widgets/pages";
 
@@ -49,6 +49,39 @@ describe("Trading on the shared layout", () => {
     const noDesk = { ...saved, pages: saved.pages.map((p) => ({ ...p, items: p.items.filter((i) => i.widgetId !== "tr-desk") })) };
     useTradingLayout.getState().importLayout(noDesk);
     expect(useTradingLayout.getState().pages.flatMap((p) => p.items).some((i) => i.widgetId === "tr-desk")).toBe(true);
+  });
+
+  it("a v1 save migrates to the bird's-eye board: price + zones side by side, desk kept, other pages kept", () => {
+    const icon = (instanceId: string, widgetId: string, col: number) => ({ instanceId, widgetId, col, row: 8, w: 1, h: 1, config: {}, display: "icon" as const, fullSize: { w: 6, h: 5 } });
+    const v1 = {
+      pages: [
+        {
+          id: "p1",
+          name: "Page 1",
+          items: [
+            { instanceId: "toolbar", widgetId: "tr-toolbar", col: 1, row: 1, w: 6, h: 2, config: {} },
+            { instanceId: "chart", widgetId: "tr-chart", col: 1, row: 3, w: 8, h: 5, config: {} },
+            { instanceId: "desk", widgetId: "tr-desk", col: 9, row: 3, w: 4, h: 6, config: {} },
+            icon("zones", "tr-zones", 2),
+          ],
+        },
+        { id: "p2", name: "Mine", items: [{ instanceId: "news2", widgetId: "tr-news", col: 1, row: 1, w: 4, h: 3, config: {} }] },
+      ],
+      activePage: "p1",
+    };
+    const out = migrateTradingLayout(v1, 1);
+    const items = out.pages[0].items;
+    const find = (w: string) => items.find((i) => i.widgetId === w)!;
+    const price = find("tr-price"), zones = find("tr-zones");
+    expect(zones.display).toBeUndefined();
+    expect(zones.row).toBe(price.row);
+    expect(zones.col).toBe(price.col + price.w);
+    expect(find("tr-drawing")).toBeDefined();
+    expect(find("tr-table")).toBeDefined();
+    expect(find("tr-desk").display).toBeUndefined();
+    expect(out.pages[1]).toEqual(v1.pages[1]);
+    // A v2 save is left as it is.
+    expect(migrateTradingLayout(v1, 2).pages[0].items).toEqual(v1.pages[0].items);
   });
 
   it("Reset brings the charts back", () => {

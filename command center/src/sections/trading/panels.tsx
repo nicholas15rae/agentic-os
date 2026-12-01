@@ -2,6 +2,7 @@ import { lazy } from "react";
 import { Bot, CandlestickChart, Cpu, HeartPulse, Layers, LineChart, ListFilter, Newspaper, OctagonX, PenLine, Radar, SlidersHorizontal, Table2, Wallet, Zap } from "lucide-react";
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
+import { fits, sanitizePages, type PagesState } from "@/core/widgets/pages";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
 
 /**
@@ -101,4 +102,25 @@ export const TRADING_DEFAULT: WidgetInstance[] = [
   icon("intel", "tr-intel", 7, { w: 6, h: 5 }),
 ];
 
-export const useTradingLayout = surfaceStore({ surface: TRADING_SURFACE, defaults: TRADING_DEFAULT });
+/** v2: Section 32's bird's-eye workspace (price + zones / POC side by side, Drawing chart, instrument table). */
+export const TRADING_LAYOUT_VERSION = 2;
+
+/**
+ * Older saves → v2. The v1 board had the TradingView chart as the main chart and the zones / POC
+ * chart as an icon, and none of the linked charts or the instrument table, so the page holding the
+ * Trading panels (the one with the kill switch, else the first) gets the new finished template once.
+ * Panels from other surfaces Nic placed there are kept when they still fit; other pages are kept.
+ * The kill switch desk is in the template, and the store's merge puts it back in any case.
+ */
+export function migrateTradingLayout(persisted: unknown, version: number): PagesState {
+  const s = sanitizePages(persisted, TRADING_DEFAULT);
+  if (version >= TRADING_LAYOUT_VERSION) return s;
+  const target = s.pages.find((p) => p.items.some((i) => i.widgetId === "tr-desk")) ?? s.pages[0];
+  const ours = new Set(TRADING_PANELS.map((p) => p.id));
+  const taken = new Set(s.pages.filter((p) => p !== target).flatMap((p) => p.items.map((i) => i.instanceId)));
+  let items = TRADING_DEFAULT.filter((i) => !taken.has(i.instanceId));
+  for (const o of target.items) if (!ours.has(o.widgetId) && !items.some((i) => i.instanceId === o.instanceId) && fits(items, o)) items = [...items, o];
+  return { ...s, pages: s.pages.map((p) => (p === target ? { ...p, items } : p)) };
+}
+
+export const useTradingLayout = surfaceStore({ surface: TRADING_SURFACE, defaults: TRADING_DEFAULT, version: TRADING_LAYOUT_VERSION, migrate: migrateTradingLayout });

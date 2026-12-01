@@ -5,7 +5,7 @@
  */
 
 import type { SpeakOpts } from "./tts-types";
-import { endsOnSensitiveTrigger, speechSafe } from "./speech-guard";
+import { endsOnSensitiveTrigger, speechSafeReported } from "./speech-guard";
 
 /** Internal label words a model sometimes prints in front of what it means to say ("Spoken
  * reply:", "Voice summary -", "Tony:"). Never part of the reply: live test 11-27 read "Spoken reply"
@@ -27,7 +27,7 @@ export function stripLabels(text: string): string {
  * the sensitive data rule: card / ID / account numbers, PINs and passwords become a safe summary
  * (`speech-guard.ts`; always on). */
 export function stripForSpeech(text: string): string {
-  return speechSafe(stripMarkup(text));
+  return speechSafeReported(stripMarkup(text));
 }
 
 function stripMarkup(text: string): string {

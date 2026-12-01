@@ -565,13 +565,13 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 13:06 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 13:07 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/coins` | 41 | `ccf200c` 2026-12-01 feat(coins): gym check-in by geofence dwell, with the LA Fitness no... | 5 files |
+| `fix/coins` | 42 | `5b3f449` 2026-12-01 feat(coins): optional nightly wrap-up and the coins settings (fix p... | clean |
 | `fix/duplicate-operations-mode-review` | 41 | `6679177` 2026-12-01 docs(status): duplicate Operations mode review | clean |
 | `fix/tony-trading-watch-review` | 46 | `1e3ac40` 2026-12-01 docs(status): restore STATUS.md encoding, review lines only | clean |
 | `fix/duplicate-operations-mode` | 39 | `fb9fef7` 2026-12-01 docs(status): refresh branch block (duplicate Operations mode fix) | clean |

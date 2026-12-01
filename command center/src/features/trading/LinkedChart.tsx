@@ -201,6 +201,9 @@ export function LinkedChart({ slot, footer }: { slot: ChartSlotId; footer?: (d: 
   const onPointerUp = (e: React.PointerEvent) => {
     const d = endPress();
     if (!d || d.moved || d.longPressed || slot !== "drawing") return;
+    // Only the primary mouse button selects / draws (the context menu is suppressed on this chart,
+    // so a right-click would otherwise silently add a level).
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     // Tap / click on a drawing selects it (any tool, unless a trend line's second point is due).
     if (!pending) {
       const hit = hitAt(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), e.pointerType);
@@ -375,6 +378,9 @@ export function LinkedChart({ slot, footer }: { slot: ChartSlotId; footer?: (d: 
           <div
             ref={box}
             tabIndex={0}
+            // A long-press here selects a drawing; it must not also start the widget's own 500 ms
+            // hold (Edit layout / lift on the phone). The title bar still holds the widget.
+            data-no-hold={slot === "drawing" ? "" : undefined}
             className={`relative h-full outline-none ${tool === "pan" ? "cursor-grab" : "cursor-crosshair"}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -450,7 +456,11 @@ export function LinkedChart({ slot, footer }: { slot: ChartSlotId; footer?: (d: 
         <ul className="mt-1.5 flex max-h-16 flex-wrap gap-1 overflow-y-auto" aria-label={`Drawings for ${view.symbol}`}>
           {drawings.map((d) => (
             <li key={d.id} className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono fs-10 ${d.id === sel ? "border-teal/60 text-teal-soft" : "border-white/10 text-ink-2"}`}>
-              <button type="button" aria-pressed={d.id === sel} title="Select on the chart" onClick={() => setSelected(d.id === sel ? null : d.id)}>
+              <button type="button" aria-pressed={d.id === sel} title="Select on the chart" onClick={() => {
+                  setSelected(d.id === sel ? null : d.id);
+                  // Focus the chart so Delete / Backspace / Esc act on the selection right away.
+                  box.current?.focus({ preventScroll: true });
+                }}>
                 {drawingLabel(d)}
               </button>
               <button type="button" aria-label={`Remove ${drawingLabel(d)}`} className="text-ink-3 hover:text-alert" onClick={() => removeOne(d.id)}>

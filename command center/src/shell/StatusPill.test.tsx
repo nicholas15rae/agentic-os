@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -26,7 +28,7 @@ vi.mock("@/features/voice/VoiceParts", () => ({ STATE_DOT: new Proxy({}, { get: 
 vi.mock("@/stores/settings", () => ({ useSettings: () => ({ callsign: "GABAGOUL", subtitle: "TONY ACTIVE" }) }));
 vi.mock("@/features/os/os-store", () => ({ useOsName: () => "Tony" }));
 
-import { LONG_PRESS_MS, StatusPillView, createLongPress, openVoiceSettings } from "./StatusPill";
+import { LONG_PRESS_MS, StatusPillView, createLongPress, createPillPress, openVoiceSettings } from "./StatusPill";
 import { pillTap } from "@/features/voice/voice-launch";
 import { pressIsStop } from "@/features/voice/voice-status";
 import { useBubble, useVoice, type VoiceState } from "@/features/voice/voice-store";
@@ -133,22 +135,29 @@ describe("long-press", () => {
 });
 
 describe("long-press never swallows a stop (Tony busy)", () => {
-  const busyAware = (fire: () => void) => createLongPress({ onLongPress: fire, canArm: () => !pressIsStop(useVoice.getState().state) });
+  // The pill's own press (the factory StatusPill wires): its long-press opens Settings (h.go).
+  const opened = () => h.go.mock.calls.some((c) => c[0] === "settings");
+
+  it("StatusPill wires exactly createPillPress", () => {
+    const src = readFileSync(fileURLToPath(new URL("./StatusPill.tsx", import.meta.url)), "utf8");
+    expect(src).toMatch(/createPillPress = \(\): LongPress => createLongPress\(\{ onLongPress: openVoiceSettings, canArm: \(\) => !pressIsStop\(useVoice\.getState\(\)\.state\) \}\)/);
+    expect(src).toContain("press.current ??= createPillPress();");
+  });
 
   it.each(["speaking", "thinking", "holding", "listening", "transcribing", "confirming"] as VoiceState[])("while %s, a held press never opens settings and is a tap on release", (s) => {
     vi.useFakeTimers();
     setState(s);
-    const fire = vi.fn();
-    const lp = busyAware(fire);
+    expect(pressIsStop(s)).toBe(true);
+    const lp = createPillPress();
     lp.down(0, 0);
     vi.advanceTimersByTime(LONG_PRESS_MS * 4);
-    expect(fire).not.toHaveBeenCalled();
+    expect(opened()).toBe(false);
     expect(lp.up()).toBe("tap");
   });
 
   it("while busy, a shaky press still ends as a tap", () => {
     setState("speaking");
-    const lp = busyAware(vi.fn());
+    const lp = createPillPress();
     lp.down(0, 0);
     lp.move(30, 20);
     expect(lp.up()).toBe("tap");
@@ -157,26 +166,57 @@ describe("long-press never swallows a stop (Tony busy)", () => {
   it("idle and error still arm the long-press", () => {
     vi.useFakeTimers();
     for (const s of ["idle", "error"] as VoiceState[]) {
+      h.go.mockClear();
       setState(s);
-      const fire = vi.fn();
-      const lp = busyAware(fire);
+      const lp = createPillPress();
       lp.down(0, 0);
       vi.advanceTimersByTime(LONG_PRESS_MS);
-      expect(fire).toHaveBeenCalledTimes(1);
+      expect(h.go).toHaveBeenCalledTimes(1);
       expect(lp.up()).toBe("long");
     }
   });
 
   it("Tony starting to speak during the hold turns the press back into a tap", () => {
     vi.useFakeTimers();
-    const fire = vi.fn();
-    const lp = busyAware(fire);
+    const lp = createPillPress();
     lp.down(0, 0);
     vi.advanceTimersByTime(200);
     setState("speaking");
     vi.advanceTimersByTime(LONG_PRESS_MS);
-    expect(fire).not.toHaveBeenCalled();
+    expect(opened()).toBe(false);
     expect(lp.up()).toBe("tap");
+  });
+
+  it("pressed at rest, Tony starts speaking, then the finger moves 30 px: still a tap (the stop)", () => {
+    vi.useFakeTimers();
+    const lp = createPillPress();
+    lp.down(0, 0);
+    expect(lp.isArmed()).toBe(true);
+    vi.advanceTimersByTime(100);
+    setState("speaking");
+    lp.move(30, 0);
+    expect(lp.isArmed()).toBe(false);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(opened()).toBe(false);
+    expect(lp.up()).toBe("tap");
+  });
+
+  it("a stop press released after Tony went to rest is nothing (never opens the mic)", () => {
+    vi.useFakeTimers();
+    setState("speaking");
+    const lp = createPillPress();
+    lp.down(0, 0);
+    setState("idle");
+    vi.advanceTimersByTime(600);
+    expect(lp.up()).toBe("none");
+    expect(opened()).toBe(false);
+  });
+
+  it("a stop press is never armed, so leaving the pill never cancels it", () => {
+    setState("speaking");
+    const lp = createPillPress();
+    lp.down(0, 0);
+    expect(lp.isArmed()).toBe(false);
   });
 });
 

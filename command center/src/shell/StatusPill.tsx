@@ -35,21 +35,32 @@ export interface LongPress {
   /** The gesture ended: a tap, a long-press that already fired, or nothing (moved / cancelled). */
   up: () => PressResult;
   cancel: () => void;
+  /** Is the press in progress armed for a long-press (Tony at rest)? A stop press is not. */
+  isArmed: () => boolean;
 }
 
 /**
  * A long-press detector: fires `onLongPress` after `ms` unless the pointer moves `tolerance` px first.
- * `canArm` is read on each press: when it says no (Tony busy, the press is a stop), the press never
- * arms a long-press and is not cancelled by movement, so a press of any length is a tap on release.
+ * `canArm` is read on each press, and again on each move and at the timer: when it says no (Tony
+ * busy, the press is a stop), the press never arms (or disarms), is not cancelled by movement, and a
+ * press of any length is a tap on release. A press that was a stop but finds Tony at rest again on
+ * release is nothing: there is no longer anything to stop, and it must never open the mic.
  */
 export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = DRAG_THRESHOLD, canArm = () => true }: { onLongPress: () => void; ms?: number; tolerance?: number; canArm?: () => boolean }): LongPress {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let start: { x: number; y: number } | null = null;
   let fired = false;
   let armed = false;
+  // The press is (or became) a stop: Tony was busy at some point during it.
+  let stopPress = false;
   const clear = () => {
     if (timer) clearTimeout(timer);
     timer = null;
+  };
+  const disarm = () => {
+    armed = false;
+    stopPress = true;
+    clear();
   };
   return {
     down(x, y) {
@@ -57,20 +68,20 @@ export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = D
       start = { x, y };
       fired = false;
       armed = canArm();
+      stopPress = !armed;
       if (!armed) return;
       timer = setTimeout(() => {
         timer = null;
         // Tony got busy during the hold: the press stays a tap (a stop) instead.
-        if (!canArm()) {
-          armed = false;
-          return;
-        }
+        if (!canArm()) return disarm();
         fired = true;
         onLongPress();
       }, ms);
     },
     move(x, y) {
       if (!start || fired || !armed) return;
+      // Tony got busy during the hold: the press goes back to being a tap (a stop), however shaky.
+      if (!canArm()) return disarm();
       if (isDragNotTap(x - start.x, y - start.y, tolerance)) {
         clear();
         start = null;
@@ -78,18 +89,31 @@ export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = D
     },
     up() {
       clear();
-      const r: PressResult = fired ? "long" : start ? "tap" : "none";
+      let r: PressResult = fired ? "long" : start ? "tap" : "none";
+      // A stop press released with Tony at rest again: nothing to stop, and never a talk.
+      if (r === "tap" && stopPress && canArm()) r = "none";
       start = null;
       fired = false;
+      armed = false;
+      stopPress = false;
       return r;
     },
     cancel() {
       clear();
       start = null;
       fired = false;
+      armed = false;
+      stopPress = false;
     },
+    isArmed: () => armed && !!start && !fired,
   };
 }
+
+/**
+ * The pill's press: a long-press opens Settings → Voice & Triggers, armed only while Tony rests;
+ * while he is busy any press is the tap (the stop). StatusPill uses exactly this (and so do the tests).
+ */
+export const createPillPress = (): LongPress => createLongPress({ onLongPress: openVoiceSettings, canArm: () => !pressIsStop(useVoice.getState().state) });
 
 /** The long-press: open Settings on the Voice & Triggers tab. */
 export function openVoiceSettings(): void {
@@ -146,7 +170,7 @@ export function StatusPill() {
   const ref = useRef<HTMLButtonElement>(null);
   const press = useRef<LongPress | null>(null);
   // While Tony is busy the pill is a stop: no long-press arms, any press is the tap on release.
-  press.current ??= createLongPress({ onLongPress: openVoiceSettings, canArm: () => !pressIsStop(useVoice.getState().state) });
+  press.current ??= createPillPress();
 
   // While this pill is on screen, a closed bubble may unmount (the pill is then Tony's stop).
   useEffect(() => useBubble.getState().pillMounted(), []);
@@ -166,6 +190,12 @@ export function StatusPill() {
   const handlers: React.ButtonHTMLAttributes<HTMLButtonElement> = {
     onPointerDown: (e) => {
       if (e.button !== 0) return;
+      // Keep the press's pointer: a busy press (a stop) that slides off the pill still ends here.
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* not capturable (synthetic pointer): the press still works */
+      }
       press.current?.down(e.clientX, e.clientY);
     },
     onPointerMove: (e) => press.current?.move(e.clientX, e.clientY),
@@ -173,7 +203,10 @@ export function StatusPill() {
       if (press.current?.up() === "tap") pillTap();
     },
     onPointerCancel: () => press.current?.cancel(),
-    onPointerLeave: () => press.current?.cancel(),
+    // Leaving cancels only an armed long-press; a stop press is never dropped.
+    onPointerLeave: () => {
+      if (press.current?.isArmed()) press.current.cancel();
+    },
     onContextMenu: (e) => e.preventDefault(),
     // Pointer taps are handled on pointerup (touch never sends a click here); a keyboard
     // Enter / Space click (detail 0) is a tap. A click after a long-press is swallowed.

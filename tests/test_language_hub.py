@@ -478,7 +478,12 @@ class EnglishStt(unittest.TestCase):
         self.assertEqual(len(self.spawned), 1)
         args, kw = self.spawned[0]
         self.assertEqual(args[1:], [str(lh.FW_SCRIPT), "--port", str(port), "--model", "large-v3-turbo"])
-        self.assertTrue(kw["creationflags"] & 0x8, "detached, so it outlives the gateway")
+        if sys.platform == "win32":
+            # Its own process group (outlives the gateway), a hidden console, never DETACHED_PROCESS
+            # (that opened a terminal window for the venv python).
+            self.assertTrue(kw["creationflags"] & 0x200, "own process group, so it outlives the gateway")
+            self.assertTrue(kw["creationflags"] & 0x08000000, "no window")
+            self.assertFalse(kw["creationflags"] & 0x8, "not DETACHED_PROCESS")
         for _ in range(3):
             lh._transcribe(b"x" * 2048, "en")
             lh._fw["down_until"] = 0.0  # force the retry path too

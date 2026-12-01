@@ -315,6 +315,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
+| Duplicate Operations mode review (fix/duplicate-operations-mode-review, from fb9fef7) | Reviewed item 3; one fix: a blank duplicate is removed only when it behaves the same as the mode it merges into (curiosity, verbosity, dispatch, voice, night training, debug), so a blank custom mode with its own settings is never dropped. Dry run on a scratch copy of the live modes.json removes only `operations-2` | Committed on the branch, not merged or pushed |
 | Duplicate Operations mode (fix/duplicate-operations-mode, from 78e4ac9) | Fix pass 12-01 item 3: upgrades no longer rename the Operations preset into a copy; load-time cleanup removes the blank `operations-2` (backup kept) | Committed on the branch, not merged or pushed; the cleanup runs on the next app start after a rebuild. `operations-3` (full copy of the preset) is kept: Nic's call |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
@@ -468,6 +469,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| fix/duplicate-operations-mode-review | tsc clean; vitest modes + core/widgets 316/316; cargo lib modes 32/32, os_core 45/45, mode 135/135 (2 ignored); dry run on a copy of live modes.json | worktree, 12-01 |
 | fix/duplicate-operations-mode | tsc clean; vitest 1,364/1,364 (modes, hud, settings, widgets, voice; 103 files) + core/widgets; cargo lib 1,829 pass, 0 fail, 41 ignored (4 new modes tests) | worktree, 12-01 |
 | mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
@@ -563,18 +565,20 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:48 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:59 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/duplicate-operations-mode` | 38 | `8332342` 2026-12-01 fix(modes): stop duplicating the Operations preset; remove the blan... | clean |
+| `fix/duplicate-operations-mode-review` | 40 | `1101e00` 2026-12-01 fix(modes): remove a blank duplicate only when it behaves like the ... | 1 files |
+| `fix/tony-trading-watch-review` | 46 | `1e3ac40` 2026-12-01 docs(status): restore STATUS.md encoding, review lines only | clean |
+| `fix/duplicate-operations-mode` | 39 | `fb9fef7` 2026-12-01 docs(status): refresh branch block (duplicate Operations mode fix) | clean |
 | `fix/tony-trading-watch` | 40 | `e2d3a8e` 2026-12-01 docs(status): trading watch (fix pass item 4) on fix/tony-trading-w... | clean |
 | `fix/chart-drawings-review` | 42 | `3406a17` 2026-12-01 docs(status): chart drawings review fixes on fix/chart-drawings-review | clean |
 | `fix/trading-no-orders` | 39 | `106d4ca` 2026-12-01 docs(trading): zero-orders report for 12-01 + STATUS | clean |
 | `fix/chart-drawings` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
-| `fix/coins` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | 3 files |
+| `fix/coins` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | 23 files |
 | `fix/coins-audit` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
 | `claude/gabagoul-section-pass-e3ade8` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
 | `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |

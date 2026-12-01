@@ -8,6 +8,7 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 - **Gateway supervisor** (desktop app, `gateway_supervisor.rs`): a gateway that doesn't answer for 60 s is restarted through `gateway_ensure` (one gateway per port, CREATE_NO_WINDOW); backoff 30 s doubling to 10 min, max 5 tries in 30 min, then one more round after 30 min. A manual stop wins: `gateway.autostart` off or `logs\gateway.hold` (stop-command-center.ps1 -KeepDesktopApp writes it, start-command-center.ps1 clears it). A hung gateway that still holds :8080 is never killed.
 - **Engine watchdog** (`engine/watchdog.py`): backoff 15 s doubling to 5 min between restarts; after giving up it tries again after 30 min; a model loaded again by hand clears the give-up (it used to stay stuck until a gateway restart); crash lines carry the exit code.
 - Both log to `logs\watchdog.log` (plain lines); the engine keeps `data\engine\logs\watchdog.jsonl` too. No phone notification (no push path while the gateway is down).
+- **Review** (`remote/crash-watchdog-review`): one fix. The log no longer blames a later crash on an old, already-exited gateway's exit code. Judged fine: one gateway per port, no kills, no console windows, manual stop wins, phone build skipped, no security or idle/unload code touched. Open question for Nic: a hung gateway that still holds :8080 is never restarted. Tests: cargo supervisor 12, services 15, lifecycle 8; pytest watchdog + snapshots 41.
 - Tests: cargo lib gateway_supervisor/lifecycle/services 36/36; pytest engine watchdog/api/snapshots/startup 60 + launcher-related 41; cc-app-restart.tests.ps1 18/18. **Needs, to go live:** merge, desktop rebuild + gateway restart (Nic's go).
 
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
@@ -583,17 +584,18 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 14:47 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 14:55 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `remote/crash-watchdog` | 3 | `9c71cfc` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | 1 files |
+| `remote/crash-watchdog-review` | 4 | `ad8d929` 2026-12-01 fix(app): watchdog log never blames a later crash on an old gateway... | 1 files |
+| `remote/no-idle-unload-review` | 6 | `d20b6c5` 2026-12-01 docs(status): idle/unload review on remote/no-idle-unload-review | clean |
+| `remote/session-tokens-review` | 6 | `5feb94e` 2026-12-01 docs(status): remote readiness 1/5/8 review fixes and test results | clean |
+| `remote/crash-watchdog` | 3 | `53f942b` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | clean |
 | `remote/no-idle-unload` | 3 | `87df053` 2026-12-01 docs(status): remote readiness item 4, phone keeps Tony loaded | clean |
-| `remote/no-idle-unload-review` | 3 | `87df053` 2026-12-01 docs(status): remote readiness item 4, phone keeps Tony loaded | clean |
 | `remote/session-tokens` | 3 | `8b30753` 2026-12-01 docs(status): remote readiness 1/5/8 on remote/session-tokens | 1 files |
-| `remote/session-tokens-review` | 3 | `8b30753` 2026-12-01 docs(status): remote readiness 1/5/8 on remote/session-tokens | 4 files |
 | `remote/tws-check` | 1 | `ddad323` 2026-12-01 docs(trading): TWS auto-restart check: off (05:00 auto log-off), br... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 

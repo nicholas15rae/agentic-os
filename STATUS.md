@@ -324,6 +324,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
+| Remote readiness item 4 (remote/no-idle-unload, from 54e771f) | Phone keeps Tony loaded: the gateway records the phone's last request (`remote_presence.py`, `data/command-center/remote-presence.json`, GET /api/remote/presence desktop-only); a ComfyUI batch (the only idle-time job that unloads Tony) won't start while the phone was seen in the last 10 min, and a phone request mid-batch preempts it so Tony is put back. Director → Queue → "Phone keeps Tony loaded" picker (0 = off). Every other idle timer audited: none unloads Tony | Committed, not merged, not pushed. Needs a gateway restart + desktop rebuild to go live. Tests: pytest presence/lockscreen/task-mirror 32 OK; vitest director 397/397; tsc clean; cargo comfy:: + remote_presence:: 48/48 |
 | Trading heartbeat (feat/trading-heartbeat, from 3489fda) | Read-only check every 5 min in market hours (NYSE calendar, NY time): symbols checked, data fresh, signals from Engine R's own rule, why no trade. Log `data/trading/heartbeat.jsonl` (7 days), GET /api/trading/heartbeat, a Heartbeat strip under the desk on the Trading page (calm amber notice after 10 min without fresh data), one phone alert per stale spell in a new "Trading health" category. Engine R's rule moved unchanged into `trading/rule_signal.py` so the gateway runs the same code | Committed, not merged, not pushed. The gateway must restart to start the thread and serve the route; the app/APK need a rebuild for the card and the category. Delayed data (type 4) lags ~15 min, so "stale" = no bar newer than ~25 min. Reviewed on feat/trading-heartbeat-review: the line now names Engine R's real hard limits (open positions, daily loss, unknown P&L) and a blocking mode even with no setup; a single failed bar request no longer pages (one confirming GET before the alert) |
 | Fix pass item 1 (fix/trading-no-orders) | Zero orders 12-01: not a fault. In FULL_AUTO only Engine R trades, once a day at 15:45 ET, and all 7 symbols are in a downtrend. Retired-agent card fixed (it said ON, next run 12:00). Report: docs/reports/trading-zero-orders-2026-12-01.md | Not merged, not pushed, nothing rebuilt or restarted. Waiting on Nic: does he want intraday trading (Engine A auto-scan or an earlier scan time)? |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
@@ -576,20 +577,24 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 14:08 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 14:43 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `remote/no-idle-unload` | 2 | `c46646c` 2026-12-01 feat(comfy): a connected phone keeps Tony loaded (phone guard) | 1 files |
+| `remote/session-tokens` | 2 | `89cbae7` 2026-12-01 feat(phone): silent gateway-token keeper; Pair this phone only on a... | 2 files |
+| `remote/crash-watchdog` | 1 | `026a8e7` 2026-12-01 fix(engine): watchdog backs off, retries after a 30-min cool-off, l... | 4 files |
+| `remote/tws-check` | 1 | `ddad323` 2026-12-01 docs(trading): TWS auto-restart check: off (05:00 auto log-off), br... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `54e771f` 2026-12-01 docs(status): everything live on the desktop and the S22 (main b975c49)
 - `b975c49` 2026-12-01 docs(status): trading heartbeat merged, all suites green
 - `1cfc69a` 2026-12-01 Merge branch 'feat/trading-heartbeat-review' into claude/gabagoul-section-pass-e3ade8
 - `3489fda` 2026-12-01 docs(status): drop the BOM PowerShell added
 - `d352f4c` 2026-12-01 docs(status): fix pass 12-01 merged on the section-pass branch, all suites green
 - `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-section-pass-e3ade8
-- `f54fee6` 2026-12-01 Merge branch 'fix/duplicate-operations-mode-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

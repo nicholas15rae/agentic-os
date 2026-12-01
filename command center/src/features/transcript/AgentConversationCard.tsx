@@ -229,7 +229,7 @@ export function AgentConversationToggle() {
       role="switch"
       aria-checked={on}
       onClick={() => set({ chat: { ...useSettings.getState().chat, showAgentConversation: !on } })}
-      className={`flex h-9 items-center gap-2 rounded-full border px-3 fs-12 transition-colors ${on ? "border-teal/50 bg-teal/10 text-teal-soft" : "border-white/10 text-ink-3 hover:text-ink-2"}`}
+      className={`flex h-9 items-center gap-2 rounded-full border px-3 fs-12 font-semibold transition-colors ${on ? "border-teal/50 bg-teal/10 text-teal-soft" : "border-white/15 text-ink-2 hover:text-ink"}`}
       title="Agent Log: a card in the chat for every build and delegation — the full conversation between Tony and the agents (prompts, replies, hand-offs, interview, steers, smoke tests), to review. Visual only; Agent Chatter (spoken) is separate."
     >
       <MessagesSquare size={13} />

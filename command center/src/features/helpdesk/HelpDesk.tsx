@@ -49,11 +49,11 @@ export function HelpDeskButton({ thread }: { thread: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-9 items-center gap-1.5 rounded-full border border-white/10 px-3 fs-12 text-ink-2 hover:text-ink"
+        className="flex h-9 items-center gap-1.5 rounded-full border border-white/15 px-3 fs-12 font-semibold text-ink-2 hover:text-ink"
         title="Something's off: have Claude review the last few turns and file a fix ticket"
       >
         <LifeBuoy size={13} /> Something's off
-        <span className="font-mono fs-10 text-ink-3" title={`Estimate at ${model} API prices (input ~chars/4 + a ~500-token diagnosis)`}>
+        <span className="font-mono fs-10 font-normal text-ink-2" title={`Estimate at ${model} API prices (input ~chars/4 + a ~500-token diagnosis)`}>
           {cost}
         </span>
       </button>

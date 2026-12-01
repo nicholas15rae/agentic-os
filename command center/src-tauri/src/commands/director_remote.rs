@@ -72,9 +72,21 @@ fn wrap<T: Serialize>(r: Result<T, String>) -> Result<Value, String> {
     Ok(json!({ "value": v }))
 }
 
+/// The IPC gate's hard-lock rule for the phone's Director calls (`security::gate::decide_with`
+/// refuses every desktop `media_*` / `director_turn` invoke while the remote failsafe holds the
+/// app): nothing the phone sends runs either. An idle / manual LOCK of the desktop screen doesn't
+/// refuse it (the gateway token is the phone's key, as for every other inbox item). Pure.
+pub(crate) fn hard_lock_refusal(hard_locked: bool) -> Result<(), String> {
+    if hard_locked {
+        return Err("HARD_LOCKED: the remote failsafe locked the app on the PC; nothing was done.".into());
+    }
+    Ok(())
+}
+
 /// Run one phone Director call on this desktop.
 pub(crate) async fn run(app: &AppHandle, p: &Value) -> Result<Value, String> {
     let (cmd, a) = parse(p)?;
+    hard_lock_refusal(crate::security::commands::hard_locked())?;
     let app = app.clone();
     match cmd {
         "media_projects" => wrap(media::media_projects(app).await),
@@ -135,6 +147,13 @@ mod tests {
         assert!(arg::<String>(&a, "title").unwrap_err().starts_with("title:"));
         let req: director::DirectorTurnRequest = arg(&json!({ "req": { "text": "Draft a shot list", "history": [], "context": "", "streamId": "x" } }), "req").unwrap();
         assert_eq!(req.text, "Draft a shot list");
+    }
+
+    #[test]
+    fn the_remote_failsafe_stops_phone_director_calls() {
+        let e = hard_lock_refusal(true).unwrap_err();
+        assert!(e.starts_with("HARD_LOCKED") && e.contains("nothing was done"), "{e}");
+        assert!(hard_lock_refusal(false).is_ok());
     }
 
     #[test]

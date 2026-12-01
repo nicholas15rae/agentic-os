@@ -37,6 +37,10 @@ vi.mock("@/features/reminders/notify", () => ({ useToasts: { getState: () => ({ 
 const posted: { kind: string; payload: { cmd: string; args?: Record<string, unknown> } }[] = [];
 let desktopUp = true;
 let postError: unknown = null;
+// What the phone's wait for the desktop comes to, when a test sets it (else the fake desktop runs).
+let waitOverride: Record<string, unknown> | null = null;
+let cancelAnswer: "cancelled" | "taken" | "failed" = "cancelled";
+const cancelled: string[] = [];
 vi.mock("@/features/dispatcher/dispatch", async (orig) => {
   const real = await orig<typeof import("@/features/dispatcher/dispatch")>();
   return {
@@ -46,7 +50,12 @@ vi.mock("@/features/dispatcher/dispatch", async (orig) => {
       posted.push({ kind, payload });
       return { id: `q-${posted.length}`, status: "pending" };
     }),
+    cancelDesktopItem: vi.fn(async (id: string) => {
+      cancelled.push(id);
+      return cancelAnswer;
+    }),
     awaitDesktopItem: vi.fn(async (id: string) => {
+      if (waitOverride) return waitOverride;
       if (!desktopUp) return { state: "unclaimed" };
       const { payload } = posted[Number(id.slice(2)) - 1];
       try {
@@ -127,6 +136,9 @@ beforeEach(() => {
   phone = true;
   desktopUp = true;
   postError = null;
+  waitOverride = null;
+  cancelAnswer = "cancelled";
+  cancelled.length = 0;
   createError = null;
   turnHang = false;
   turnReply = "Here's your self-tape plan.\n" + block(SHOTS);
@@ -227,6 +239,28 @@ describe("the phone's failure paths say what happened", () => {
     await expect(remote.viaDesktop("media_projects")).rejects.toThrow(remote.DESKTOP_ONLY_MESSAGE);
     postError = new GatewayError("404 Not Found", 404, "http");
     await expect(remote.viaDesktop("media_projects")).rejects.toThrow(remote.GATEWAY_TOO_OLD_MESSAGE);
+  });
+
+  it("out of time: an item the PC never started is taken back, so a Retry can't run it twice", async () => {
+    waitOverride = { state: "timeout", claimed: false, polled: true, lastPollOk: true, busy: true };
+    await expect(api.projectCreate({ title: "Sam audition" })).rejects.toThrow(remote.SLOW_MESSAGE);
+    expect(cancelled).toEqual(["q-1"]);
+    cancelAnswer = "taken";
+    await expect(api.projectCreate({ title: "Sam audition" })).rejects.toThrow(remote.STILL_WORKING_MESSAGE);
+    cancelAnswer = "failed";
+    await expect(api.projectCreate({ title: "Sam audition" })).rejects.toThrow(remote.UNSURE_MESSAGE);
+    // One the PC already started is never taken back: it may still land.
+    cancelled.length = 0;
+    waitOverride = { state: "timeout", claimed: true, polled: true, lastPollOk: true, busy: true };
+    await expect(api.turn({ req: { text: "x", history: [], context: "", streamId: "s" } } as never)).rejects.toThrow(remote.STILL_WORKING_MESSAGE);
+    expect(cancelled).toEqual([]);
+  });
+
+  it("the PC's failsafe reads as plain words; other refusal codes stay for the store", async () => {
+    expect(remote.plainDesktopError("HARD_LOCKED: the remote failsafe locked the app on the PC; nothing was done.")).toBe(remote.HARD_LOCKED_MESSAGE);
+    expect(remote.plainDesktopError("STALE_REVISION: manifest is at 5, got 3")).toBe("STALE_REVISION: manifest is at 5, got 3");
+    createError = "HARD_LOCKED: the remote failsafe locked the app on the PC; nothing was done.";
+    expect(await runStart(() => startFromPreset("self_tape", "Sam audition"))).toBe(remote.HARD_LOCKED_MESSAGE);
   });
 
   it("a desktop refusal comes back as its own text", async () => {

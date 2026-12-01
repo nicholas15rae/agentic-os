@@ -44,6 +44,15 @@ export const UNSURE_MESSAGE = "Couldn't confirm the PC got that. Check the Direc
 export const SLOW_MESSAGE = "The PC took too long to answer. Try again in a moment.";
 export const TOO_BIG_MESSAGE = "That's too big to send to the PC from the phone. Do this one on the PC.";
 export const GATEWAY_TOO_OLD_MESSAGE = "The gateway on the PC needs a restart before the phone can use the Director.";
+export const HARD_LOCKED_MESSAGE = "The PC is locked by the remote failsafe, so nothing was done. Release it on the PC first.";
+export const STILL_WORKING_MESSAGE = "The PC is still working on that. Check the Director again in a moment before trying again.";
+
+/** A desktop refusal as the phone shows it (pure): the failsafe in plain words. Every other
+ * refusal keeps its text, codes included: the store reads them (STALE_REVISION reloads the
+ * timeline; director-store isStaleError). */
+export function plainDesktopError(msg: string): string {
+  return /^\s*HARD_LOCKED/.test(msg) ? HARD_LOCKED_MESSAGE : msg;
+}
 
 /** How long the phone waits for one call: a Director turn runs up to 120 s on the PC. */
 export const REMOTE_CAP_MS = 30_000;
@@ -57,7 +66,7 @@ export const isPhoneDirectorCmd = (cmd: string): cmd is PhoneDirectorCmd => (PHO
 /** Run one Director command on the desktop and return its result. Throws a plain sentence. */
 export async function viaDesktop<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!isPhoneDirectorCmd(cmd)) throw new Error(DESKTOP_ONLY_MESSAGE);
-  const { awaitDesktopItem, postInboxItem, postMayHaveQueued } = await import("@/features/dispatcher/dispatch");
+  const { awaitDesktopItem, cancelDesktopItem, postInboxItem, postMayHaveQueued } = await import("@/features/dispatcher/dispatch");
   let posted: Awaited<ReturnType<typeof postInboxItem>>;
   try {
     posted = await postInboxItem("director", { cmd, args: args ?? {} });
@@ -74,9 +83,19 @@ export async function viaDesktop<T>(cmd: string, args?: Record<string, unknown>)
     if (postMayHaveQueued(e)) throw new Error(UNSURE_MESSAGE);
     throw new Error(UNREACHABLE_MESSAGE);
   }
-  const w = await awaitDesktopItem(posted.id, "director", { capMs: cmd === "director_turn" ? REMOTE_TURN_CAP_MS : REMOTE_CAP_MS, cancelUnclaimed: true, posted });
+  let w: Awaited<ReturnType<typeof awaitDesktopItem>>;
+  try {
+    w = await awaitDesktopItem(posted.id, "director", { capMs: cmd === "director_turn" ? REMOTE_TURN_CAP_MS : REMOTE_CAP_MS, cancelUnclaimed: true, posted });
+  } catch (e) {
+    throw new Error(plainDesktopError(e instanceof Error ? e.message : String(e)));
+  }
   if (w.state === "done") return (w.result as { value?: unknown }).value as T;
   if (w.state === "unclaimed") throw new Error(NO_DESKTOP_MESSAGE);
   if (w.state === "uncancelled") throw new Error(UNSURE_MESSAGE);
-  throw new Error(SLOW_MESSAGE);
+  // Out of time. One the PC has started may still land; one it hasn't is taken back, so a Retry
+  // never runs it twice (a second project, a second save over the first).
+  if (w.claimed) throw new Error(STILL_WORKING_MESSAGE);
+  const c = await cancelDesktopItem(posted.id).catch(() => "failed" as const);
+  if (c === "cancelled") throw new Error(SLOW_MESSAGE);
+  throw new Error(c === "taken" ? STILL_WORKING_MESSAGE : UNSURE_MESSAGE);
 }

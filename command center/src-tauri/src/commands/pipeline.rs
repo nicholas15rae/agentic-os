@@ -587,6 +587,47 @@ fn claim_lease(kind: Option<&str>) -> u64 {
     }
 }
 
+/// Kinds the inbox loop runs beside itself instead of one at a time (pure). `director`: the
+/// phone's Director Suite calls are short reads / saves plus a Director turn of up to 120 s; run
+/// inline, one turn held every phone Tony turn (and every other Director call, which the phone
+/// gives up on after 30 s) behind it. The desktop UI already makes these calls concurrently.
+pub(crate) fn runs_alongside(kind: Option<&str>) -> bool {
+    kind == Some("director")
+}
+
+/// Run one item this desktop claimed and post its result. Its claim is renewed every 30 s while
+/// it runs (best-effort, never fails the turn): the lease never lapses under a long turn, and the
+/// gateway keeps reading the desktop as busy rather than gone, so the phone waits for Tony instead
+/// of falling back.
+async fn run_claimed(app: AppHandle, ran: RanMemory, id: String, kind: Option<String>, payload: Value, token: Option<String>) {
+    let kind = kind.as_deref();
+    let run = run_inbox_item(&app, &id, kind, &payload, token.as_deref());
+    let result = match token.as_deref() {
+        Some(t) => {
+            let (app, id) = (&app, id.as_str());
+            renewing_claim(run, CLAIM_RENEW_EVERY, move || async move {
+                let r = renew_claim(app, id, kind, t).await;
+                let outcome = ClaimRenewal::of(&r, t);
+                if outcome == ClaimRenewal::Stop {
+                    eprintln!("[inbox] claim {id}: renewal stopped ({})", r.err().unwrap_or_else(|| "now held under another token".into()));
+                }
+                outcome
+            })
+            .await
+        }
+        None => run.await,
+    };
+    let mut body = match result {
+        Ok(v) => json!({ "ok": true, "result": v }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    };
+    if let Some(t) = &token {
+        body["claim_token"] = json!(t);
+    }
+    ran_lock(&ran).remember(&id, body.clone(), ran_memory(kind), Instant::now());
+    deliver_result(&app, &ran, &id, kind, body, true).await;
+}
+
 /// Save a stale client's idea to the ledger (no task, no model call). `solo`: the phone's
 /// approved Capture arrived while Tony's mode is Solo (surface_only), so it is parked instead.
 async fn park_idea(state: &DispatchState, os: &OsState, text: &str, solo: bool) -> Result<Value, String> {
@@ -867,35 +908,15 @@ pub async fn inbox_loop(app: AppHandle) {
                     continue;
                 }
             };
-            let token = claim["claim_token"].as_str();
-            let run = run_inbox_item(&app, &id, kind, &item["payload"], token);
-            // Its claim is renewed every 30 s while it runs (best-effort, never fails the turn):
-            // the lease never lapses under a long turn, and the gateway keeps reading the desktop
-            // as busy rather than gone, so the phone waits for Tony instead of falling back.
-            let result = match token {
-                Some(t) => {
-                    let (app, id) = (&app, id.as_str());
-                    renewing_claim(run, CLAIM_RENEW_EVERY, move || async move {
-                        let r = renew_claim(app, id, kind, t).await;
-                        let outcome = ClaimRenewal::of(&r, t);
-                        if outcome == ClaimRenewal::Stop {
-                            eprintln!("[inbox] claim {id}: renewal stopped ({})", r.err().unwrap_or_else(|| "now held under another token".into()));
-                        }
-                        outcome
-                    })
-                    .await
-                }
-                None => run.await,
-            };
-            let mut body = match result {
-                Ok(v) => json!({ "ok": true, "result": v }),
-                Err(e) => json!({ "ok": false, "error": e }),
-            };
-            if let Some(t) = claim["claim_token"].as_str() {
-                body["claim_token"] = json!(t);
+            let token = claim["claim_token"].as_str().map(String::from);
+            let owned_kind = kind.map(String::from);
+            if runs_alongside(kind) {
+                // A phone Director call (a turn can take 120 s) never holds up Tony's phone turns,
+                // and they never hold it up: it runs beside the loop under its own renewed claim.
+                tauri::async_runtime::spawn(run_claimed(app.clone(), ran.clone(), id, owned_kind, item["payload"].clone(), token));
+                continue;
             }
-            ran_lock(&ran).remember(&id, body.clone(), ran_memory(kind), Instant::now());
-            deliver_result(&app, &ran, &id, kind, body, true).await;
+            run_claimed(app.clone(), ran.clone(), id, owned_kind, item["payload"].clone(), token).await;
         }
         let poll = inbox_round(&claims);
         if poll == InboxPoll::RanItem {
@@ -1871,6 +1892,10 @@ mod tests {
         assert_eq!(ran_memory(Some("playplace")), Duration::from_secs(900 + 120), "a 15-minute Play Place lease");
         assert_eq!(claim_lease(Some("director")), 300, "a Director turn runs up to 120 s");
         assert_eq!(inbox_action("q", Some("director"), &json!({ "cmd": "media_projects" })), InboxAction::Director);
+        assert!(runs_alongside(Some("director")), "a Director turn never holds up the phone's Tony turns");
+        for kind in [None, Some("task"), Some("pipeline"), Some("turn"), Some("command"), Some("playplace"), Some("action")] {
+            assert!(!runs_alongside(kind), "{kind:?} still runs one at a time");
+        }
         for kind in [None, Some("task"), Some("pipeline"), Some("turn"), Some("command"), Some("playplace"), Some("director")] {
             assert!(ran_memory(kind) > Duration::from_secs(claim_lease(kind)), "{kind:?}");
             assert!(ran_memory(kind) >= RAN_MEMORY);

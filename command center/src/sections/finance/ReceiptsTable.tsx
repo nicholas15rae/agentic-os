@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { AlertTriangle, Download, Image as ImageIcon, Search, Sparkles, Trash2 } from "lucide-react";
 import { Card, Input, Select, downloadText, money, toCsv } from "@/components/ui";
 import { cc, useCollection, type Item } from "@/lib/cc-api";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { CATEGORIES, quarterOf, receiptItc, type Receipt } from "@/features/finance/types";
 import { useSettings } from "@/stores/settings";
 import { applyFilter } from "@/features/finance/areas";
@@ -128,7 +129,9 @@ export function ReceiptsTable() {
           ))}
         </Select>
       </div>
-      {error && <p className="mb-2 text-xs text-alert">Gateway: {error}</p>}
+      <GatewayNotice error={error} hasData={items.length > 0} className="mb-2">
+        <p className="mb-2 text-xs text-alert">Gateway: {error}</p>
+      </GatewayNotice>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] text-left fs-13">
           <thead>

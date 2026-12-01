@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Bot, ChevronDown } from "lucide-react";
 import { Card } from "@/components/ui";
 import { usePoll } from "@/lib/use-poll";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { agentApi } from "@/features/trading/agent-api";
 import type { AgentPanelProps, AgentPanelState, AgentRun, AgentRunStatus, AgentView, DecisionAction } from "@/features/trading/AgentPanel.contract";
 
@@ -50,7 +51,11 @@ export function AgentPanel(_props: AgentPanelProps) {
   return (
     <Card title="Trading Agent · local model · retired" action={<span className="rounded-full border border-white/15 px-2 py-0.5 fs-11 text-ink-3">history only</span>}>
       {status === "loading" && <div className="h-5 w-2/3 animate-pulse rounded bg-white/[0.06]" aria-label="Loading agent" />}
-      {status === "error" && <p className="fs-12 text-alert">Agent history unreachable: is the bridge running? ({error})</p>}
+      {status === "error" && (
+        <GatewayNotice error={error} hasData={false}>
+          <p className="fs-12 text-alert">Agent history unreachable: is the bridge running? ({error})</p>
+        </GatewayNotice>
+      )}
 
       {data && (
         <>

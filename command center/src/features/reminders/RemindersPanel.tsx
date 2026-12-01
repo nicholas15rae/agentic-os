@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlarmClock, CalendarPlus, Hourglass, Repeat, Trash2, CalendarDays, Bell } from "lucide-react";
 import { WidgetHeader } from "@/components/WidgetHeader";
 import { useCollection, useNow, type Item } from "@/lib/cc-api";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { cmd, isTauri } from "@/lib/platform";
 import { countdown, formatWhen } from "@/features/reminders/when";
 import { handleLocalIntent } from "@/features/reminders/intents";
@@ -58,7 +59,7 @@ export function RemindersPanel({ variant, onCount }: RemindersPanelProps & { onC
         <input className="field !h-9 !py-1 fs-13" placeholder="“Call Sam in 20 min”, “Alarm at 6:45am”…" value={text} onChange={(e) => setText(e.target.value)} aria-label="New reminder" />
       </form>
       {msg && <p className="mb-2 fs-11 text-teal">{msg}</p>}
-      {error && <p className="mb-2 fs-11 text-alert">Gateway: {error}</p>}
+      <GatewayNotice error={error} hasData={items.length > 0} label="Gateway" className="mb-2" />
       <ul aria-label="Upcoming alarms and dates" className={`space-y-1.5 overflow-y-auto ${popover ? "max-h-[55vh]" : "min-h-0 flex-1"}`}>
         {upcoming.map((r) => (
           <Row

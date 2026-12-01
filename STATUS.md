@@ -193,6 +193,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Remote readiness 1/5/8 review: away-mode restart restore bounded to 24 h since the last desktop or phone activity (a snapshot left by quitting no longer signs back in forever; phone activity now saved into it); token keeper no longer re-mints the lock-screen token on a Keystore read error | remote/session-tokens-review | see branch | No |
 | Remote readiness 1/5/8: desktop stays signed in while away (setting, default on; step-ups, ID / Finance vaults keep their own timers); phone use counts as activity when it's off; phone token keeper (silent check on resume / 5 min, Pair this phone only on a real 401), GET /api/devices/me | remote/session-tokens | 89cbae7 | No |
 | Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
 | Unit 0 review: the phone's switch shows "unknown" (not a stale Lockdown / off) once a read fails or the gateway is down, and re-reads on mount and when the gateway is back; at 360 px the calm Online dot steps aside while the connection is fine so Tony's status pill (his stop) keeps its room; ConnectionPill tone class fixed (was glued to max-sm:px-0) | mobile/killswitch-review | see branch | No |
@@ -481,6 +482,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| remote/session-tokens-review | cargo security:: 56/56, session 34/34, gate 75/75, timeout 13/13, presence 2/2 (new away-restore test); pytest remote_readiness + lockscreen 18/18; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | remote/session-tokens | cargo security:: 49/49 + id_vault 6/6; pytest remote_readiness + device_registry + security_layer + lockscreen 40/40; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | feat/trading-heartbeat-review | test_trading_heartbeat 30/30 + test_trading_watch (gateway Python); trading/.venv test_trading_rules + engines + heartbeat 189 pass (route test needs httpx there); vitest trading + notify 169/169; tsc clean. Live read-only smoke 13:47 ET: same line, no limit blocker (P&L 0, no positions) | worktree, 12-01 |
 | feat/trading-heartbeat | pytest -k trading 795 passed (27 new in test_trading_heartbeat.py); trading/.venv: rules/engines/health/desk/regressions/followups 251 pass, 1 route test needs httpx (passes with the gateway's Python); vitest src/features/trading + sections/trading + notify + settings 294/294; tsc clean. Live read-only smoke 13:32 ET: 7 symbols, data fresh (delayed feed), 0 signals, all "trend, breakout, volume" | worktree, 12-01 |
@@ -579,15 +581,18 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 14:43 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 14:53 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `remote/no-idle-unload` | 2 | `c46646c` 2026-12-01 feat(comfy): a connected phone keeps Tony loaded (phone guard) | 1 files |
-| `remote/session-tokens` | 2 | `89cbae7` 2026-12-01 feat(phone): silent gateway-token keeper; Pair this phone only on a... | 2 files |
-| `remote/crash-watchdog` | 1 | `026a8e7` 2026-12-01 fix(engine): watchdog backs off, retries after a 30-min cool-off, l... | 4 files |
+| `remote/session-tokens-review` | 5 | `5ca456e` 2026-12-01 fix(phone): token keeper no longer re-mints the lock-screen token o... | 1 files |
+| `remote/no-idle-unload-review` | 4 | `ac80dea` 2026-12-01 fix(presence): tests never write the real remote-presence.json | 3 files |
+| `remote/crash-watchdog` | 3 | `53f942b` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | clean |
+| `remote/crash-watchdog-review` | 3 | `53f942b` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | 3 files |
+| `remote/no-idle-unload` | 3 | `87df053` 2026-12-01 docs(status): remote readiness item 4, phone keeps Tony loaded | clean |
+| `remote/session-tokens` | 3 | `8b30753` 2026-12-01 docs(status): remote readiness 1/5/8 on remote/session-tokens | 1 files |
 | `remote/tws-check` | 1 | `ddad323` 2026-12-01 docs(trading): TWS auto-restart check: off (05:00 auto log-off), br... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 

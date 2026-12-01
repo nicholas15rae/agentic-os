@@ -92,7 +92,8 @@ export function useMinuteTick(): number {
   return minute;
 }
 
-// ── fit: md and up, drop the date first, then the temperature, when space runs out ──
+// ── fit: drop the date first, then the temperature, when space runs out (phones too: there the
+//    date is already off, so the temperature goes when the status word would not fit) ──
 
 /** 0 = everything, 1 = date dropped, 2 = date and temperature dropped. */
 export type FitLevel = 0 | 1 | 2;
@@ -122,7 +123,11 @@ function measureHeader(header: HTMLElement): { overflow: number; slack: number }
   used += gap * Math.max(0, shown - 1);
   const callsign = header.querySelector<HTMLElement>("[data-callsign]");
   const truncated = callsign ? callsign.scrollWidth - callsign.clientWidth : 0;
-  return { overflow: Math.max(header.scrollWidth - header.clientWidth, truncated), slack: inner - used };
+  // Phones: the clock pill is the part that gives way (it clips rather than squeeze Tony's status
+  // pill or the kill switch), so a clipped clock counts as overflow too.
+  const clock = header.querySelector<HTMLElement>('[data-testid="topbar-clock"]');
+  const clipped = clock ? clock.scrollWidth - clock.clientWidth : 0;
+  return { overflow: Math.max(header.scrollWidth - header.clientWidth, truncated, clipped), slack: inner - used };
 }
 
 function useHeaderFit(anchor: RefObject<HTMLElement | null>, enabled: boolean, contentKey: string): FitLevel {
@@ -184,7 +189,8 @@ export function TopBarClockView(p: TopBarClockViewProps) {
   const date = p.showDate && p.density !== "compact" ? formatClockDate(p.now) : null;
   const manual = p.effects.source === "manual";
   return (
-    <div data-testid="topbar-clock" className="glass-thin flex h-11 shrink-0 items-center gap-0.5 rounded-full p-1">
+    // Phones: the clock may shrink and clip as a last resort, never the status pill or the kill switch.
+    <div data-testid="topbar-clock" className="glass-thin flex h-11 shrink-0 items-center gap-0.5 rounded-full p-1 max-sm:min-w-0 max-sm:shrink max-sm:overflow-hidden">
       <button
         ref={p.effectsRef}
         type="button"
@@ -208,12 +214,13 @@ export function TopBarClockView(p: TopBarClockViewProps) {
         aria-expanded={p.open === "alarms"}
         aria-label={clockAriaLabel(a11y, p.tempC)}
         onClick={p.onToggleAlarms}
-        className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full transition-colors ${p.density === "compact" ? "px-2" : "px-3"} ${p.open === "alarms" ? "bg-teal/20" : "hover:bg-white/[0.06]"}`}
+        className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full transition-colors ${p.density === "compact" ? "px-1.5" : "px-3"} ${p.open === "alarms" ? "bg-teal/20" : "hover:bg-white/[0.06]"}`}
       >
         <span className="font-mono fs-13 font-semibold tracking-wider text-ink tabular" data-clock-part="time">
           {time}
         </span>
-        {dayPeriod && <span className="label-caps -ml-0.5 text-ink-3">{dayPeriod}</span>}
+        {/* Phones (compact) drop AM/PM: the room goes to Tony's status word. The aria-label keeps it. */}
+        {dayPeriod && p.density !== "compact" && <span className="label-caps -ml-0.5 text-ink-3">{dayPeriod}</span>}
         {p.tempC !== null && (
           <span data-clock-part="temp" className="font-mono fs-12 font-semibold text-teal tabular">
             {p.tempC}°
@@ -297,7 +304,7 @@ export function TopBarClock() {
   const [sheet, setSheet] = useState(false);
 
   const knownTemp = clock.showTemp && weatherNow ? Math.round(weatherNow.tempC) : null;
-  const level = useHeaderFit(alarms.triggerRef, density !== "compact", `${now}|${knownTemp}|${clock.showDate}|${clock.hourCycle}|${density}`);
+  const level = useHeaderFit(alarms.triggerRef, true, `${now}|${knownTemp}|${clock.showDate}|${clock.hourCycle}|${density}`);
   const showDate = clock.showDate && level < 1;
   const tempC = level < 2 ? knownTemp : null;
 

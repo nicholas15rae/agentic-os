@@ -564,6 +564,11 @@ html:is([data-motion="calm"], [data-motion="off"])
 @media (width < 48rem) {
   :root { --bottom-bar-h: calc(3.5rem + env(safe-area-inset-bottom)); }
 }
+/* Phones: Tony's status word letter-spaces a little tighter so "JUST LISTENING" fits whole beside
+   the kill switch at 360 px (shell/top-bar-fit.test.ts). Unlayered, so it wins over label-caps. */
+@media (width < 40rem) {
+  [data-pill-label] { letter-spacing: 0.04em; }
+}
 /* <main> stops above the bar, so every page's last card scrolls fully above it (App.tsx). */
 .above-bottom-bar { padding-bottom: var(--bottom-bar-h, 0px); }
 @media (width >= 48rem) {

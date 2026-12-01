@@ -56,7 +56,8 @@ export function TopBar() {
 
       {/* One right-side group: the OS pills (md+), the clock in the old atmosphere-picker slot (every width;
           the picker now lives in the Living Weather widget), then Widgets on the Command page. */}
-      <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+      {/* Phones: the group may shrink (only its clock gives way), so the status word stays whole. */}
+      <div className="ml-auto flex shrink-0 items-center gap-1 max-sm:min-w-0 max-sm:shrink sm:gap-3">
         <div className="hidden md:flex md:items-center md:gap-2">
           {show("business") && <BusinessSwitcher />}
           {show("away") && <AwayButton />}

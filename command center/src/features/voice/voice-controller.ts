@@ -764,7 +764,7 @@ function noteCueStat(source: FastMatch["source"], ms: number, channel: Channel, 
 /** "You say … every morning for Finance. Want that instant?" — a chat line with two buttons (a
  * spoken / typed yes or no answers it too, while it's open). Never spoken over anything. */
 onOffer((_s, text) => {
-  store().pushTurn({
+  learnedOfferTurn = store().pushTurn({
     who: "agent",
     from: "os",
     role: "general",
@@ -778,6 +778,19 @@ onOffer((_s, text) => {
   });
 });
 startLearnedCueWatch();
+
+/** The chat line that carries the open learned-cue offer. */
+let learnedOfferTurn: { id: string; thread: ThreadId } | null = null;
+
+/** A whole-line yes / no answers the learned-cue offer only while the offer is the newest thing
+ * said to Nic in this line's thread: a later agent / relay / system line (Tony asking "want me to
+ * pull the report?", a sub-agent asking "shall I proceed?") owns the yes instead. */
+function offerIsLatest(thread: ThreadId): boolean {
+  const o = learnedOfferTurn;
+  if (!o || o.thread !== thread) return false;
+  const last = [...store().turns].reverse().find((x) => x.thread === thread && x.who !== "user");
+  return last?.id === o.id;
+}
 
 // ── Routing (Part 1 / P2) ────────────────────────────────────────────────────
 //
@@ -803,6 +816,9 @@ export async function handleInput(text: string, opts: { channel: Channel; thread
   if (!t) return;
   // Talking to Tony is using the app: it keeps the idle lock and open PIN step-ups from lapsing.
   reportActivity();
+  // Learned cues: any newer line closes the watch window of the one before, including the lines
+  // answered below before handleTurn (a dropped-task or learned-offer yes / no).
+  noteLine(t, "other");
   // An open "want me to finish …?" offer: a yes re-runs the dropped task, a no closes it.
   const ans = !hold.active && !store().pending && !opts.shown ? droppedTasks.answer(t) : null;
   if (ans?.kind === "resume") return handleInput(ans.task.line, { ...opts, thread: (opts.thread ?? ans.task.thread) as ThreadId, shown: t });
@@ -813,9 +829,11 @@ export async function handleInput(text: string, opts: { channel: Channel; thread
     return;
   }
   // An open learned-cue offer ("Want that instant?"): a whole-line yes / no answers it. Never over
-  // an open confirmation card (that yes belongs to the card) or a hold.
-  if (!hold.active && !store().pending && !opts.shown && openOffer() && parseOfferAnswer(t)) {
+  // an open confirmation card (that yes belongs to the card) or a hold, and only while the offer is
+  // the latest line in this thread (a newer question owns the yes).
+  if (!hold.active && !store().pending && !opts.shown && openOffer() && parseOfferAnswer(t) && offerIsLatest(opts.thread ?? tonyThread())) {
     const thread = opts.thread ?? tonyThread();
+    learnedOfferTurn = null;
     store().pushTurn({ who: "user", text: t, thread });
     const reply = (await answerLearnedOffer(t).catch((e) => `Couldn't save it: ${e instanceof Error ? e.message : String(e)}`)) ?? "Okay.";
     store().pushTurn({ who: "agent", from: "os", role: "general", text: reply, thread, meta: "learned cue" });

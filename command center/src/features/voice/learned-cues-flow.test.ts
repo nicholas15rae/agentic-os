@@ -236,6 +236,42 @@ describe("learned cues: watch → suggest → approve → instant", () => {
     expect(readLog()).toEqual([]);
   });
 
+  it("a newer question owns the yes: after a model reply, 'yes' goes to the model and saves no cue", async () => {
+    for (let i = 0; i < 3; i++) await sayThenOpen("what's the damage", "finance", MORNING + i * DAY);
+    expect(turns().some((t) => /Want that instant/.test(t.text))).toBe(true);
+    // Tony's next model reply asks something of his own.
+    useVoice.getState().pushTurn({ who: "agent", from: "os", role: "general", text: "Want me to pull the report?", thread: "auto" });
+    const before = modelCalls().length;
+    await handleInput("yes", text);
+    expect(modelCalls().length).toBe(before + 1);
+    expect(h.create).not.toHaveBeenCalled();
+    // The offer is still open for its buttons (a "no" didn't dismiss it for good either).
+    runTurnAction("learn:yes", "auto");
+    await vi.waitFor(() => expect(h.create).toHaveBeenCalledTimes(1));
+  });
+
+  it("a yes in another thread (a sub-agent tab) doesn't answer the offer", async () => {
+    for (let i = 0; i < 3; i++) await sayThenOpen("what's the damage", "finance", MORNING + i * DAY);
+    const before = modelCalls().length;
+    await handleInput("yes", { channel: "text", thread: "general" });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(turns().some((t) => t.thread === "general" && t.who === "user" && t.text === "yes")).toBe(true);
+    expect(modelCalls().length).toBeGreaterThanOrEqual(before);
+  });
+
+  it("a line answered before handleTurn (the offer's yes) still closes the watch window", async () => {
+    for (let i = 0; i < 3; i++) await sayThenOpen("what's the damage", "finance", MORNING + i * DAY);
+    nav.reset();
+    vi.setSystemTime(MORNING + 2 * DAY + 60_000); // the offer is still open
+    // A model line in another thread opens a watch window (the offer stays latest in "auto")…
+    await handleInput("what's the forecast", { channel: "text", thread: "general" });
+    const logged = readLog().length;
+    await handleInput("yes", text); // …then the offer's yes, answered before handleTurn
+    await vi.waitFor(() => expect(h.create).toHaveBeenCalledTimes(1));
+    nav.go("trading");
+    expect(readLog().length).toBe(logged); // "whats the forecast" is not paired with Trading
+  });
+
   it("an open confirmation card keeps its yes: the learned-cue offer doesn't take it", async () => {
     for (let i = 0; i < 3; i++) await sayThenOpen("what's the damage", "finance", MORNING + i * DAY);
     const pending = { plan: { summary: "Send a text to Sam", mutating: true, steps: [] }, createdAt: Date.now() };

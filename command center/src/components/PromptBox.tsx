@@ -3,6 +3,9 @@ import { createPortal } from "react-dom";
 import { ClipboardPaste, Eraser, FileUp, History, Loader2, Maximize2, Send, X } from "lucide-react";
 import { useToasts } from "@/features/reminders/notify";
 import { clearHistory, countLabel, insertText, isPromptFile, loadHistory, pushHistory } from "@/lib/prompt-drafts";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { promptMaxHeight, promptOverflow, promptScrollGated } from "./prompt-box-fit";
+import { useOverlay } from "@/stores/overlays";
 
 export interface PromptBoxProps {
   value: string;
@@ -39,13 +42,20 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
  * Programmatic edits go through the browser's editing command, so Ctrl+Z undoes them too.
  */
 export function PromptBox(p: PromptBoxProps) {
-  const { value, onChange, label, busy = false, disabled = false, maxHeight = 200, size = "sm" } = p;
+  const { value, onChange, label, busy = false, disabled = false, size = "sm" } = p;
+  const phone = useMediaQuery("(max-width: 767px)");
+  const maxHeight = promptMaxHeight(p.maxHeight ?? 200, phone);
   const ref = useRef<HTMLTextAreaElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [drag, setDrag] = useState(false);
+  // UI redesign Phase 1: on touch / compact screens the box scrolls inside only while it has focus,
+  // so a thumb drag over a long draft scrolls the page instead of the text. Desktop is unchanged.
+  const coarse = useMediaQuery("(pointer: coarse)");
+  const gated = promptScrollGated(phone, coarse);
+  const [focused, setFocused] = useState(false);
   const sendable = !busy && !disabled && (p.allowEmpty || !!value.trim());
 
-  useLayoutEffect(() => fit(ref.current, maxHeight), [value, maxHeight]);
+  useLayoutEffect(() => fit(ref.current, maxHeight, focused, gated), [value, maxHeight, focused, gated]);
 
   const submit = () => {
     if (!sendable) return;
@@ -66,13 +76,15 @@ export function PromptBox(p: PromptBoxProps) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => onEditorKey(e, submit, () => setExpanded(true))}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         placeholder={p.placeholder}
         aria-label={label}
         disabled={disabled}
         autoFocus={p.autoFocus}
         spellCheck
         className={`block w-full resize-none bg-transparent px-3 pt-2 pb-1 leading-relaxed text-ink outline-none placeholder:text-ink-3 ${text}`}
-        style={{ maxHeight }}
+        style={{ maxHeight, ...(gated ? (focused ? { overscrollBehavior: "contain" } : { touchAction: "pan-y" }) : {}) }}
       />
       <div className="flex flex-wrap items-center gap-1 px-1.5 pb-1.5">
         {p.adornment}
@@ -81,7 +93,7 @@ export function PromptBox(p: PromptBoxProps) {
           {value ? countLabel(value) : "0 chars"}
         </span>
         <span className="hidden font-mono fs-10 text-ink-3 md:inline">· {MOD}+Enter to send</span>
-        <button type="button" onClick={submit} disabled={!sendable} title={p.submitTitle ?? `${p.submitLabel ?? "Send"} (${MOD}+Enter)`} className="pill-glass ml-1 !h-7 shrink-0 !px-2.5 fs-11 disabled:opacity-50">
+        <button type="button" onClick={submit} disabled={!sendable} title={p.submitTitle ?? `${p.submitLabel ?? "Send"} (${MOD}+Enter)`} className={`pill-glass ml-1 shrink-0 !px-2.5 fs-11 disabled:opacity-50 ${phone ? "!h-11 !min-w-11" : "!h-7"}`}>
           {busy ? <Loader2 size={11} className="animate-spin" /> : (p.submitIcon ?? <Send size={11} />)} {p.submitLabel ?? "Send"}
         </button>
       </div>
@@ -103,13 +115,13 @@ export function PromptBox(p: PromptBoxProps) {
   );
 }
 
-/** Grow `el` to its content, up to `max`, then scroll inside. */
-function fit(el: HTMLTextAreaElement | null, max: number) {
+/** Grow `el` to its content, up to `max`, then scroll inside (touch / compact: only while focused). */
+function fit(el: HTMLTextAreaElement | null, max: number, focused: boolean, gated: boolean) {
   if (!el) return;
   el.style.height = "auto";
   const h = Math.min(el.scrollHeight + 2, max);
   el.style.height = `${h}px`;
-  el.style.overflowY = el.scrollHeight + 2 > max ? "auto" : "hidden";
+  el.style.overflowY = promptOverflow(el.scrollHeight + 2, max, focused, gated);
 }
 
 /** Ctrl/⌘+Enter sends; Ctrl+Shift+E opens the big editor. Everything else (Ctrl+A/C/V/X/Z/Y, plain
@@ -283,6 +295,8 @@ function HistoryMenu({ scope, className, size, onPick }: { scope: string; classN
 function ExpandedEditor(p: PromptBoxProps & { sendable: boolean; onClose: () => void; onSend: () => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [drag, setDrag] = useState(false);
+  // Android back closes the editor (the text is kept, like Esc).
+  useOverlay(true, p.onClose, "prompt-editor");
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

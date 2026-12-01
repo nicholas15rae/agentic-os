@@ -3,7 +3,7 @@ import { Bell, Building2, ClipboardCheck, MonitorSmartphone, ScrollText } from "
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
-import { isTauri, type Platform } from "@/lib/platform";
+import { isDesktopApp, type UiPlatform } from "@/lib/platform";
 
 /**
  * Operations on the shared layout system (AGENTS.md, "Everything Is Customizable"): the four tabs
@@ -16,7 +16,7 @@ export const OPERATIONS_SURFACE = "operations";
 
 type Body = React.ComponentType<WidgetProps>;
 
-const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<Body>, size: { w: number; h: number }, compactOrder: number, platforms?: Platform[]): WidgetDefinition => ({
+const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<Body>, size: { w: number; h: number }, compactOrder: number, platforms?: UiPlatform[]): WidgetDefinition => ({
   id,
   title,
   description,
@@ -35,7 +35,7 @@ const mod = () => import("@/sections/OperationsSection");
 
 export const OPERATIONS_PANELS: WidgetDefinition[] = [
   // Operations runs on the desktop app: in a browser the page is this one notice.
-  panel("op-desktop-only", "Desktop app only", "Operations runs on the desktop app.", MonitorSmartphone, async () => (await mod()).OpsDesktopNotice, { w: 12, h: 8 }, 0, ["pwa"]),
+  panel("op-desktop-only", "Desktop app only", "Operations runs on the desktop app.", MonitorSmartphone, async () => (await mod()).OpsDesktopNotice, { w: 12, h: 8 }, 0, ["mobile"]),
   panel("op-businesses", "Businesses", "Each business you run, kept apart: its cards, key numbers, edit, archive and Add business.", Building2, async () => (await mod()).OpsBusinesses, { w: 7, h: 5 }, 1, ["desktop"]),
   panel("op-review", "Review Queue", "Flagged notes, empty or half-written files and purges waiting for your yes.", ClipboardCheck, async () => {
     const [{ OpsReview }, { useOps }] = await Promise.all([mod(), import("@/features/ops/ops-store")]);
@@ -61,6 +61,6 @@ export const OPERATIONS_DEFAULT_DESKTOP: WidgetInstance[] = [
 ];
 /** Browser / phone: every Operations block is desktop-only, so the page is the notice. */
 export const OPERATIONS_DEFAULT_WEB: WidgetInstance[] = [{ instanceId: "desktop-only", widgetId: "op-desktop-only", col: 1, row: 1, w: 12, h: 8, config: {} }];
-export const OPERATIONS_DEFAULT = isTauri() ? OPERATIONS_DEFAULT_DESKTOP : OPERATIONS_DEFAULT_WEB;
+export const OPERATIONS_DEFAULT = isDesktopApp() ? OPERATIONS_DEFAULT_DESKTOP : OPERATIONS_DEFAULT_WEB;
 
 export const useOperationsLayout = surfaceStore({ surface: OPERATIONS_SURFACE, defaults: OPERATIONS_DEFAULT });

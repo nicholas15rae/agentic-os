@@ -5,7 +5,9 @@ import { getWidget } from "./registry";
 import { GRID_COLS, GRID_ROWS, activeItems, type WidgetWindow } from "./layout-store";
 import { useSurface } from "./surface-context";
 import { LOCKED_MIN_SCALE } from "./locks";
-import { frontWindow, gridItems } from "./floating";
+import { frontWindow, gridItems, windowZ } from "./floating";
+import { ScrollZone } from "./ScrollZone";
+import { useOverlay } from "@/stores/overlays";
 import { useDefaultFrame, useWidgetAnimations } from "@/features/appearance/use-tokens";
 import { STRENGTH_MAX, STRENGTH_MIN, TAP_ANIMS, TAP_LABEL, clampStrength, tapAnimOf, tapMotion } from "./tap-anim";
 import { isLockedWidget } from "./registry";
@@ -389,7 +391,8 @@ function WidgetCell({
             editing ? "ring-1 ring-amber/40" : focused ? "ring-1 ring-teal/50" : "",
           ].join(" ")}
           style={{
-            ...(compact ? (def.compactHeight ? { height: def.compactHeight } : {}) : floating ? floatStyle(inst) : { ...area(inst), ...(locked ? { zIndex: LOCKED_Z } : {}) }),
+            // Phone column: a panel's own height, capped so it never fills more than the screen under the bars.
+            ...(compact ? (def.compactHeight ? { height: def.compactHeight, maxHeight: COMPACT_MAX_H } : {}) : floating ? floatStyle(inst) : { ...area(inst), ...(locked ? { zIndex: LOCKED_Z } : {}) }),
             ...(focused ? {} : glassStyle(frame, alpha)),
             // Clicks pass through to what's under it (never a safety control; never while editing).
             ...(inst.clickThrough && floating && !editing && !locked ? { pointerEvents: "none" as const } : {}),
@@ -397,7 +400,7 @@ function WidgetCell({
         >
           <div className={`h-full ${frameless ? "" : "p-4 xl:p-5"} ${editing || focused ? "pt-11 xl:pt-11" : ""}`}>
             {/* #12: one live copy only: a widget opened larger lives in its window meanwhile. */}
-            {windowed ? <div className="grid h-full place-items-center text-xs text-ink-3">Open in a window</div> : <WidgetBody inst={inst} def={def} legible={!focused && !def.panel && restingFrame !== "solid"} />}
+            {windowed ? <div className="grid h-full place-items-center text-xs text-ink-3">Open in a window</div> : <WidgetBody inst={inst} def={def} legible={!focused && !def.panel && restingFrame !== "solid"} compact={compact} />}
           </div>
           {focused && !editing && (
             <div className="absolute right-2 top-2 z-20 flex gap-1">
@@ -416,8 +419,12 @@ function WidgetCell({
   );
 }
 
-/** The widget itself, in its look, with content zoomed down to fit its box (never up). */
-function WidgetBody({ inst, def, legible, forceFull }: { inst: WidgetInstance; def: WidgetDefinition<any>; legible: boolean; forceFull?: boolean }) {
+/**
+ * The widget itself, in its look, with content zoomed down to fit its box (never up). In the
+ * phone column (`compact`) a page panel scrolls only after a tap (ScrollZone), so a thumb drag
+ * over it scrolls the page; other widgets fit their box and never scroll inside.
+ */
+function WidgetBody({ inst, def, legible, forceFull, compact }: { inst: WidgetInstance; def: WidgetDefinition<any>; legible: boolean; forceFull?: boolean; compact?: boolean }) {
   const setConfig = useSurface().getState().setConfig;
   const setBadge = useWidgetBadges((s) => s.set);
   const look = inst.look ?? {};
@@ -475,8 +482,7 @@ function WidgetBody({ inst, def, legible, forceFull }: { inst: WidgetInstance; d
 
   const Widget = def.component;
   const size = forceFull && inst.fullSize ? inst.fullSize : { w: inst.w, h: inst.h };
-  return (
-    <div ref={outer} className="h-full w-full overflow-auto" style={{ scrollbarGutter: "stable" }}>
+  const body = (
       <div
         ref={inner}
         className={`h-full w-full ${FONT_CLASS[look.font ?? "sans"]} ${look.align ? ALIGN_CLASS[look.align] : ""} ${legible ? "legible" : ""}`}
@@ -495,6 +501,20 @@ function WidgetBody({ inst, def, legible, forceFull }: { inst: WidgetInstance; d
           </Suspense>
         </WidgetBoundary>
       </div>
+  );
+  if (compact)
+    return def.panel ? (
+      <ScrollZone innerRef={outer} className="h-full w-full" label={def.title}>
+        {body}
+      </ScrollZone>
+    ) : (
+      <div ref={outer} className="h-full w-full overflow-hidden">
+        {body}
+      </div>
+    );
+  return (
+    <div ref={outer} className="h-full w-full overflow-auto" style={{ scrollbarGutter: "stable" }}>
+      {body}
     </div>
   );
 }
@@ -754,6 +774,8 @@ function WidgetWindowFrame({ w, inst, def, phone, others = [] }: { w: WidgetWind
     else moveWindow(w.instanceId, { w: Math.max(260, d.ow + dx), h: Math.max(180, d.oh + dy) });
   };
   const up = () => (drag.current = null);
+  // Android back closes the phone's full-screen sheet (one at a time; the front one).
+  useOverlay(phone, () => closeWindow(w.instanceId), "widget-window");
   // Esc closes the front window.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -770,13 +792,13 @@ function WidgetWindowFrame({ w, inst, def, phone, others = [] }: { w: WidgetWind
       role="dialog"
       aria-label={def.title}
       className={`glass-chat fixed flex flex-col overflow-hidden ${phone ? "inset-0 rounded-none pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]" : "r-18"}`}
-      style={phone ? { zIndex: 80 } : { left: w.x, top: w.y, width: w.w, height: w.h, zIndex: 70 + w.z }}
+      style={phone ? { zIndex: 80 } : { left: w.x, top: w.y, width: w.w, height: w.h, zIndex: windowZ(w.z) }}
       onPointerDown={() => openWindow(w.instanceId)}
     >
       <div className={`flex items-center gap-2 border-b border-white/5 px-3 py-2 ${phone ? "" : "cursor-grab touch-none active:cursor-grabbing"}`} onPointerDown={phone ? undefined : down("move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <Icon size={14} className="text-teal" aria-hidden />
         <span className="label-caps text-ink-2">{def.title}</span>
-        <button onPointerDown={(e) => e.stopPropagation()} onClick={() => closeWindow(w.instanceId)} className="ml-auto grid size-7 place-items-center rounded-full text-ink-2 hover:text-ink" aria-label={`Close ${def.title}`}>
+        <button onPointerDown={(e) => e.stopPropagation()} onClick={() => closeWindow(w.instanceId)} className={`ml-auto grid ${phone ? "size-11" : "size-7"} place-items-center rounded-full text-ink-2 hover:text-ink`} aria-label={`Close ${def.title}`}>
           <X size={14} />
         </button>
       </div>
@@ -785,7 +807,7 @@ function WidgetWindowFrame({ w, inst, def, phone, others = [] }: { w: WidgetWind
           {others.map((o) => {
             const OIcon = o.def.icon;
             return (
-              <button key={o.instanceId} role="tab" aria-selected={false} onClick={() => openWindow(o.instanceId)} className="pill-glass shrink-0 !h-9 gap-1.5 fs-11">
+              <button key={o.instanceId} role="tab" aria-selected={false} onClick={() => openWindow(o.instanceId)} className="pill-glass shrink-0 !h-11 gap-1.5 fs-11">
                 <OIcon size={13} className="text-teal" aria-hidden /> {o.def.title}
               </button>
             );
@@ -819,6 +841,8 @@ const floatStyle = (i: WidgetInstance): React.CSSProperties => {
 };
 /** Safety controls are drawn above every floating panel, pinned ones included. */
 const LOCKED_Z = 40;
+/** The phone column: a panel with its own height never grows past the screen under the top and bottom bars. */
+const COMPACT_MAX_H = "calc(100dvh - 9rem)";
 
 const area = (r: Pick<WidgetInstance, "col" | "row" | "w" | "h">): React.CSSProperties => ({
   gridColumn: `${r.col} / span ${r.w}`,

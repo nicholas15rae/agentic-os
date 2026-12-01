@@ -1,23 +1,45 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useShallow } from "zustand/react/shallow";
 import { ChevronDown, ChevronUp, MicOff, Play, X } from "lucide-react";
 import { VoiceOrb } from "./VoiceOrb";
 import { useNav } from "@/stores/nav";
 import { isTauri, onNativeEvent } from "@/lib/platform";
-import { STATE_LABEL, useVoice, voiceLabel } from "./voice-store";
-import { lockedToggleStops } from "./voice-status";
+import { STATE_LABEL, useBubble, useVoice, voiceLabel } from "./voice-store";
 import { Waveform } from "./Waveform";
-import { resumeHold, startListening, stopVoice, toggleListening, voiceCaps } from "./voice-controller";
-import { JUST_LISTENING_LABEL, justListenCaption } from "./just-listen";
+import { resumeHold, startListening, stopVoice, voiceCaps } from "./voice-controller";
+import { JUST_LISTENING_LABEL } from "./just-listen";
 import { JustListenBar } from "./JustListenBar";
 import { CommandInput, MicButton, STATE_DOT, Transcript, useTonyThread } from "./VoiceParts";
 import { ListenControls } from "./ListenControls";
 import { useOsName } from "@/features/os/os-store";
 import { useToasts } from "@/features/reminders/notify";
-import { MIC_LOCKED_MSG, hydrateMic, micEnabled } from "./mic-gate";
-import { MicLockBadge, flashMicLock, useMicIndicator } from "./MicLockBadge";
+import { hydrateMic, micEnabled } from "./mic-gate";
+import { MicLockBadge, useMicIndicator } from "./MicLockBadge";
 import { isMicOff } from "./mic-indicator";
 import { safety } from "@/lib/safety";
+import { haptic } from "@/lib/haptics";
+import { launchToggle, micLockedToast } from "./voice-launch";
+import { bubbleCaption, justListenBubbleCaption } from "./caption-guard";
+import { createBubbleGesture, type BubbleGesture } from "./bubble-gesture";
+import {
+  bubbleBox,
+  bubbleToPx,
+  bubbleUnmounted,
+  canCloseBubble,
+  canMoveBubble,
+  captionPlacement,
+  clampBubble,
+  isSwipeOff,
+  measuredBottomGap,
+  orbSize,
+  pxToBubble,
+  snapToEdge,
+  type Insets,
+  type Pt,
+  type Rect,
+  type Size,
+} from "./bubble";
 
 /**
  * Persistent floating voice HUD (Gemini/Claude-style bubble), rendered once at
@@ -33,11 +55,14 @@ export function VoiceHUD() {
   // Tony's own thread (Auto, or his Agents tab) — where voice writes; never a sub-agent's.
   const tonyThread = useTonyThread();
   const micOff = isMicOff(useMicIndicator());
+  const bubbleHidden = useBubble((s) => s.hidden);
+  const pillOnScreen = useBubble((s) => s.pills > 0);
   useVoiceLaunchers();
 
-  // Minimised: the floating orb. It hides only while the docked Voice Console
-  // widget is on screen AND nothing is happening (the widget already shows it).
-  if (!expanded) return consoleVisible && state === "idle" ? null : createPortal(<FloatingOrb />, document.body);
+  // Minimised: the floating bubble. It steps aside while the docked Voice Console widget is on
+  // screen AND nothing is happening (the widget already shows it). Closed by the user, it is
+  // unmounted (never CSS-hidden), and only while the status pill is on screen as Tony's stop.
+  if (!expanded) return (consoleVisible && state === "idle") || bubbleUnmounted(bubbleHidden, pillOnScreen) ? null : createPortal(<FloatingOrb />, document.body);
 
   const body = (
       <div
@@ -105,60 +130,244 @@ export function VoiceHUD() {
   return createPortal(body, document.body);
 }
 
+/** What the bubble steers around when it snaps: safety controls, navigation, the top bar, the dock. */
+const BUBBLE_AVOID = "[data-safety],nav,header,[data-char-avoid]";
+
+/** Real bottom-anchored bars only (the phone's section nav, the desktop wallpaper reel). */
+const BOTTOM_BAR = "[data-bottom-bar]";
+
+const bottomBars = (self: Element | null): Rect[] => bubbleObstacles(self, BOTTOM_BAR);
+
+function bubbleObstacles(self: Element | null, selector = BUBBLE_AVOID): Rect[] {
+  const out: Rect[] = [];
+  for (const el of document.querySelectorAll(selector)) {
+    if (self && (self.contains(el) || el.contains(self))) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+  }
+  return out;
+}
+
+/** The viewport size, kept current on resize / rotation. */
+function useViewport(): Size {
+  const read = () => ({ w: window.innerWidth, h: window.innerHeight });
+  const [vp, setVp] = useState<Size>(read);
+  useEffect(() => {
+    const on = () => setVp(read());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return vp;
+}
+
+/** The safe-area insets (notch, gesture bar) in px, read once from a hidden probe. */
+let safeCache: Insets | null = null;
+function readSafeArea(): Insets {
+  if (safeCache) return safeCache;
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  safeCache = { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
+  probe.remove();
+  return safeCache;
+}
+
+function busyToast(name: string) {
+  useToasts.getState().push({ title: `${name} is busy`, body: `Stop ${name} first (tap the orb or the status pill), then close the bubble.`, tone: "info" });
+}
+
 /**
- * The minimised voice UI: a transparent orb anchored bottom-centre. Tap to
- * talk (tap again to finish), the chevron reopens the full panel. A one-line
- * caption floats above it while something is being heard or said.
+ * The minimised voice UI, a floating bubble (UI Phase 1 item 4). It starts bottom-centre where the
+ * orb always sat. Drag it and it snaps to the nearer side edge, clear of the safety controls, the
+ * navigation, the top bar and the dock (a haptic tick on snap); pinch it smaller or larger (its
+ * tap target never under 44 px). A tap is still exactly `launchToggle` (talk / finish / stop).
+ * Swipe it off an edge, or tap its X, to close it: only while Tony is at rest, and only while
+ * the status pill is on screen to take over as the stop (VoiceHUD then unmounts it). A one-line
+ * caption follows it, flipping side near the edges; Vault, ID and Finance lines never show.
  */
 function FloatingOrb() {
   const name = useOsName();
   const state = useVoice((s) => s.state);
   const partial = useVoice((s) => s.partial);
   const error = useVoice((s) => s.error);
-  const lastAgent = useVoice((s) => s.turns.filter((t) => t.who === "agent").at(-1)?.text);
+  const lastAgent = useVoice((s) => s.turns.filter((t) => t.who === "agent").at(-1));
   const setExpanded = useVoice((s) => s.setExpanded);
   const held = useVoice((s) => s.held);
   const justListen = useVoice((s) => s.justListen);
-  // Sit above the wallpaper reel on the Command board; elsewhere hug the bottom edge.
-  const hasDock = useNav((s) => s.section === "command");
-  const caption =
-    error ??
-    (partial ? (justListen ? `${JUST_LISTENING_LABEL} · “${partial}”` : `“${partial}”`) : justListen ? justListenCaption(justListen.parts) : held?.length ? `Holding · “${held.join(" ")}”` : state === "speaking" ? lastAgent : state !== "idle" ? STATE_LABEL[state] : null);
+  const section = useNav((s) => s.section);
+  const prefs = useBubble(useShallow((s) => ({ x: s.x, y: s.y, side: s.side, scale: s.scale })));
+  const pills = useBubble((s) => s.pills);
+  const vp = useViewport();
+  const safe = readSafeArea();
+  const self = useRef<HTMLDivElement>(null);
+
+  // Live gesture state: a drag position and a pinch scale, committed to the store on release.
+  const [drag, setDrag] = useState<Pt | null>(null);
+  const [liveScale, setLiveScale] = useState<number | null>(null);
+
+  const scale = liveScale ?? prefs.scale;
+  const box = bubbleBox(scale);
+  const orb = orbSize(scale);
+  // Sit above the bottom nav on the phone, above the wallpaper reel on the desktop Command board:
+  // measured from those bars ([data-bottom-bar] only, never a page's own header or tab row) when
+  // they are on screen, else the old fixed gaps. Keyed on the saved size, not each pinch frame.
+  const fallbackGap = vp.w >= 768 ? (section === "command" ? 84 : 12) : 72;
+  const restBox = bubbleBox(prefs.scale);
+  const [measuredGap, setMeasuredGap] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => setMeasuredGap(measuredBottomGap(bottomBars(self.current), restBox, vp, safe, -1));
+    measure();
+    // Lazily mounted bars (the dock, a page's nav) land a moment later.
+    const t = setTimeout(measure, 400);
+    return () => clearTimeout(t);
+  }, [vp.w, vp.h, section, restBox]);
+  const bottomGap = measuredGap != null && measuredGap >= 0 ? measuredGap : fallbackGap;
+  const pos = drag ?? bubbleToPx(prefs, box, vp, safe, bottomGap);
+  const side = prefs.side === "right" ? "right" : "left";
+  const place = captionPlacement(pos, box, vp);
+  const closable = canCloseBubble(state) && pills > 0;
+
+  // Every caption goes through the privacy guard, a just-listen one too.
+  const caption = justListen
+    ? justListenBubbleCaption({ error, partial, held, state, stateLabel: JUST_LISTENING_LABEL, lastAgent, section, label: JUST_LISTENING_LABEL, parts: justListen.parts })
+    : bubbleCaption({ error, partial, held, state, stateLabel: STATE_LABEL[state], lastAgent, section });
+
+  // Refs mirror the live values for the window listeners (they outlive a render).
+  const dragRef = useRef<Pt | null>(null);
+  const liveScaleRef = useRef<number | null>(null);
+  dragRef.current = drag;
+  liveScaleRef.current = liveScale;
+
+  const finish = (kind: "drag" | "pinch") => {
+    if (kind === "pinch") {
+      if (liveScaleRef.current != null) useBubble.getState().setScale(liveScaleRef.current);
+      setLiveScale(null);
+      return;
+    }
+    const at = dragRef.current ?? pos;
+    setDrag(null);
+    if (isSwipeOff(at, box, vp)) {
+      if (useBubble.getState().close()) {
+        haptic("land");
+        return;
+      }
+      busyToast(name);
+    }
+    const snapped = snapToEdge(at, box, vp, safe, bubbleObstacles(self.current));
+    useBubble.getState().place({ ...pxToBubble(snapped, vp), side: snapped.side });
+    haptic("tick");
+  };
+
+  // The gesture outlives a render: its hooks read the latest values through this ref.
+  const live = useRef({ finish, pos, scale: prefs.scale, box, vp, safe });
+  live.current = { finish, pos, scale: prefs.scale, box, vp, safe };
+  const gesture = useRef<BubbleGesture | null>(null);
+  gesture.current ??= createBubbleGesture({
+    // While Tony is busy a press on the orb is a stop (on pointerup), never a drag or a pinch.
+    isBusy: () => !canMoveBubble(useVoice.getState().state),
+    origin: () => live.current.pos,
+    scale: () => live.current.scale,
+    // Free sideways (so it can be swiped off an edge); never above or below the screen.
+    onDrag: (at) => setDrag({ x: at.x, y: clampBubble({ x: 0, y: at.y }, live.current.box, live.current.vp, live.current.safe).y }),
+    onPinchStart: () => setDrag(null),
+    onPinch: setLiveScale,
+    onFinish: (kind) => live.current.finish(kind),
+    onStop: launchToggle,
+  });
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    const g = gesture.current!;
+    const onOrb = e.target instanceof Element && !!e.target.closest("[data-bubble-orb]");
+    if (!g.down(e.pointerId, { x: e.clientX, y: e.clientY }, onOrb)) return;
+    const onMove = (ev: PointerEvent) => g.move(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const end = (ev: PointerEvent, cancelled: boolean) => {
+      if (!g.up(ev.pointerId, cancelled)) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+    };
+    const onUp = (ev: PointerEvent) => end(ev, false);
+    const onCancel = (ev: PointerEvent) => end(ev, true);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  };
+
+  // A drag, a pinch or a busy stop (already run on pointerup) may end with a pointer click on the
+  // orb: swallow it, so moving Tony never toggles him and a stop counts once. A keyboard
+  // Enter / Space click (detail 0) always reaches the orb's onClick.
+  const onClickCapture = (e: React.MouseEvent) => {
+    if (!gesture.current!.click(e.detail)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const close = () => {
+    if (useBubble.getState().close()) haptic("land");
+    else busyToast(name);
+  };
 
   return (
-    <div className={`pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-50 flex flex-col items-center gap-2 ${hasDock ? "md:bottom-[5.25rem]" : "md:bottom-3"}`}>
-      {caption && (
+    <div
+      ref={self}
+      data-voice-bubble
+      onPointerDown={onPointerDown}
+      onClickCapture={onClickCapture}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ left: pos.x, top: pos.y, width: box, height: box, touchAction: "none", WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" }}
+      className={`fixed z-50 ${drag || liveScale != null ? "" : "transition-[left,top] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"}`}
+    >
+      {caption && !drag && (
         <p
           aria-live="polite"
-          className={`glass-thin max-w-[min(520px,calc(100vw-2rem))] truncate rounded-full px-4 py-1.5 text-sm ${error ? "text-alert" : "text-ink"} animate-[cap-in_200ms_ease-out]`}
+          className={[
+            "glass-thin pointer-events-none absolute w-max max-w-[min(520px,calc(100vw-2rem))] truncate rounded-full px-4 py-1.5 text-sm animate-[cap-in_200ms_ease-out]",
+            error ? "text-alert" : "text-ink",
+            place.below ? "top-full mt-2" : "bottom-full mb-2",
+            place.align === "start" ? "left-0" : place.align === "end" ? "right-0" : "left-1/2 -translate-x-1/2",
+          ].join(" ")}
         >
           <style>{`@keyframes cap-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}`}</style>
           {caption}
         </p>
       )}
-      <div className="pointer-events-auto flex items-center">
-        <button
-          {...safety("tony-stop")}
-          onClick={launchToggle}
-          aria-label={state === "listening" ? "Finish speaking" : state === "speaking" ? "Stop speaking" : `Talk to ${name} (Ctrl+Shift+Space)`}
-          title={`Talk to ${name} · Ctrl+Shift+Space`}
-          className="relative grid size-16 place-items-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:scale-105 active:scale-95"
-        >
-          <VoiceOrb state={state} size={64} />
-          {/* Phase 2 Part D: the mic is locked off (a static red lock; the orb still opens the panel). */}
-          <MicLockBadge variant="dot" onlyWhenOff className="absolute right-1 top-1" />
-        </button>
+      <button
+        {...safety("tony-stop")}
+        data-bubble-orb
+        onClick={launchToggle}
+        aria-label={state === "listening" ? "Finish speaking" : state === "speaking" ? "Stop speaking" : `Talk to ${name} (Ctrl+Shift+Space)`}
+        title={`Talk to ${name} · Ctrl+Shift+Space · drag to move`}
+        style={{ width: box, height: box }}
+        className="relative grid place-items-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:scale-105 active:scale-95"
+      >
+        <VoiceOrb state={state} size={orb} />
+        {/* Phase 2 Part D: the mic is locked off (a static red lock; the orb still opens the panel). */}
+        <MicLockBadge variant="dot" onlyWhenOff className="absolute right-1 top-1" />
+      </button>
+      <div className={`absolute top-1/2 flex -translate-y-1/2 items-center gap-1 ${side === "right" ? "right-full mr-1 flex-row-reverse" : "left-full -ml-1"}`}>
         <button
           onClick={() => setExpanded(true)}
           aria-label="Open voice panel"
           title="Open voice panel · Ctrl+K"
-          className="glass-thin -ml-1 grid size-7 place-items-center rounded-full text-ink-2 hover:text-ink"
+          className="glass-thin relative grid size-7 place-items-center rounded-full text-ink-2 after:absolute after:-inset-2 hover:text-ink"
         >
           <ChevronUp size={14} />
         </button>
         {held && (
-          <button onClick={resumeHold} aria-label={held.length ? "Send what's held" : "Resume"} title="Resume (or say “keep going”)" className="glass-thin ml-1 flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-amber-soft hover:text-ink">
+          <button onClick={resumeHold} aria-label={held.length ? "Send what's held" : "Resume"} title="Resume (or say “keep going”)" className="glass-thin flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-amber-soft hover:text-ink">
             <Play size={11} /> {held.length ? "Send" : "Resume"}
+          </button>
+        )}
+        {closable && !held && (
+          <button
+            onClick={close}
+            aria-label="Close the bubble (the status pill stays as the stop)"
+            title="Close the bubble · tap the status pill to bring it back"
+            className="glass-thin relative grid size-6 place-items-center rounded-full text-ink-3 after:absolute after:-inset-2.5 hover:text-ink"
+          >
+            <X size={12} />
           </button>
         )}
       </div>
@@ -200,19 +409,6 @@ function LastReply() {
       {last.text}
     </p>
   );
-}
-
-/** Phase 2 Part B: a launcher pressed while the mic is locked off says so instead of opening it. */
-function micLockedToast() {
-  flashMicLock();
-  useToasts.getState().push({ title: MIC_LOCKED_MSG, body: "Unlock it with the Mic switch to talk to Tony.", tone: "info" });
-}
-
-/** A launcher press: while locked off, one that would OPEN the mic only toasts; stopping Tony
- * (speaking / thinking) still works, it never opens anything. */
-function launchToggle() {
-  if (!micEnabled() && !lockedToggleStops(useVoice.getState().state)) return micLockedToast();
-  toggleListening();
 }
 
 /** Hotkeys, the desktop global shortcut, and the PWA `?voice=1` launch. */

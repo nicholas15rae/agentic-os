@@ -1,5 +1,7 @@
 import { ShieldCheck, ShieldAlert } from "lucide-react";
 import { shortModel, useTradingAgent } from "@/features/trading/useTradingAgent";
+import { isOfflineError } from "@/lib/gateway";
+import { calmText } from "@/components/GatewayNotice";
 
 const MODE_LABEL: Record<string, string> = {
   ADVISORY: "1-week ADVISORY (paper, non-executing)",
@@ -16,7 +18,7 @@ export function TradingAgentStatusCard() {
   if (!view) {
     return (
       <section className="r-12 border border-white/[0.07] p-3 fs-12 text-ink-3" aria-label="Trading Agent status">
-        {error ? `Gateway unreachable — ${error}` : "Loading the Trading Agent…"}
+        {!error ? "Loading the Trading Agent…" : isOfflineError(error) ? calmText(false) : `Gateway error — ${error}`}
       </section>
     );
   }

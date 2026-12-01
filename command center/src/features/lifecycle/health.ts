@@ -82,3 +82,68 @@ export function healthView(h: HealthSnapshot, webview?: WebviewReach | null): He
       return base("Checking…", "bg-ink-3", "idle");
   }
 }
+
+// ── Calm connection status (UI redesign Phase 1, item 5) ─────────────────────
+
+/** What the small connection pill says. Never red: an outage is amber at most. */
+export type ConnectionKind = "checking" | "online" | "slow" | "reconnecting" | "cache" | "blocked" | "pairing";
+
+export interface ConnectionView {
+  kind: ConnectionKind;
+  label: string;
+  tone: "ok" | "warn" | "idle";
+  /** Tailwind classes for the dot (theme tokens only; no alert colour). */
+  dot: string;
+  title: string;
+  /** The gateway is not answering: a tap re-probes instead of opening the details. */
+  down: boolean;
+}
+
+export interface ConnectionInputs {
+  /** Some synced data is on screen (in memory only). */
+  hasCachedData: boolean;
+  /** `navigator.onLine` (false = this device has no network at all). */
+  browserOnline: boolean;
+  webview?: WebviewReach | null;
+  /** This phone has no gateway address yet (`needsPairing`): nothing is probed. */
+  needsPairing?: boolean;
+}
+
+/**
+ * The calm indicator. Pure.
+ * - A good probe: Online (Slow when it is slow).
+ * - One failed probe: Reconnecting (amber).
+ * - Two or more failed probes, or the browser offline: Local cache when data is on screen,
+ *   otherwise still Reconnecting (the probe keeps trying).
+ * - No gateway address yet (an unpaired phone): Pair this phone (nothing is probed).
+ */
+export function connectionView(h: HealthSnapshot, o: ConnectionInputs): ConnectionView {
+  const make = (kind: ConnectionKind, label: string, tone: ConnectionView["tone"], dot: string, title: string, down: boolean): ConnectionView => ({ kind, label, tone, dot, title, down });
+  // Not paired yet: a calm hint, never a reconnect loop against an empty address.
+  if (o.needsPairing) return make("pairing", "Pair this phone", "idle", "bg-ink-3", "No gateway address yet. Enter the desktop's gateway address and token in Settings.", false);
+  const failing = h.state === "offline" || h.state === "timed_out";
+  if (!o.browserOnline || (failing && h.consecutiveFailures >= RESET_AFTER)) {
+    const why = !o.browserOnline ? "This device is offline" : "The PC's gateway isn't answering";
+    if (o.hasCachedData) return make("cache", "Local cache", "warn", "bg-amber", `${why}. Showing the copy already on screen; reconnecting on its own.`, true);
+    return make("reconnecting", "Reconnecting", "warn", "bg-amber", `${why}. Trying again on its own; tap to try now.`, true);
+  }
+  if (h.reconnecting || failing) return make("reconnecting", "Reconnecting", "warn", "bg-amber", `Gateway missed a check${h.detail ? ` (${h.detail})` : ""}. Trying again on its own.`, true);
+  if (o.webview && !o.webview.ok && (h.state === "online" || h.state === "slow"))
+    return make("blocked", "Blocked here", "warn", "bg-amber", `Gateway is up, but this window's requests from ${o.webview.origin} fail. Usually the gateway's CORS list doesn't allow this origin.`, false);
+  if (h.state === "online") return make("online", "Online", "ok", "bg-teal", `Gateway online${h.latencyMs != null ? ` · ${h.latencyMs} ms` : ""}`, false);
+  if (h.state === "slow") return make("slow", "Slow", "warn", "bg-amber", `Gateway slow${h.latencyMs != null ? ` · ${(h.latencyMs / 1000).toFixed(1)} s` : ""}`, false);
+  return make("checking", "Checking", "idle", "bg-ink-3", "Checking the gateway…", false);
+}
+
+export const BACKOFF_BASE_MS = 5_000;
+export const BACKOFF_CAP_MS = 60_000;
+
+/** The next probe after `failures` misses in a row: 5, 10, 20, 40 s, capped at 60 s, with ±20 %
+ * jitter so a reconnect doesn't retry in lockstep. `rand` is 0..1. No failures = the normal
+ * cadence `everyMs`. Pure. */
+export function backoffMs(failures: number, everyMs: number, rand: number = Math.random()): number {
+  if (failures <= 0) return everyMs;
+  const base = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** Math.min(failures - 1, 10));
+  const jitter = 1 + (Math.max(0, Math.min(1, rand)) * 2 - 1) * 0.2;
+  return Math.min(BACKOFF_CAP_MS, Math.round(base * jitter));
+}

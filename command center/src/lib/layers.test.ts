@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { windowZ } from "@/core/widgets/floating";
 
 /**
  * Layer-stack guard (App.tsx's comment is the map). The ConfirmCard must paint above every
@@ -177,6 +178,33 @@ describe("layer stack", () => {
     expect(overlays.map((l) => l.file)).toEqual(expect.arrayContaining(["sections/AgentsSection.tsx"]));
     for (const o of overlays) {
       expect(card[0].z, `${o.file} (z-${o.z}) must sit under the ConfirmCard`).toBeGreaterThan(o.z!);
+    }
+  });
+
+  // UI redesign Phase 1: not just full-screen overlays. Any `fixed` layer at z-90 or above (a
+  // popover, a HUD, a sheet) could cover a pending card, so only the card and the toasts may be there.
+  it("nothing `fixed` sits at z-90 or above except the ConfirmCard and the Toasts", () => {
+    const high = all.filter((l) => fixedOnly(l) && l.z! >= 90).map((l) => `${l.file} (z-${l.z})`);
+    expect(high.sort()).toEqual(["components/Toasts.tsx (z-95)", "features/orchestrator/ConfirmCard.tsx (z-90)"]);
+  });
+
+  it("the Gateway quick look and the top-bar popovers sit under the card", () => {
+    const z = (file: string) => all.filter((l) => l.file === file && fixedOnly(l)).map((l) => l.z!);
+    expect(z("features/lifecycle/GatewayPopover.tsx")).toEqual([85]);
+    for (const f of ["shell/TopBarClock.tsx", "features/modes/ModePill.tsx"]) for (const v of z(f)) expect(v, f).toBeLessThan(90);
+  });
+
+  it("widget windows (inline zIndex) never reach the card, however many are open", () => {
+    for (const n of [0, 1, 5, 14, 15, 40, 1000, Number.NaN]) {
+      expect(windowZ(n)).toBeGreaterThan(70);
+      expect(windowZ(n)).toBeLessThan(90);
+    }
+    expect(windowZ(2)).toBeGreaterThan(windowZ(1));
+    // No inline zIndex literal in src reaches the card either.
+    const lit = /zIndex:\s*(\d+)/g;
+    for (const file of sources(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (let m = lit.exec(text); m; m = lit.exec(text)) expect(Number(m[1]), relative(SRC, file)).toBeLessThan(90);
     }
   });
 

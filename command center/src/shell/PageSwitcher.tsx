@@ -9,6 +9,7 @@ import { useActiveSurface } from "@/core/widgets/surface-context";
 import { useModes } from "@/features/modes/modes-store";
 import { useWallpapers } from "@/features/wallpaper/wallpaper-store";
 import { AUTO_HIDE_MS, classifySwipe, stepPage, swipeAllowedFrom } from "./page-swipe";
+import { useOverlay } from "@/stores/overlays";
 
 /**
  * Dashboard pages: one pill per page, "+ New", rename (double-click, or click the
@@ -33,6 +34,8 @@ function MobilePages() {
   const [poke, setPoke] = useState(0);
   const [flash, setFlash] = useState<{ name: string; n: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Android back closes the page list.
+  useOverlay(open, () => setOpen(false), "page-list");
 
   // Auto-hide (any touch inside the panel restarts the clock); never while renaming.
   useEffect(() => {
@@ -278,6 +281,7 @@ function PageMenu({ id }: { id: string }) {
   const modes = useModes((s) => s.modes).filter((m) => !m.is_novelty);
   const currentWallpaper = useWallpapers((s) => s.currentId);
   const L = useLayout.getState();
+  useOverlay(open, () => setOpen(false), "page-menu");
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !(e.target as HTMLElement).closest?.("[data-page-menu]") && setOpen(false);

@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { isTauri } from "@/lib/platform";
+import { isDesktopApp } from "@/lib/platform";
 import { onExtEvent, xcmd } from "@/lib/native-ext";
-import { PER_THREAD, THREADS, useVoice, type ThreadId, type VoiceTurn } from "@/features/voice/voice-store";
+import { THREADS, threadCap, useVoice, type ThreadId, type VoiceTurn } from "@/features/voice/voice-store";
 import type { TranscriptConversation, TranscriptEvent, TranscriptHead, TranscriptPage } from "./types";
 
 /**
@@ -87,8 +87,8 @@ export function cardTurn(c: TranscriptConversation): VoiceTurn {
 }
 
 /** Per thread: the time of the oldest turn the cap still keeps, when the thread is full (a turn
- * placed at or before it is evicted at once). Pure. */
-export function capCutoffs(turns: readonly Partial<Pick<VoiceTurn, "thread" | "at">>[], perThread = PER_THREAD): Partial<Record<ThreadId, number>> {
+ * placed at or before it is evicted at once). The cap is this device's (the phone keeps fewer). Pure. */
+export function capCutoffs(turns: readonly Partial<Pick<VoiceTurn, "thread" | "at">>[], perThread = threadCap()): Partial<Record<ThreadId, number>> {
   const by = new Map<ThreadId, number[]>();
   for (const t of turns) if (t.thread && typeof t.at === "number") by.set(t.thread, [...(by.get(t.thread) ?? []), t.at]);
   const out: Partial<Record<ThreadId, number>> = {};
@@ -136,25 +136,114 @@ export function syncCards(convs: readonly TranscriptConversation[]) {
   if (drop.size) useVoice.setState((s) => ({ turns: s.turns.filter((t) => !drop.has(t.id)) }));
 }
 
+// ── Memory caps (UI redesign Phase 1, item 5): an LRU of opened pages and message bodies, and a
+// bounded set of conversation summaries, so a long session doesn't grow the webview's heap. ──
+
+export const PAGE_CAP = 10;
+export const BODY_CAP = 100;
+export const CONV_CAP = 50;
+
+/** `key` moved to the most-recent end of `order`; whatever falls past `cap` is evicted. Pure. */
+export function lruTouch<K>(order: readonly K[], key: K, cap: number): { order: K[]; evicted: K[] } {
+  const next = [...order.filter((k) => k !== key), key];
+  const cut = Math.max(0, next.length - cap);
+  return { order: next.slice(cut), evicted: next.slice(0, cut) };
+}
+
+/**
+ * The cache within its caps. Pages and bodies keep only the keys `pageOrder` / `bodyOrder` still
+ * hold (the LRU). Conversations: those an open page shows (the page itself and its nested ones)
+ * always stay; of the rest, the most recently updated up to `CONV_CAP`. Pure.
+ */
+export function capTranscripts(
+  s: TranscriptState,
+  pageOrder: readonly string[],
+  bodyOrder: readonly number[],
+  caps = { pages: PAGE_CAP, bodies: BODY_CAP, convs: CONV_CAP },
+  convOrder: readonly string[] = [],
+): TranscriptState {
+  const pages = capByOrder(s.pages, pageOrder, caps.pages, String);
+  const bodies = capByOrder(s.bodies, bodyOrder, caps.bodies, Number);
+  let convs = s.convs;
+  const ids = Object.keys(convs);
+  if (ids.length > caps.convs) {
+    const pinned = new Set<string>();
+    for (const [id, p] of Object.entries(pages)) {
+      pinned.add(id);
+      p.children.forEach((c) => pinned.add(c));
+    }
+    // A card that asked for its conversation (ensureConv) ranks above age, so a visible card
+    // isn't evicted and fetched again on every event.
+    const wanted = new Map(convOrder.map((id, i) => [id, i + 1]));
+    const rest = ids.filter((id) => !pinned.has(id)).sort((a, b) => (wanted.get(b) ?? 0) - (wanted.get(a) ?? 0) || convs[b].updatedAt - convs[a].updatedAt);
+    const keep = new Set([...ids.filter((id) => pinned.has(id)), ...rest.slice(0, Math.max(0, caps.convs - pinned.size))]);
+    convs = Object.fromEntries(ids.filter((id) => keep.has(id)).map((id) => [id, s.convs[id]]));
+  }
+  if (pages === s.pages && bodies === s.bodies && convs === s.convs) return s;
+  return { ...s, pages, bodies, convs };
+}
+
+/** `rec` with at most `cap` keys: the ones `order` used most recently win; keys the order never
+ * saw count as the oldest. Unchanged (same object) when within the cap. Pure. */
+function capByOrder<K extends string | number, V>(rec: Record<K, V>, order: readonly K[], cap: number, key: (k: string) => K): Record<K, V> {
+  const have = Object.keys(rec).map(key);
+  if (have.length <= cap) return rec;
+  const known = new Set(order);
+  const ranked = [...have.filter((k) => !known.has(k)), ...order.filter((k) => have.includes(k))];
+  const keep = new Set(ranked.slice(-cap));
+  return Object.fromEntries(Object.entries(rec).filter(([k]) => keep.has(key(k)))) as Record<K, V>;
+}
+
+let pageOrder: string[] = [];
+let bodyOrder: number[] = [];
+let convOrder: string[] = [];
+
+function touchPage(convId: string) {
+  pageOrder = lruTouch(pageOrder, convId, PAGE_CAP).order;
+}
+
+function touchBody(seq: number) {
+  bodyOrder = lruTouch(bodyOrder, seq, BODY_CAP).order;
+}
+
+function touchConv(convId: string) {
+  convOrder = lruTouch(convOrder, convId, CONV_CAP).order;
+}
+
+/** Apply a change, then trim the cache to its caps. */
+function setCapped(fn: (s: TranscriptState) => TranscriptState) {
+  useTranscripts.setState((s) => capTranscripts(fn(s), pageOrder, bodyOrder, undefined, convOrder));
+}
+
+/** Test hook: forget the LRU order. */
+export function _resetTranscriptLru() {
+  pageOrder = [];
+  bodyOrder = [];
+  convOrder = [];
+}
+
 function onEvent(ev: TranscriptEvent) {
-  useTranscripts.setState((s) => applyTranscriptEvent(s, ev));
+  setCapped((s) => applyTranscriptEvent(s, ev));
   const c = useTranscripts.getState().convs[ev?.conv?.convId];
   if (c) syncCards([c]);
 }
 
 const missing = new Set<string>();
+const MISSING_CAP = 200;
 const fetching = new Set<string>();
 
 /** A card whose conversation isn't cached (older than the newest roots `hydrateTranscripts`
  * loads): fetch just that conversation's summary, once (a pruned one stays a plain line). */
 export async function ensureConv(convId: string): Promise<void> {
-  if (!isTauri() || !convId || useTranscripts.getState().convs[convId] || missing.has(convId) || fetching.has(convId)) return;
+  if (!isDesktopApp() || !convId || useTranscripts.getState().convs[convId] || missing.has(convId) || fetching.has(convId)) return;
   fetching.add(convId);
+  touchConv(convId);
   try {
     const page = await xcmd("transcript_get", { conv_id: convId, limit: 1 });
-    useTranscripts.setState((s) => (s.convs[convId] ? s : { convs: { ...s.convs, [convId]: page.conv } }));
+    setCapped((s) => (s.convs[convId] ? s : { ...s, convs: { ...s.convs, [convId]: page.conv } }));
   } catch {
     missing.add(convId);
+    if (missing.size > MISSING_CAP) missing.delete(missing.values().next().value as string);
   } finally {
     fetching.delete(convId);
   }
@@ -162,11 +251,12 @@ export async function ensureConv(convId: string): Promise<void> {
 
 /** Load (or reload) a conversation's first page. */
 export async function loadPage(convId: string): Promise<void> {
-  if (!isTauri()) return;
-  useTranscripts.setState((s) => ({ pages: { ...s.pages, [convId]: { ...(s.pages[convId] ?? { messages: [], children: [], more: false, loaded: false }), loading: true, error: undefined } } }));
+  if (!isDesktopApp()) return;
+  touchPage(convId);
+  setCapped((s) => ({ ...s, pages: { ...s.pages, [convId]: { ...(s.pages[convId] ?? { messages: [], children: [], more: false, loaded: false }), loading: true, error: undefined } } }));
   try {
     const page = await xcmd("transcript_get", { conv_id: convId });
-    useTranscripts.setState((s) => applyPage(s, page, false));
+    setCapped((s) => applyPage(s, page, false));
   } catch (e) {
     useTranscripts.setState((s) => ({ pages: { ...s.pages, [convId]: { ...(s.pages[convId] ?? { messages: [], children: [], more: false, loaded: false }), loading: false, error: String(e) } } }));
   }
@@ -176,10 +266,11 @@ export async function loadPage(convId: string): Promise<void> {
 export async function loadMore(convId: string): Promise<void> {
   const p = useTranscripts.getState().pages[convId];
   const last = p?.messages[p.messages.length - 1];
-  if (!isTauri() || !p?.loaded || !last) return;
+  if (!isDesktopApp() || !p?.loaded || !last) return;
+  touchPage(convId);
   try {
     const page = await xcmd("transcript_get", { conv_id: convId, after_seq: last.seq });
-    useTranscripts.setState((s) => applyPage(s, page, true));
+    setCapped((s) => applyPage(s, page, true));
   } catch {
     /* the button stays; a retry is one click */
   }
@@ -188,11 +279,15 @@ export async function loadMore(convId: string): Promise<void> {
 /** One message's full body (cached). */
 export async function loadBody(seq: number): Promise<string | null> {
   const have = useTranscripts.getState().bodies[seq];
-  if (have !== undefined) return have;
-  if (!isTauri()) return null;
+  if (have !== undefined) {
+    touchBody(seq);
+    return have;
+  }
+  if (!isDesktopApp()) return null;
   try {
     const m = await xcmd("transcript_message", { seq });
-    useTranscripts.setState((s) => ({ bodies: { ...s.bodies, [seq]: m.body } }));
+    touchBody(seq);
+    setCapped((s) => ({ ...s, bodies: { ...s.bodies, [seq]: m.body } }));
     return m.body;
   } catch {
     return null;
@@ -202,19 +297,20 @@ export async function loadBody(seq: number): Promise<string | null> {
 /** Rebuild from Rust's persisted rows (startup, a webview reload). */
 export async function hydrateTranscripts(): Promise<void> {
   const list = await xcmd("transcript_conversations", { limit: 50, roots_only: true });
-  useTranscripts.setState((s) => {
+  setCapped((s) => {
     const convs = { ...s.convs };
     for (const c of list) if (!convs[c.convId] || convs[c.convId].updatedAt < c.updatedAt) convs[c.convId] = c;
-    return { convs };
+    return { ...s, convs };
   });
   syncCards(list);
 }
 
 let started = false;
 /** Desktop: listen first, then rebuild from the store (an event that lands meanwhile is merged,
- * not lost). Phone: nothing (its mirrored card turns render as plain lines). */
+ * not lost). Phone (the Android app and the browser): nothing; there is no transcripts.db there,
+ * and its mirrored card turns render as plain lines. */
 export function startTranscriptFeed() {
-  if (started || !isTauri()) return;
+  if (started || !isDesktopApp()) return;
   started = true;
   void onExtEvent<TranscriptEvent>("agent-transcript", onEvent).then(() => hydrateTranscripts().catch(() => undefined));
 }

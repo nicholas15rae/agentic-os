@@ -1,7 +1,37 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { headerSubtitle, lockedToggleStops, toggleAction } from "./voice-status";
+import { headerSubtitle, lockedToggleStops, pillLabel, pillSubtitle, toggleAction } from "./voice-status";
+import type { VoiceState } from "./voice-store";
+
+const ALL: VoiceState[] = ["idle", "listening", "transcribing", "thinking", "confirming", "speaking", "holding", "error"];
+
+describe("pillLabel (status pill, UI Phase 1 item 3)", () => {
+  it("a locked mic always reads Mic off, whatever Tony is doing", () => {
+    for (const s of ALL) expect(pillLabel(s, true)).toBe("Mic off");
+  });
+
+  it("error and idle rest at Standby", () => {
+    expect(pillLabel("idle", false)).toBe("Standby");
+    expect(pillLabel("error", false)).toBe("Standby");
+  });
+
+  it("thinking, transcribing and confirming read Thinking", () => {
+    for (const s of ["thinking", "transcribing", "confirming"] as const) expect(pillLabel(s, false)).toBe("Thinking");
+  });
+
+  it("listening, speaking and holding say so", () => {
+    expect(pillLabel("listening", false)).toBe("Listening");
+    expect(pillLabel("speaking", false)).toBe("Speaking");
+    expect(pillLabel("holding", false)).toBe("Holding");
+  });
+
+  it("pillSubtitle drops a trailing ACTIVE and keeps custom subtitles", () => {
+    expect(pillSubtitle("TONY ACTIVE")).toBe("TONY");
+    expect(pillSubtitle("ONLINE")).toBe("ONLINE");
+    expect(pillSubtitle("ACTIVE")).toBe("");
+  });
+});
 
 describe("lockedToggleStops (mic locked off, fix pass)", () => {
   it("the hotkey / mic button can still stop Tony; from rest it never opens a listen", () => {

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { RotateCcw, Settings2 } from "lucide-react";
 import type { WidgetProps } from "@/core/widgets/types";
 import { WidgetHeader } from "@/components/WidgetHeader";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { Segmented } from "@/components/segmented";
 import { useModes, type OverridePatch } from "@/features/modes/modes-store";
 import { ModeIcon } from "@/features/modes/ModeIcon";
@@ -136,7 +137,8 @@ export function ModePanelView({ modes, activeId, effective, overrides, gabagoolO
         </div>
       )}
 
-      {error && <p className="fs-11 text-alert">{error}</p>}
+      {/* Connectivity only (no answer / timed out): one calm muted line; real errors stay red. */}
+      <GatewayNotice error={error} />
       <p aria-live="polite" className="fs-10 text-ink-3">
         Applies from Tony's next turn
       </p>

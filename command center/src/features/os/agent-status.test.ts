@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Part 6 status on demand: the parse (it beats the router's Named routing), the templates, and the
  * handler (a store read: `task_status` / `task_get` only — never `os_turn`, never a model).
  */
-const h = vi.hoisted(() => ({ cmd: vi.fn(), gateway: vi.fn(), tauri: true, patch: vi.fn(), cfg: null as null | { feedback: { sensitivity: number; narrationEngine: string } }, runs: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({ cmd: vi.fn(), gateway: vi.fn(), tauri: true, android: false, patch: vi.fn(), cfg: null as null | { feedback: { sensitivity: number; narrationEngine: string } }, runs: {} as Record<string, unknown> }));
 
-vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => h.tauri, onNativeEvent: async () => () => undefined }));
+vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => h.tauri, isDesktopApp: () => h.tauri && !h.android, onNativeEvent: async () => () => undefined }));
 vi.mock("@/lib/gateway", () => ({ gateway: h.gateway }));
 vi.mock("@/lib/cc-api", () => ({ collections: { snapshot: () => [] } }));
 vi.mock("@/stores/nav", () => ({ useNav: { getState: () => ({ section: "command", go: vi.fn() }) } }));
@@ -32,6 +32,7 @@ beforeEach(() => {
   h.gateway.mockReset();
   h.patch.mockReset();
   h.tauri = true;
+  h.android = false;
   h.cfg = null;
   h.runs = {};
 });
@@ -170,6 +171,26 @@ describe("agentStatusAction — a store read, never a model", () => {
     const own = await agentStatusAction({ kind: "agent-status", agent: "coder", addressed: true });
     expect(own).toEqual({ reply: "Two files written.", agent: "coder" });
     expect(h.cmd).not.toHaveBeenCalled();
+  });
+
+  it("Android app (Tauri, not the desktop): the gateway mirror, never phone-local Rust", async () => {
+    h.android = true;
+    h.gateway.mockResolvedValue({ items: [task({ updated_at: Date.now() - 5000 })] });
+    const r = await agentStatusAction({ kind: "agent-status", agent: "coder" });
+    expect(r?.reply).toMatch(/with the Coder/);
+    expect(h.gateway).toHaveBeenCalledWith("/api/tasks?limit=50");
+    expect(h.cmd).not.toHaveBeenCalled();
+  });
+
+  it("Android app: model switching, dev queue, Claude fixes and narration say they're on the desktop and run nothing local", async () => {
+    h.android = true;
+    h.cfg = { feedback: { sensitivity: 1, narrationEngine: "auto" } };
+    expect((await runOsIntent({ kind: "model", query: "qwen" }))?.reply).toBe("Model switching is on the desktop.");
+    expect((await runOsIntent({ kind: "dev-task", taskKind: "fix", title: "x" }))?.reply).toMatch(/desktop app/);
+    expect((await runOsIntent({ kind: "dev-fix-dispatch", query: "mic" }))?.reply).toMatch(/desktop app/);
+    expect((await runOsIntent({ kind: "narration", level: 0 }))?.reply).toMatch(/desktop app/);
+    expect(h.cmd).not.toHaveBeenCalled();
+    expect(h.patch).not.toHaveBeenCalled();
   });
 
   it("phone addressed lines mirror the desktop rules (pure)", () => {

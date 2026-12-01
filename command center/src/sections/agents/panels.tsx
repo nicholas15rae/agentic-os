@@ -3,7 +3,7 @@ import { Inbox, Library, MessagesSquare, PanelTop } from "lucide-react";
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
-import { isTauri, type Platform } from "@/lib/platform";
+import { isDesktopApp, type UiPlatform } from "@/lib/platform";
 
 /**
  * The Agents page on the shared layout system (AGENTS.md, "Everything Is Customizable"): thread
@@ -11,7 +11,7 @@ import { isTauri, type Platform } from "@/lib/platform";
  */
 export const AGENTS_SURFACE = "agents";
 
-const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: { w: number; h: number }, compactOrder: number, platforms?: Platform[]): WidgetDefinition => ({
+const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<React.ComponentType<WidgetProps>>, size: { w: number; h: number }, compactOrder: number, platforms?: UiPlatform[]): WidgetDefinition => ({
   id,
   title,
   description,
@@ -30,7 +30,8 @@ const mod = () => import("@/sections/AgentsSection");
 
 export const AGENTS_PANELS: WidgetDefinition[] = [
   panel("ag-threads", "Threads", "The conversation tabs (frozen agents grouped), routing switches, help desk and Clear.", PanelTop, async () => (await mod()).AgentThreadsBar, { w: 12, h: 2 }, 1),
-  { ...panel("ag-chat", "Conversation", "The selected thread: transcript, mic and message box.", MessagesSquare, async () => (await mod()).AgentChat, { w: 8, h: 6 }, 2), compactHeight: "calc(100dvh - 15rem)" },
+  // Phone: tall enough to read, short enough that the page still scrolls past it (UI redesign Phase 1).
+  { ...panel("ag-chat", "Conversation", "The selected thread: transcript, mic and message box.", MessagesSquare, async () => (await mod()).AgentChat, { w: 8, h: 6 }, 2), compactHeight: "max(320px, 55dvh)" },
   panel("ag-reports", "Agent reports", "Reports from the selected agent (every agent's on Auto-route), unread first.", Inbox, async () => {
     const { AgentReports } = await mod();
     return function AgentReportsPanel(p: WidgetProps) {
@@ -54,6 +55,7 @@ export const AGENTS_DEFAULT_WEB: WidgetInstance[] = [
   { instanceId: "chat", widgetId: "ag-chat", col: 1, row: 3, w: 8, h: 6, config: {} },
   { instanceId: "reports", widgetId: "ag-reports", col: 9, row: 3, w: 4, h: 6, config: {} },
 ];
-export const AGENTS_DEFAULT = isTauri() ? AGENTS_DEFAULT_DESKTOP : AGENTS_DEFAULT_WEB;
+// The Android app gets the web template: the library is desktop-only (isDesktopApp, not isTauri).
+export const AGENTS_DEFAULT = isDesktopApp() ? AGENTS_DEFAULT_DESKTOP : AGENTS_DEFAULT_WEB;
 
 export const useAgentsLayout = surfaceStore({ surface: AGENTS_SURFACE, defaults: AGENTS_DEFAULT });

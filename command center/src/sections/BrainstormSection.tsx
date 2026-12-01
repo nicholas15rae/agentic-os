@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BellPlus, CheckSquare, Clapperboard, ClipboardCheck, FlaskConical, Hand, Loader2, Mic, Play, Plus, RotateCcw, Scissors, Search, Send, Sparkles, Square, Trash2 } from "lucide-react";
 import { Card, Empty, Input } from "@/components/ui";
 import { collections, type Item } from "@/lib/cc-api";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { useBrainstorm, type BrainstormNote } from "@/features/brainstorm/capture";
 import { useTalk } from "@/features/brainstorm/talk";
 import { useBrainSession, useSessionMode } from "@/features/brainstorm/session";
@@ -60,7 +61,7 @@ export function BrainstormNotesPanel() {
           <Plus size={15} />
         </button>
       </div>
-      {error && <p className="mb-2 fs-11 text-alert">Gateway: {error}</p>}
+      <GatewayNotice error={error} hasData={items.length > 0} label="Gateway" className="mb-2" />
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <button
           type="button"

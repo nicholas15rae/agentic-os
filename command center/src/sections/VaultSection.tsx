@@ -4,7 +4,7 @@ import { Card, Chip, Field, Input, Stat } from "@/components/ui";
 import { backupSummary, cc, type BackupList, type CcConfig, type Collection } from "@/lib/cc-api";
 import { gateway } from "@/lib/gateway";
 import { useNav } from "@/stores/nav";
-import { cmd, isTauri, type PipelinesSettings, type SyncResult } from "@/lib/platform";
+import { cmd, isDesktopApp, type PipelinesSettings, type SyncResult } from "@/lib/platform";
 import { MemoryLifecycleCard } from "@/sections/settings/MemorySettings";
 import { useOs } from "@/features/os/os-store";
 import { LayoutSurface } from "@/core/widgets/LayoutSurface";
@@ -57,7 +57,7 @@ export function VaultSearchPanel() {
       title="Vault search"
       hint="Brainstorms (transcripts, summaries, tags), scripts & auditions, jobs, documents, ideas, prototypes, and your receipts, invoices and cheques are embedded locally — ask in plain language. Falls back to keyword search if no embedding model is loaded."
     >
-      {isTauri() && <VaultPasswordBanner />}
+      {isDesktopApp() && <VaultPasswordBanner />}
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -126,7 +126,7 @@ export function VaultResultsPanel({ setBadge }: WidgetProps) {
 export function VaultMemoryPanel() {
   const ready = useOs((s) => !!s.cfg);
   const error = useOs((s) => s.error);
-  if (!isTauri()) return null;
+  if (!isDesktopApp()) return null;
   return (
     <>
       <VaultChecklistCard />
@@ -156,7 +156,7 @@ export function BackupCard() {
   const [drive, setDrive] = useState<{ settings: PipelinesSettings; last: SyncResult | null } | null>(null);
 
   const load = async () => {
-    if (isTauri()) {
+    if (isDesktopApp()) {
       // Saved settings + the last recorded sync only: no n8n poll, no network.
       void Promise.all([cmd("pipelines_settings"), cmd("pipelines_last_sync").catch(() => null)])
         .then(([settings, last]) => setDrive({ settings, last }))
@@ -305,7 +305,7 @@ export function BackupCard() {
         </div>
       )}
       {cfg && <MirrorsPanel cfg={cfg} list={list} busy={busy} setBusy={setBusy} setMsg={setMsg} onSaved={setCfg} reload={load} />}
-      {isTauri() && <OffsitePanel drive={driveState} />}
+      {isDesktopApp() && <OffsitePanel drive={driveState} />}
       {msg && <p className="mt-3 break-all text-xs text-ink-2">{msg}</p>}
       {list && list.backups.length > 0 && (
         <ul className="mt-4 max-h-56 space-y-1 overflow-y-auto font-mono fs-12">

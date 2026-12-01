@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { cmd, isTauri, onNativeEvent, type AgentEvent, type PipelineStepEvent, type TaskEnvelope, type TaskStatus } from "@/lib/platform";
+import { cmd, isDesktopApp, onNativeEvent, type AgentEvent, type PipelineStepEvent, type TaskEnvelope, type TaskStatus } from "@/lib/platform";
 import { gateway } from "@/lib/gateway";
+import { isGatewayDown } from "@/features/lifecycle/health-store";
 import { useVoice, THREADS, type ThreadId } from "@/features/voice/voice-store";
 import { useToasts } from "@/features/reminders/notify";
 import { feedbackLevel, narrates } from "@/features/voice/narrator";
@@ -252,7 +253,7 @@ interface TaskExtras {
  * announced. Best-effort. */
 async function refreshTask(taskId: string): Promise<TaskExtras> {
   const none: TaskExtras = { source: null, blockers: [] };
-  if (!isTauri()) return none;
+  if (!isDesktopApp()) return none;
   try {
     const t = await cmd("task_get", { task_id: taskId });
     const fresh = runFromTask(t);
@@ -387,7 +388,7 @@ async function attachCard(taskId: string) {
 /** Desktop + phone: replay the agent events emitted before this webview listened (app startup,
  * a reload): the "Interrupted by a restart; resuming…" rows and anything else from that gap. */
 export async function replayMissed() {
-  if (!isTauri()) return;
+  if (!isDesktopApp()) return;
   let after = 0;
   try {
     const saved = JSON.parse(sessionStorage.getItem("cc.events.seen") ?? "null") as { boot: number; seq: number } | null;
@@ -421,7 +422,7 @@ const PIPELINE_QUEUED = (title: string) => `Queued “${title}”. The Prompter'
  * through the calm-error path): it never says "Queued" before the task exists. Phone: waits for
  * the desktop's answer like a build `task` does. */
 export async function runPipeline(ideaId: string, title: string, thread: ThreadId): Promise<string> {
-  if (!isTauri()) {
+  if (!isDesktopApp()) {
     const { queueDesktopItem } = await import("@/features/dispatcher/dispatch");
     const r = await queueDesktopItem("pipeline", { ideaId }, { capMs: 30_000 });
     if (!r) return `Sent “${title}” to the desktop. It gets queued once the app picks it up.`;
@@ -481,6 +482,8 @@ export function mergeRuns(base: Pick<PipelineStore, "runs" | "recent">, live: Pi
  * the last poll is looked up once and its outcome posted to the phone's Tony thread (the phone has
  * no agent-event feed: a phone-started build used to finish without a word there). */
 export async function pollMirror() {
+  // Hidden, or the gateway is down: skip this tick (the next one, or the reconnect, catches up).
+  if ((typeof document !== "undefined" && document.hidden) || isGatewayDown()) return;
   const r = await gateway<{ items: TaskLike[] }>("/api/tasks?active=1");
   const before = usePipelines.getState().runs;
   const next = hydrateRuns(r.items ?? []).runs;
@@ -490,9 +493,21 @@ export async function pollMirror() {
     const line = t ? mirrorOutcomeLine(t) : null;
     if (line) {
       useVoice.getState().pushTurn({ who: "agent", from: "os", thread: "general", text: line, taskId: id, tone: t?.status === "failed" ? "warn" : undefined });
-      usePipelines.setState((s) => ({ recent: { ...s.recent, [id]: runFromTask(t!) } }));
+      usePipelines.setState((s) => ({ recent: capRecent({ ...s.recent, [id]: runFromTask(t!) }) }));
     }
   }
+}
+
+/** The newest RECENT_CAP finished runs (by `at`). Pure. */
+export function capRecent(recent: Record<string, PipelineRun>, cap = RECENT_CAP): Record<string, PipelineRun> {
+  const rows = Object.values(recent);
+  if (rows.length <= cap) return recent;
+  return Object.fromEntries(
+    rows
+      .sort((a, b) => a.at - b.at)
+      .slice(-cap)
+      .map((r) => [r.id, r]),
+  );
 }
 
 /** The phone's line for a build that finished on the desktop (null while it's still open). Pure. */
@@ -523,11 +538,15 @@ export function ideaAction(status: string, live: boolean, hasTask: boolean): "ru
 }
 
 let started = false;
-/** Desktop: hydrate + listen to Rust. Phone: poll the gateway's task mirror. */
+let mirrorTimer: ReturnType<typeof setInterval> | undefined;
+export const MIRROR_POLL_MS = 5000;
+
+/** Desktop: hydrate + listen to Rust. Phone (the Android app and the browser): poll the
+ * gateway's task mirror (it skips while hidden or the gateway is down). */
 export function startPipelineFeed() {
   if (started) return;
   started = true;
-  if (isTauri()) {
+  if (isDesktopApp()) {
     void hydrateFromStore().catch(() => undefined);
     // Listen first, then replay what was emitted before the listener existed (deduped by seq).
     void onNativeEvent<AgentEvent>("agent-event", onLiveEvent).then(() => replayMissed());
@@ -535,5 +554,12 @@ export function startPipelineFeed() {
     return;
   }
   void pollMirror().catch(() => undefined);
-  setInterval(() => void pollMirror().catch(() => undefined), 5000);
+  mirrorTimer = setInterval(() => void pollMirror().catch(() => undefined), MIRROR_POLL_MS);
+}
+
+/** Stop the phone's mirror poll (tests, a future teardown). Safe to call twice. */
+export function stopPipelineFeed() {
+  clearInterval(mirrorTimer);
+  mirrorTimer = undefined;
+  started = false;
 }

@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => h.tauri }));
+vi.mock("@/lib/platform", () => ({ cmd: h.cmd, isTauri: () => h.tauri, isDesktopApp: () => h.tauri }));
 vi.mock("@/stores/settings", () => ({
   isDesktopApp: () => h.tauri,
   isAndroidApp: () => false, useSettings: { getState: () => ({ osName: "Tony" }) } }));

@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Filter, Lock } from "lucide-react";
 import { Card, Stat, money } from "@/components/ui";
-import { useCollection } from "@/lib/cc-api";
+import { hasCachedData, useCollection } from "@/lib/cc-api";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { invoiceTotals, receiptItc, type Check, type Commission, type Goal, type Income, type Invoice, type Pending, type Receipt } from "@/features/finance/types";
 import { useSettings } from "@/stores/settings";
 import { ReadOnlyBanner } from "@/features/security/ReadOnlyBanner";
@@ -119,7 +120,9 @@ export function FinanceStats() {
   const { currency, error, q, incMonth, incYtd, collectedQ, itcQ, expensesYtd, outstanding, overdue, net } = useOverview();
   return (
     <div className="space-y-4">
-      {error && <p className="text-sm text-alert">Gateway unreachable — finance data lives there: {error}</p>}
+      <GatewayNotice error={error} hasData={hasCachedData()}>
+        <p className="text-sm text-alert">Gateway error — finance data lives there: {error}</p>
+      </GatewayNotice>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Income this month" value={money(incMonth, currency)} tone="teal" />
         <Stat label="Income YTD" value={money(incYtd, currency)} sub={`Expenses ${money(expensesYtd, currency)}`} />

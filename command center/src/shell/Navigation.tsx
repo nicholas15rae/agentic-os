@@ -7,6 +7,7 @@ import { useOps } from "@/features/ops/ops-store";
 import { LifecycleRail } from "@/features/lifecycle/LifecycleRail";
 import { MyAppsRail, MyAppsSheet } from "@/features/myapps/MyAppsRail";
 import { useQuickSwitch } from "./QuickSwitcher";
+import { useOverlay } from "@/stores/overlays";
 
 /** The sections in Nic's order, without the hidden ones (Settings → Appearance → Navigation). */
 function useSections() {
@@ -116,6 +117,8 @@ export function MobileTabs() {
   const rest = sections.filter((s) => !primary.includes(s));
   const inRest = section === "app" || rest.some((s) => s.id === section);
   const qs = useQuickSwitch();
+  // Android back closes the More sheet first.
+  useOverlay(more, () => setMore(false), "more-sheet");
   return (
     <>
       {more && (
@@ -157,6 +160,7 @@ export function MobileTabs() {
       )}
       <nav
         aria-label="Sections"
+        data-bottom-bar
         data-quick-switch-bar
         data-no-swipe
         className="glass-thin fixed inset-x-0 bottom-0 z-40 flex touch-none select-none justify-around border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] [-webkit-touch-callout:none] md:hidden"

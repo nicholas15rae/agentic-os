@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deepMergeDefaults, MEDIA_DUCK_DEFAULTS, migrateSettings, useSettings } from "./settings";
+import { deepMergeDefaults, MEDIA_DUCK_DEFAULTS, migrateSettings, needsPairing, phoneGatewayAfterLoad, phoneGatewayDefault, useSettings } from "./settings";
 
 describe("deepMergeDefaults", () => {
   const defaults = {
@@ -152,5 +152,28 @@ describe("just listen settings (fix list 3b)", () => {
     const mine = deepMergeDefaults({ justListen: { endCues: ["over and out"] } } as never, fresh);
     expect(mine.justListen).toMatchObject({ enabled: true, endCues: ["over and out"], maxMinutes: 15 });
     expect(mine.justListen.triggers).toEqual(fresh.justListen.triggers);
+  });
+});
+
+describe("phone gateway: no compiled-in mesh IP", () => {
+  it("the build-time address is used only when it is an http(s) URL", () => {
+    expect(phoneGatewayDefault(undefined)).toBe("");
+    expect(phoneGatewayDefault("")).toBe("");
+    expect(phoneGatewayDefault("not a url")).toBe("");
+    expect(phoneGatewayDefault(" https://10.0.0.5:8443 ")).toBe("https://10.0.0.5:8443");
+  });
+
+  it("a paired (saved) gateway is kept; loopback or junk falls back to the build address or Pair this phone", () => {
+    expect(phoneGatewayAfterLoad("https://10.0.0.5:8443", "")).toBe("https://10.0.0.5:8443");
+    expect(phoneGatewayAfterLoad("http://127.0.0.1:8080", "")).toBe("");
+    expect(phoneGatewayAfterLoad("abc123-token", "https://10.0.0.9:8443")).toBe("https://10.0.0.9:8443");
+    expect(needsPairing("")).toBe(true);
+    expect(needsPairing("https://10.0.0.5:8443")).toBe(false);
+  });
+
+  it("the source has no hardcoded NetBird address", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./settings.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/100\.\d+\.\d+\.\d+/);
   });
 });

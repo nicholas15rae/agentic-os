@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { isTauri, native } from "@/lib/platform";
+import { isDesktopApp, native } from "@/lib/platform";
 import type { DiagCommands, DiagEvents, DiagReport, DiagStore, LiveStatus, PolicyView, ProbeEvent, ProbeNode, RunSummary } from "./diagnostics.contract";
 import { canSwitchMode, drawStagger, isMissingCommand, modeOf, nextModeSync, PRESETS, type Preset } from "./diagnostics-model";
 import { syncLiveObserver } from "./live-observer";
@@ -126,7 +126,7 @@ export const useDiag = create<DiagStore>((set, get) => {
     },
     async pulse() {
       clearLoop();
-      if (!isTauri()) return set({ error: "Probes need the desktop engine." });
+      if (!isDesktopApp()) return set({ error: "Probes need the desktop engine." });
       const { selected, intensity, status } = get();
       if (status === "running") return;
       if (!selected.length) return set({ error: "Pick at least one node." });
@@ -155,7 +155,7 @@ export const useDiag = create<DiagStore>((set, get) => {
     async abort() {
       clearLoop();
       set({ loop: { ...get().loop, on: false } });
-      if (!isTauri()) return;
+      if (!isDesktopApp()) return;
       try {
         await dcmd("diag_abort", { runId: get().runId });
       } catch (e) {
@@ -170,7 +170,7 @@ export const useDiag = create<DiagStore>((set, get) => {
     dir: null,
     schedule: null,
     async hydrate() {
-      if (!isTauri()) return;
+      if (!isDesktopApp()) return;
       try {
         await listen();
         // [v3] Live + policy load on their own: a failure here never hides the reports.
@@ -204,7 +204,7 @@ export const useDiag = create<DiagStore>((set, get) => {
     liveBusy: false,
     policy: null,
     async setLive(on) {
-      if (!isTauri()) return set({ error: "Live Observer needs the desktop engine." });
+      if (!isDesktopApp()) return set({ error: "Live Observer needs the desktop engine." });
       if (get().liveBusy) return;
       set({ liveBusy: true });
       try {
@@ -218,7 +218,7 @@ export const useDiag = create<DiagStore>((set, get) => {
       }
     },
     async refreshLive() {
-      if (!isTauri()) return;
+      if (!isDesktopApp()) return;
       try {
         applyLive(await dcmd("live_status", {}));
       } catch {
@@ -226,7 +226,7 @@ export const useDiag = create<DiagStore>((set, get) => {
       }
     },
     async refreshPolicy() {
-      if (!isTauri()) return;
+      if (!isDesktopApp()) return;
       try {
         applyPolicy(await dcmd("policy_get", {}));
       } catch (e) {
@@ -235,7 +235,7 @@ export const useDiag = create<DiagStore>((set, get) => {
     },
     modeSync: { state: "idle", target: null, error: null },
     async setMode(mode) {
-      if (!isTauri() || get().modeSync.state === "applying") return;
+      if (!isDesktopApp() || get().modeSync.state === "applying") return;
       const cur = get().policy;
       if (cur && !canSwitchMode(cur)) {
         // A pre-v4 build: don't attempt a switch it can't make.

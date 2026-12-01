@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { CandlestickChart, Cloud, Cpu, FlaskConical, Languages, Layers, Lock, MessagesSquare, MicOff, Network, Phone, ShieldCheck, ShieldOff, X } from "lucide-react";
 import { gateway } from "@/lib/gateway";
 import { cc, type MarketData } from "@/lib/cc-api";
-import { cmd, isTauri, type ComputeMode } from "@/lib/platform";
+import { cmd, isDesktopApp, isTauri, type ComputeMode } from "@/lib/platform";
+import { isGatewayDown, onGatewayBack } from "@/features/lifecycle/health-store";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { useOs, useOsName } from "@/features/os/os-store";
 import { useVoice, type ThreadId } from "@/features/voice/voice-store";
 import { CommandInput, MicButton, STATE_DOT, Transcript } from "@/features/voice/VoiceParts";
@@ -49,6 +51,19 @@ const TABS: { id: Tab; label: string; icon: typeof Phone }[] = [
 ];
 
 
+/*
+ * isTauri → isDesktopApp sweep (UI Phase 1 fix 14): deliberately left as isTauri() here. Every
+ * remaining use is one of: the HUD send path that carries the kill switch and compute mode (send,
+ * and the status / mode mirror that must stay on the same side as that send: useStatus,
+ * useHudModes); a mic item (hudMicChips, deskMicOff, LOCK DESKTOP MIC); or the MESH LOCKED / OPEN
+ * privacy indicator, where the Android app counts as on the mesh. None is display-only, and a swap
+ * would split the Android app between the local and the mirrored path. The meshPath poll and the
+ * candles fetch already use isDesktopApp().
+ */
+
+/** HUD background polls pause while the app is hidden or the gateway is down. */
+export const hudPollPaused = (): boolean => (typeof document !== "undefined" && document.hidden) || isGatewayDown();
+
 function useStatus() {
   const desktopCfg = useOs((s) => s.cfg);
   const [remote, setRemote] = useState<OsStatus | null>(null);
@@ -56,8 +71,14 @@ function useStatus() {
   useEffect(() => {
     if (isTauri()) return;
     load();
-    const iv = setInterval(load, 10_000);
-    return () => clearInterval(iv);
+    // Background refresh skips while hidden or the gateway is down; a send's confirm reload and
+    // the reconnect below still run.
+    const iv = setInterval(() => !hudPollPaused() && load(), 10_000);
+    const offBack = onGatewayBack(load);
+    return () => {
+      clearInterval(iv);
+      offBack();
+    };
   }, [load]);
   const status: OsStatus | null = desktopCfg ? { computeMode: desktopCfg.compute.mode, privacy: desktopCfg.privacy, scheduler: desktopCfg.scheduler, runtime: remote?.runtime } : remote;
   // Phone: the voice controller's Tier-3 decision follows the desktop's mode (one poll behind).
@@ -96,10 +117,10 @@ type Hud = ReturnType<typeof useStatus>;
 function useMeshPath(): MeshPathChip | null {
   const [chip, setChip] = useState<MeshPathChip | null>(null);
   useEffect(() => {
-    if (isTauri()) return;
+    if (isDesktopApp()) return;
     let live = true;
     const load = () => {
-      if (document.hidden) return;
+      if (hudPollPaused()) return;
       void gateway<unknown>("/api/net/path", { timeoutMs: 8_000 })
         .then((p) => live && setChip(meshPathChip(p)))
         .catch(() => live && setChip(null));
@@ -326,12 +347,12 @@ function ClockChip() {
               if (e.target === e.currentTarget) close();
             }}
           >
-            <div className="relative max-h-[80dvh] w-full overflow-y-auto rounded-t-[18px] border-t border-white/10 bg-[rgb(11,13,17)] px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3">
-              <button type="button" aria-label="Close alarms" onClick={close} className="absolute right-2 top-2 z-[1] grid size-8 place-items-center rounded-full text-ink-3 hover:bg-white/10">
-                <X size={14} />
+            <div className="relative max-h-[80dvh] w-full overflow-y-auto overscroll-contain rounded-t-[18px] border-t border-white/10 bg-[rgb(11,13,17)] px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3">
+              <button type="button" aria-label="Close alarms" onClick={close} className="absolute right-1 top-1 z-[1] grid size-11 place-items-center rounded-full text-ink-3 hover:bg-white/10">
+                <X size={16} />
               </button>
               <Suspense fallback={<p className="p-3 font-mono text-xs text-ink-3">loading…</p>}>
-                <div className="pr-8">
+                <div className="pr-11">
                   <RemindersPanel variant="popover" onDone={close} />
                 </div>
               </Suspense>
@@ -422,11 +443,11 @@ function MarketsTab() {
   useEffect(() => {
     let live = true;
     const load = () =>
-      (isTauri() ? cmd("market_candles", { symbol: sym, interval: "5m", range: "5d" }) : cc.candles(sym, "5m", "5d"))
+      (isDesktopApp() ? cmd("market_candles", { symbol: sym, interval: "5m", range: "5d" }) : cc.candles(sym, "5m", "5d"))
         .then((d) => live && (setData(d), setErr(null)))
         .catch((e) => live && setErr(String(e)));
     void load();
-    const iv = setInterval(() => !document.hidden && void load(), 30_000);
+    const iv = setInterval(() => !hudPollPaused() && void load(), 30_000);
     return () => {
       live = false;
       clearInterval(iv);
@@ -450,7 +471,9 @@ function MarketsTab() {
           <span className="font-mono text-lg text-amber-light">{price?.toFixed(2) ?? "—"}</span>
           <span className="ml-auto fs-10 text-ink-3">Supply / demand · 5m · research only</span>
         </div>
-        {err && <p className="text-xs text-alert">{err}</p>}
+        <GatewayNotice error={err} hasData={!!data} className="text-xs">
+          <p className="text-xs text-alert">{err}</p>
+        </GatewayNotice>
         <ul className="space-y-1">
           {zones
             .slice()

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ExternalLink, Route as RouteIcon, Trash2 } from "lucide-react";
 import { useSavedRoutes } from "@/lib/cc-api";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { shortLabel } from "@/features/maps/map-geo";
 import { savedOriginText } from "@/features/maps/nav";
 import type { SavedDeleteState, SavedRouteRowProps, SavedRoutesProps } from "@/features/maps/contract";
@@ -59,7 +60,7 @@ export default function SavedRoutes({ onRoute, onOpen, compact }: SavedRoutesPro
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      {error && <p className="fs-11 text-alert">Saved routes: {error}</p>}
+      <GatewayNotice error={error} hasData={items.length > 0} label="Saved routes" />
       {err && <p className="fs-11 text-alert">{err}</p>}
       {!loaded && !items.length ? (
         <p className="text-xs text-ink-3">Loading saved routes…</p>

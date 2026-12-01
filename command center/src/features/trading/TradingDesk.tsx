@@ -3,6 +3,7 @@ import { Loader2, ShieldCheck, ShieldAlert } from "lucide-react";
 import { Card, Input } from "@/components/ui";
 import { useToasts } from "@/features/reminders/notify";
 import { usePoll } from "@/lib/use-poll";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { approveToastTitle, failureText, tradingApi, type DeskIntent, type DeskView, type ExecMode } from "@/features/trading/ibkr";
 import { KillButton } from "@/features/trading/KillButton";
 import { createKillArm, KILL_CONFIRM_MS, KILL_HOTKEY_LABEL, KILL_PRESSES, killToastTitle, summarizeIncident, tripKillSwitch, useKillInFlight } from "@/features/trading/kill-switch";
@@ -105,7 +106,9 @@ export function TradingDesk() {
         </div>
       }
     >
-      {error && <p className="mb-3 fs-12 text-alert">Desk unreachable: {error}. The kill switch still works — the gateway locks trading itself if the bridge is down.</p>}
+      <GatewayNotice error={error} hasData={!!data} className="mb-3" note="The kill switch still works — the gateway locks trading itself if the bridge is down.">
+        {error && <p className="mb-3 fs-12 text-alert">Desk unreachable: {error}. The kill switch still works — the gateway locks trading itself if the bridge is down.</p>}
+      </GatewayNotice>
 
       {locked && data?.lock && (
         <div role="alert" className="mb-4 r-14 border border-alert/60 bg-alert/10 p-3">

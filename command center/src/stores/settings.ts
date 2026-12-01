@@ -6,6 +6,7 @@ import { TOP_BAR_CHIP_DEFAULTS, type TopBarChips } from "@/shell/top-bar-chips";
 import { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS, type LearnedCuesSettings, type StyleLibrary } from "@/features/voice/learned-cues-defaults";
 import { DEFAULT_PLAYLISTS, DEFAULT_TABLE_PRESETS, type WorkspaceSettings } from "@/features/trading/workspace";
 import { JUST_LISTEN_DEFAULTS, type JustListenSettings } from "@/features/voice/just-listen";
+import { isAndroidApp } from "@/lib/platform-detect";
 
 export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "autumn" | "midnight" | "fog";
 
@@ -217,23 +218,28 @@ const defaultGateway = (): string => {
 
 /**
  * The Android (Tauri) build: 127.0.0.1 is the phone itself there, so it talks to the PC's gateway
- * over NetBird HTTPS (8443; the phone trusts the Agentic OS Local CA). Override with
- * VITE_PHONE_GATEWAY_URL at build time.
+ * over NetBird HTTPS (8443; the phone trusts the Agentic OS Local CA). No mesh IP is compiled in:
+ * the address comes from pairing / Settings (persisted `gatewayUrl`), or from
+ * VITE_PHONE_GATEWAY_URL at build time. With neither, `gatewayUrl` is "" and the app asks to
+ * "Pair this phone" (`needsPairing` here, `PAIR_PHONE_MESSAGE` in lib/gateway.ts).
  */
-const PHONE_GATEWAY: string = import.meta.env.VITE_PHONE_GATEWAY_URL || "https://100.84.91.149:8443";
+export const phoneGatewayDefault = (env: string | undefined = import.meta.env.VITE_PHONE_GATEWAY_URL): string => (typeof env === "string" && /^https?:\/\/[^\s/]+/i.test(env.trim()) ? env.trim() : "");
+const PHONE_GATEWAY: string = phoneGatewayDefault();
 const LOOPBACK_GATEWAY = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/;
-export function isAndroidApp(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window && typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
-}
+
+/** True when this device has no usable gateway address (the phone app before pairing). Pure. */
+export const needsPairing = (gatewayUrl: string): boolean => !/^https?:\/\/[^\s/]+/i.test(gatewayUrl.trim());
 
 /**
- * The desktop engine: Tauri on the PC, where Rust probes the local services (loopback) and can
- * start the gateway. The Android app is Tauri too, but its Rust side runs on the phone, so for
- * gateway health it behaves like the PWA (probe `gatewayUrl` with the token over NetBird).
+ * The phone's gateway after a load: a loopback default (the phone itself) or anything that isn't an
+ * http(s) URL (e.g. the token pasted into the URL box) can't be the gateway, so it falls back to the
+ * build-time address, or "" (Pair this phone). Exported for tests. Pure.
  */
-export function isDesktopApp(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window && !isAndroidApp();
+export function phoneGatewayAfterLoad(saved: string, fallback: string = PHONE_GATEWAY): string {
+  return LOOPBACK_GATEWAY.test(saved) || needsPairing(saved) ? fallback : saved;
 }
+
+export { isAndroidApp, isDesktopApp } from "@/lib/platform-detect";
 
 /** The full default state (everything but the `set` action) — also the fallback side of `deepMergeDefaults`. */
 const defaults: Omit<SettingsState, "set"> = {
@@ -404,7 +410,7 @@ export const useSettings = create<SettingsState>()(
         // Phone app: the desktop loopback default is the phone itself, and anything that isn't an
         // http(s) URL (e.g. the token pasted into the URL box) can't be a gateway. Both fall back to
         // the NetBird HTTPS gateway, which also drops a pasted token from storage.
-        if (isAndroidApp() && (LOOPBACK_GATEWAY.test(s.gatewayUrl) || !/^https?:\/\/[^\s/]+/i.test(s.gatewayUrl))) s.gatewayUrl = PHONE_GATEWAY;
+        if (isAndroidApp()) s.gatewayUrl = phoneGatewayAfterLoad(s.gatewayUrl);
         return s;
       },
       // Never write the bearer token to disk. `deepMergeDefaults` backfills it from `defaults`

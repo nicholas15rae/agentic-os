@@ -18,7 +18,7 @@ describe("Operations on the shared layout", () => {
     }
     const byId = new Map(OPERATIONS_PANELS.map((p) => [p.id, p]));
     for (const i of OPERATIONS_DEFAULT_DESKTOP) expect(byId.get(i.widgetId)?.platforms ?? ["desktop"]).toContain("desktop");
-    for (const i of OPERATIONS_DEFAULT_WEB) expect(byId.get(i.widgetId)?.platforms ?? ["pwa"]).toContain("pwa");
+    for (const i of OPERATIONS_DEFAULT_WEB) expect(byId.get(i.widgetId)?.platforms ?? ["mobile"]).toContain("mobile");
   });
 
   it("Reset restores the finished template", () => {

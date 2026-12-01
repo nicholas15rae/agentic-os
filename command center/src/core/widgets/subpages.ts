@@ -1,4 +1,4 @@
-import type { LayoutPage, PagesState } from "./pages";
+import { startupOf, type LayoutPage, type PagesState } from "./pages";
 import { isLockedWidget } from "./registry";
 
 /**
@@ -40,8 +40,21 @@ export function neighbourPage(pages: readonly LayoutPage[], active: string, step
   return pages[i + step]?.id ?? null;
 }
 
-/** Elements whose own sideways drag wins over a page swipe (sliders, fields, maps, charts, anything scrolling sideways). */
-export const SWIPE_IGNORE = "input,textarea,select,[role=slider],[contenteditable],[data-no-swipe],canvas,iframe";
+/**
+ * Elements whose own sideways drag wins over a page swipe (sliders, fields, maps, charts, anything
+ * scrolling sideways). Tony's floating bubble too: dragging it to an edge never turns the page.
+ */
+export const SWIPE_IGNORE = "input,textarea,select,[role=slider],[contenteditable],[data-no-swipe],[data-voice-bubble],canvas,iframe";
+
+/**
+ * Android back on a section with sub-pages: the startup page when another page is open, else null
+ * (back moves on to the section rung). Pure.
+ */
+export function backPage(s: Pick<PagesState, "pages" | "activePage" | "startupPage">): string | null {
+  if (!s.pages.length) return null;
+  const start = startupOf(s as PagesState);
+  return s.activePage !== start && s.pages.some((p) => p.id === s.activePage) ? start : null;
+}
 
 /** True when `el` or an ancestor (up to `stop`) scrolls sideways, so the swipe belongs to it. */
 export function scrollsSideways(el: Element | null, stop: Element | null): boolean {

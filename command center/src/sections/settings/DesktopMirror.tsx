@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { Card } from "@/components/ui";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import type { OsConfig, ProvidersView } from "@/lib/platform";
 import { desktopConfig } from "./use-providers";
 
@@ -49,7 +50,9 @@ export function DesktopMirrorCard() {
         </button>
       }
     >
-      {error && <p className="text-xs text-alert">Couldn't read the desktop's settings: {error}</p>}
+      <GatewayNotice error={error} hasData={!!data}>
+        <p className="text-xs text-alert">Couldn't read the desktop's settings: {error}</p>
+      </GatewayNotice>
       {!data && !error && <p className="text-sm text-ink-3">Loading…</p>}
       {data && (
         <ul className="mt-2 space-y-1.5">

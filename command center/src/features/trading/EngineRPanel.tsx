@@ -3,6 +3,7 @@ import { ChevronDown, FlaskConical, Loader2, Power, RefreshCw, ShieldAlert } fro
 import { Card, Input } from "@/components/ui";
 import { useToasts } from "@/features/reminders/notify";
 import { usePoll } from "@/lib/use-poll";
+import { GatewayNotice } from "@/components/GatewayNotice";
 import { engineRApi, tradingApi, type AuditRow, type DeskView } from "@/features/trading/ibkr";
 import {
   canApprove,
@@ -98,7 +99,11 @@ export function EngineRPanel(_props: EngineRPanelProps) {
   return (
     <Card title="Engine R · rules">
       {status === "loading" && <div className="h-5 w-2/3 animate-pulse rounded bg-white/[0.06]" aria-label="Loading Engine R" />}
-      {status === "error" && error && <p className="fs-12 text-alert">{viewErrorText(error)}</p>}
+      {status === "error" && error && (
+        <GatewayNotice error={error} hasData={false}>
+          <p className="fs-12 text-alert">{viewErrorText(error)}</p>
+        </GatewayNotice>
+      )}
 
       {data && (
         <>
@@ -559,7 +564,12 @@ function AnalystSection({ a }: { a: AnalystView }) {
 /** Mounted only while the log is open, so it polls only then. */
 function LogList() {
   const { data, error } = usePoll<{ rows: AuditRow[] }>(() => engineRApi.log(100), 30_000);
-  if (error && !data) return <p className="mt-2 fs-12 text-alert">Log unavailable ({error})</p>;
+  if (error && !data)
+    return (
+      <GatewayNotice error={error} hasData={false} className="mt-2">
+        <p className="mt-2 fs-12 text-alert">Log unavailable ({error})</p>
+      </GatewayNotice>
+    );
   if (!data) return <p className="mt-2 fs-12 text-ink-3">Loading…</p>;
   if (!data.rows.length) return <p className={`mt-2 ${empty}`}>Nothing logged yet.</p>;
   return (

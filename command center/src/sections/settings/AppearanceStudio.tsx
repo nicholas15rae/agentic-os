@@ -5,7 +5,7 @@ import { SECTIONS } from "@/stores/nav";
 import { allThemes, resolvedFor, useAppearance } from "@/features/appearance/appearance-store";
 import { applyTokens } from "@/features/appearance/install";
 import { DEFAULT_TOKENS, OPTIONS_OF, RANGE_OF, type ThemeTokens, type TokenKey } from "@/features/appearance/theme";
-import { followDesktop, lastPushError, pullUi, setFollowDesktop } from "@/features/appearance/ui-sync";
+import { answerFollowNotice, copyDesktopUi, followDesktop, followNoticeDue, lastPushError, phoneBackupWhat, pullUi, restorePhoneBackup, setFollowDesktop } from "@/features/appearance/ui-sync";
 import { isDesktopApp } from "@/stores/settings";
 import { applyUiFile, saveUiFile, parseUiFile, readBackup, restoreBackup, type UiFile } from "@/features/appearance/ui-file";
 import { CharactersCard } from "@/features/characters/CharactersCard";
@@ -287,12 +287,58 @@ function Preview({ page }: { page: string | null }) {
   );
 }
 
-/** Phone / browser: follow the desktop's layouts and themes (on by default). */
+/**
+ * Phone / browser: this device's layouts and themes are its own (core rule). One-shot copies of
+ * the desktop's, each backed up ("Restore previous"), and an opt-in "Follow the desktop".
+ */
 function FollowDesktopCard() {
   const [on, setOn] = useState(followDesktop);
   const [msg, setMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState(() => followNoticeDue());
+  const [backup, setBackup] = useState(() => phoneBackupWhat());
+  const copy = (choice: { layouts: boolean; themes: boolean }, what: string) =>
+    void copyDesktopUi(choice)
+      .then((done) => setMsg(done.length ? `Copied the desktop's ${what}. Restore previous puts this phone's back.` : "Nothing to copy."))
+      .catch((e) => setMsg(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBackup(phoneBackupWhat()));
   return (
-    <Card title="Follow the desktop" hint="The desktop shares its layouts (every page and mode) and themes through the gateway. With this on, this device takes the desktop's newest copy when it opens and every minute; panels it can't show are left out. Turn it off to keep this device's own layout.">
+    <Card title="This device and the desktop" hint="This device keeps its own layouts and themes; changing them here never changes the desktop, and the desktop's changes never land here unless you ask. Copy the desktop's once, or follow it. Panels this device can't show are left out; the safety controls always stay.">
+      {notice && (
+        <div className="mb-3 r-12 border border-teal/40 p-3 fs-13 text-ink-2" role="status">
+          <p className="text-ink">Keep this phone's layout?</p>
+          <p className="mt-1">This phone used to follow the desktop automatically. It now keeps what it has unless you choose to follow.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button className="pill-glass !min-h-11 !px-3 fs-12" onClick={() => (answerFollowNotice(true), setNotice(false), setOn(false))}>
+              Keep this phone's layout
+            </button>
+            <button className="pill-glass !min-h-11 !px-3 fs-12" onClick={() => (answerFollowNotice(false), setNotice(false), setOn(true))}>
+              Follow the desktop
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <button className="pill-glass !min-h-11 !px-3 fs-12" onClick={() => copy({ layouts: true, themes: false }, "layout")}>
+          <Download size={13} /> Copy desktop layout
+        </button>
+        <button className="pill-glass !min-h-11 !px-3 fs-12" onClick={() => copy({ layouts: false, themes: true }, "theme")}>
+          <Palette size={13} /> Copy desktop theme
+        </button>
+        {backup && (
+          <button
+            className="pill-glass !min-h-11 !px-3 fs-12"
+            onClick={() => {
+              const ok = restorePhoneBackup();
+              setOn(followDesktop());
+              setBackup(phoneBackupWhat());
+              setMsg(ok ? "Restored this phone's previous layout and theme." : "No backup to restore.");
+            }}
+            title="Undo the last copy from the desktop"
+          >
+            <Undo2 size={13} /> Restore previous
+          </button>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 fs-13 text-ink">
           <input
@@ -301,10 +347,12 @@ function FollowDesktopCard() {
             onChange={(e) => {
               setFollowDesktop(e.target.checked);
               setOn(e.target.checked);
-              setMsg(null);
+              setNotice(false);
+              setMsg(e.target.checked ? "Following: the next copy from the desktop backs this device's own up first." : null);
+              if (e.target.checked) void pullUi().finally(() => setBackup(phoneBackupWhat()));
             }}
           />{" "}
-          Follow the desktop's layouts and themes
+          Follow the desktop (takes its newest layouts and themes every minute; off by default)
         </label>
         {on && (
           <button

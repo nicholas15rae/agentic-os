@@ -8,8 +8,23 @@ vi.mock("@/stores/settings", () => ({
   isAndroidApp: () => false, useSettings: Object.assign(() => "", { getState: () => ({}) }) }));
 vi.mock("./os-store", () => ({ useOs: { getState: () => ({ load: async () => undefined }) } }));
 vi.mock("./pipeline-store", () => ({ startPipelineFeed: vi.fn() }));
+const hs = vi.hoisted(() => ({ down: false }));
+vi.mock("@/features/lifecycle/health-store", () => ({ isGatewayDown: () => hs.down, onGatewayBack: () => () => undefined }));
 
-import { mirrorThreads, syncKey } from "./thread-sync";
+import { mirrorThreads, skipPull, syncKey } from "./thread-sync";
+
+describe("phone thread pull gating", () => {
+  it("skips while the gateway is down or the app is hidden", () => {
+    hs.down = false;
+    expect(skipPull()).toBe(false);
+    hs.down = true;
+    expect(skipPull()).toBe(true);
+    hs.down = false;
+    vi.stubGlobal("document", { hidden: true });
+    expect(skipPull()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
 
 const t = (o: Partial<VoiceTurn>): VoiceTurn => ({ id: "a", who: "agent", text: "x", thread: "auto", at: 1, ...o });
 

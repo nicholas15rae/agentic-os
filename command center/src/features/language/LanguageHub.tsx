@@ -26,7 +26,7 @@ export function LanguageHub({ compact = false }: { compact?: boolean }) {
   useHubLifecycle();
 
   return (
-    <div className={compact ? "space-y-3 pt-1" : "mx-auto h-full w-full max-w-6xl space-y-4 overflow-y-auto px-4 pb-32 pt-1 md:px-6 md:pb-8"}>
+    <div className={compact ? "space-y-3 pt-1" : "mx-auto h-full w-full max-w-6xl space-y-4 overflow-y-auto px-4 pb-8 pt-1 md:px-6"}>
       <HubTabBar compact={compact} voiceOpen={voiceOpen} onToggleVoice={() => setVoiceOpen((o) => !o)} />
       {voiceOpen && <VoicePanel onClose={() => setVoiceOpen(false)} />}
       <HubViews compact={compact} />

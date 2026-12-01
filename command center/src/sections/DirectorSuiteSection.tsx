@@ -66,7 +66,7 @@ function DirectorStudio() {
   }, []);
 
   return (
-    <div className="director-suite mx-auto h-full w-full max-w-[1600px] space-y-4 overflow-y-auto px-4 pb-32 md:px-6 md:pb-8">
+    <div className="director-suite mx-auto h-full w-full max-w-[1600px] space-y-4 overflow-y-auto px-4 pb-8 md:px-6">
       <StudioBar />
       {!slug ? (
         <EmptyStateView

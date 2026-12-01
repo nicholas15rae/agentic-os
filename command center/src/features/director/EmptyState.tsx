@@ -88,7 +88,7 @@ export function EmptyStateView({ onQuickStart, onPreset, board }: { onQuickStart
 /** Phone / browser PWA: the studio needs local files, ffmpeg and the desktop's IPC. */
 export function DesktopOnlyView() {
   return (
-    <div className="mx-auto h-full w-full max-w-7xl overflow-y-auto px-4 pb-32 md:px-6 md:pb-8">
+    <div className="mx-auto h-full w-full max-w-7xl overflow-y-auto px-4 pb-8 md:px-6">
       <Card title="Director Suite">
         <Empty>Director Suite runs on the desktop app.</Empty>
       </Card>

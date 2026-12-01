@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ListTree, MoreHorizontal } from "lucide-react";
 import { useNav, type FixedSection } from "@/stores/nav";
 import { navLayout, orderedSections, useNavPrefs } from "@/stores/nav-prefs";
@@ -8,6 +8,7 @@ import { LifecycleRail } from "@/features/lifecycle/LifecycleRail";
 import { MyAppsRail, MyAppsSheet } from "@/features/myapps/MyAppsRail";
 import { useQuickSwitch } from "./QuickSwitcher";
 import { useOverlay } from "@/stores/overlays";
+import { observeBottomBar } from "./bottom-bar";
 
 /** The sections in Nic's order, without the hidden ones (Settings → Appearance → Navigation). */
 function useSections() {
@@ -119,6 +120,18 @@ export function MobileTabs() {
   const qs = useQuickSwitch();
   // Android back closes the More sheet first.
   useOverlay(more, () => setMore(false), "more-sheet");
+  // The bar's height goes to --bottom-bar-h, which <main> pads by (bottom-bar.ts): every page's
+  // last card scrolls fully above the bar, LayoutSurface or not.
+  const unobserve = useRef<(() => void) | null>(null);
+  const { barRef } = qs;
+  const navRef = useCallback(
+    (el: HTMLElement | null) => {
+      barRef(el);
+      unobserve.current?.();
+      unobserve.current = el ? observeBottomBar(el) : null;
+    },
+    [barRef],
+  );
   return (
     <>
       {more && (
@@ -163,8 +176,9 @@ export function MobileTabs() {
         data-bottom-bar
         data-quick-switch-bar
         data-no-swipe
-        className="glass-thin fixed inset-x-0 bottom-0 z-40 flex touch-none select-none justify-around border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] [-webkit-touch-callout:none] md:hidden"
-        ref={qs.barRef}
+        // Solid (index.css .bottom-bar-solid: the canvas token at ~97 %): no wallpaper shows through.
+        className="bottom-bar-solid fixed inset-x-0 bottom-0 z-40 flex touch-none select-none justify-around pb-[env(safe-area-inset-bottom)] [-webkit-touch-callout:none] md:hidden"
+        ref={navRef}
         {...qs.barProps}
       >
         {primary.map(({ id, label, icon: Icon }) => (

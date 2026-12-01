@@ -1566,12 +1566,15 @@ def _ws_authorized(ws: WebSocket) -> bool:
     # ZeroTrustMiddleware's tunnel guard can't cover this route).
     if cc.is_loopback_request(ws):
         return True
+    import remote_presence  # a remote socket opening counts as the phone being here
     if not TOKEN_FILE.exists():
+        remote_presence.note("mesh", "mesh")
         return True
     token = TOKEN_FILE.read_text(encoding="utf-8").strip()
     sent = ws.headers.get("authorization", "")
     sent = sent[7:].strip() if sent.lower().startswith("bearer ") else ws.query_params.get("token", "")
     if token and sent and hmac.compare_digest(sent.encode(), token.encode()):
+        remote_presence.note("shared", "shared")
         return True
     # Section pass: a per-device token (device_registry) works here too.
     import device_registry
@@ -1579,6 +1582,7 @@ def _ws_authorized(ws: WebSocket) -> bool:
     if dev is None:
         return False
     device_registry.seen(dev["id"], ws.client.host if ws.client else "", ws.headers.get("user-agent", ""))
+    remote_presence.note(dev["id"], dev.get("kind"))
     return True
 
 

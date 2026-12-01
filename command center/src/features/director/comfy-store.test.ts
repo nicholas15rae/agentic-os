@@ -182,6 +182,16 @@ describe("cancel, run now, policy", () => {
     expect(m.comfySettingsSet).toHaveBeenCalledWith({ patch: { policy: "manual" } });
     expect(st().status?.settings.policy).toBe("manual");
   });
+  it("the phone guard is saved as whole minutes, never negative", async () => {
+    await store.refreshComfy();
+    m.comfySettingsSet.mockResolvedValue({ modelRoots: [], policy: "idle", phoneGuardMinutes: 0 });
+    expect(await store.setPhoneGuard(-3)).toBe(true);
+    expect(m.comfySettingsSet).toHaveBeenLastCalledWith({ patch: { phoneGuardMinutes: 0 } });
+    expect(st().status?.settings.phoneGuardMinutes).toBe(0);
+    m.comfySettingsSet.mockResolvedValue({ modelRoots: [], policy: "idle", phoneGuardMinutes: 30 });
+    await store.setPhoneGuard(29.6);
+    expect(m.comfySettingsSet).toHaveBeenLastCalledWith({ patch: { phoneGuardMinutes: 30 } });
+  });
 });
 
 describe("events", () => {

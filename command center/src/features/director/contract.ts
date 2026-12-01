@@ -297,10 +297,10 @@ export interface DirectorCommands {
    * A template with a missing model is accepted as status "waiting". */
   comfy_enqueue: { args: { slug: string; template: string; params?: ComfyParams }; result: ComfyJob };
   comfy_cancel: { args: { id: string }; result: ComfyJob };
-  /** Skips the policy and lifts the failure backoff, never the mid-conversation / boot-grace checks. `now` = "starting" or why not yet. */
+  /** Skips the policy and lifts the failure backoff, never the mid-conversation / boot-grace / phone-guard checks. `now` = "starting" or why not yet. */
   comfy_run_now: { args: undefined; result: { accepted: boolean; now: string } };
   comfy_queue_get: { args: undefined; result: ComfyQueue };
-  comfy_settings_set: { args: { patch: { modelRoots?: string[]; policy?: ComfyPolicy } }; result: ComfySettings };
+  comfy_settings_set: { args: { patch: { modelRoots?: string[]; policy?: ComfyPolicy; phoneGuardMinutes?: number } }; result: ComfySettings };
   // ── Part 3: Versions (media.rs C.1) ──
   /** The cut a render was made from (notes and shot list empty). Reads only. `manifest: null` = made before versions were kept. */
   media_render_snapshot: { args: { slug: string; renderId: string }; result: RenderSnapshot };
@@ -400,7 +400,13 @@ export interface ComfyJob {
   promptId: string | null;
 }
 
-export interface ComfySettings { modelRoots: string[]; policy: ComfyPolicy }
+export interface ComfySettings {
+  modelRoots: string[];
+  policy: ComfyPolicy;
+  /** Phone guard (remote readiness): no batch while the phone was seen in the last N min, and a phone
+   * request preempts a running one so Tony is put back. 0 = off; default 10, max 240. Absent from older builds. */
+  phoneGuardMinutes?: number;
+}
 
 /** One row of comfy_status.templates. `label` / `kind` / `implemented` / `unavailableReason` are the
  * optional A.1 Rust addition (copied from comfy_templates::list()); until then the UI uses COMFY_TEMPLATE_META. */

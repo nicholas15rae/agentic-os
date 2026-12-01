@@ -115,12 +115,19 @@ class WsAuthTests(unittest.TestCase):
             tok = Path(d) / "gateway.token"
             tok.write_text("s3cret-token", encoding="utf-8")
             os_api.TOKEN_FILE = tok
+            import remote_presence
+            from unittest import mock
             try:
-                self.assertTrue(os_api._ws_authorized(self._ws("127.0.0.1")))
-                for h in ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host"):
-                    self.assertFalse(os_api._ws_authorized(self._ws("127.0.0.1", {h: "8.8.8.8"})), h)
-                self.assertTrue(os_api._ws_authorized(self._ws("127.0.0.1", {"x-forwarded-for": "8.8.8.8"}, token="s3cret-token")))
-                self.assertFalse(os_api._ws_authorized(self._ws("100.64.0.9")))
+                # remote_presence.note is patched: a test must never write the live presence file.
+                with mock.patch.object(remote_presence, "note") as note:
+                    self.assertTrue(os_api._ws_authorized(self._ws("127.0.0.1")))
+                    self.assertEqual(note.call_count, 0, "loopback is the desktop, not the phone")
+                    for h in ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host"):
+                        self.assertFalse(os_api._ws_authorized(self._ws("127.0.0.1", {h: "8.8.8.8"})), h)
+                    self.assertTrue(os_api._ws_authorized(self._ws("127.0.0.1", {"x-forwarded-for": "8.8.8.8"}, token="s3cret-token")))
+                    self.assertEqual(note.call_count, 1, "an authorised remote socket counts as the phone")
+                    self.assertFalse(os_api._ws_authorized(self._ws("100.64.0.9")))
+                    self.assertEqual(note.call_count, 1, "a refused socket never counts")
             finally:
                 os_api.TOKEN_FILE = saved
 

@@ -179,6 +179,11 @@ import lockscreen  # noqa: E402
 
 app.include_router(device_registry.router)
 
+# Is the phone connected right now? Remote /api traffic keeps Tony's model loaded (remote_presence.py).
+import remote_presence  # noqa: E402
+
+app.include_router(remote_presence.router)
+
 # NetBird path: is the phone's link direct (P2P) or relayed? Read-only `netbird status --json`.
 import net_api  # noqa: E402
 
@@ -307,6 +312,9 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
         ua = request.headers.get("user-agent", "")
         if loopback and path.startswith("/api"):
             device_registry.note_local(ua)
+        # Network lock off: any mesh peer may call /api, and it counts as the phone being here.
+        if not loopback and not capability and request.method != "OPTIONS" and path.startswith("/api") and not self.TOKEN_FILE.exists():
+            remote_presence.note("mesh", "mesh")
         if loopback or capability or request.method == "OPTIONS" or not path.startswith("/api") or not self.TOKEN_FILE.exists():
             return await call_next(request)
         try:
@@ -317,6 +325,7 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
         sent = sent[7:].strip() if sent.lower().startswith("bearer ") else request.headers.get("x-gateway-token", "")
         if token and sent and hmac.compare_digest(sent.encode(), token.encode()):
             device_registry.note_shared(host, ua)
+            remote_presence.note("shared", "shared")
             request.state.cc_device = {"id": "shared"}
             return await call_next(request)
         # Section pass: a per-device token (desktop Settings → Security → Where you're logged in).
@@ -325,6 +334,7 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
             await run_in_threadpool(security_api.note_unknown_device, host, "on the mesh without a valid gateway token" if sent else "on the mesh with no gateway token", path)
             return JSONResponse({"detail": "Gateway token required (network lock is on)."}, status_code=401)
         device_registry.seen(dev["id"], host, ua)
+        remote_presence.note(dev["id"], dev.get("kind"))
         # Lock-screen quick launch: that token reaches a few routes only (lockscreen.py).
         if dev.get("scope") == lockscreen.SCOPE:
             if not lockscreen.allowed(request.method, path):

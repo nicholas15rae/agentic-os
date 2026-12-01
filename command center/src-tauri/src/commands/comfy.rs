@@ -68,6 +68,11 @@ pub const RECOVERY_RETRY_MS: [u64; 3] = [60_000, 300_000, 900_000];
 /// none of the preempt signals can see that (shared-core gap), so a batch ends after this and
 /// puts Tony back; the rest wait for the next admission.
 pub const BATCH_WALL: Duration = Duration::from_secs(20 * 60);
+/// Phone guard (remote readiness, item 4): while the phone was seen through the gateway in the
+/// last N minutes, no batch starts (it would unload Tony), and a phone request after a batch
+/// started preempts it so Tony is put back. Settings: Director → Render queue; 0 turns it off.
+pub const DEFAULT_PHONE_GUARD_MIN: u32 = 10;
+pub const MAX_PHONE_GUARD_MIN: u32 = 240;
 
 /// Admission backoff after `failures` consecutive batch-level failures (0: none).
 pub fn backoff_ms(failures: u32) -> u64 {
@@ -437,11 +442,14 @@ pub enum Policy {
 pub struct ComfySettings {
     pub model_roots: Vec<String>,
     pub policy: Policy,
+    /// Minutes the phone counts as connected after its last request (0: off). A queue file from
+    /// before this field reads the default.
+    pub phone_guard_minutes: u32,
 }
 
 impl Default for ComfySettings {
     fn default() -> Self {
-        ComfySettings { model_roots: vec![DEFAULT_MODEL_ROOT.into()], policy: Policy::default() }
+        ComfySettings { model_roots: vec![DEFAULT_MODEL_ROOT.into()], policy: Policy::default(), phone_guard_minutes: DEFAULT_PHONE_GUARD_MIN }
     }
 }
 
@@ -656,6 +664,15 @@ pub struct Signals {
     /// ms left on the batch-failure backoff (0: none) and how many failures in a row.
     pub backoff_left_ms: u64,
     pub failures: u32,
+    /// ms since the phone's last gateway request (None: not seen; remote_presence.rs).
+    pub phone_seen_ago_ms: Option<u64>,
+    /// The phone guard window in ms (0: off).
+    pub phone_guard_ms: u64,
+}
+
+/// Is the phone connected (seen inside the guard window)? Pure.
+pub fn phone_connected(seen_ago_ms: Option<u64>, guard_ms: u64) -> bool {
+    guard_ms > 0 && seen_ago_ms.is_some_and(|ms| ms < guard_ms)
 }
 
 pub fn in_overnight_window(local_minutes: u32) -> bool {
@@ -670,6 +687,12 @@ pub fn admit(s: &Signals) -> Result<(), String> {
     }
     if s.foreground_waiting > 0 {
         return Err("Tony is waiting for the GPU".into());
+    }
+    // The phone is connected: Tony's model stays loaded (Away Mode and Run now included; the
+    // guard is its own setting, 0 turns it off).
+    if phone_connected(s.phone_seen_ago_ms, s.phone_guard_ms) {
+        let ago = s.phone_seen_ago_ms.unwrap_or(0);
+        return Err(format!("the phone is connected (seen {} s ago): Tony stays loaded until it has been away {} min", ago / 1000, s.phone_guard_ms / 60_000));
     }
     if let Some(ms) = s.ms_since_interactive.filter(|ms| *ms < QUIET_MS) {
         return Err(format!("mid-conversation (last interactive {} s ago; needs {} s)", ms / 1000, QUIET_MS / 1000));
@@ -699,10 +722,15 @@ pub fn admit(s: &Signals) -> Result<(), String> {
 }
 
 /// Tony wants the GPU back (checked between jobs and while a render polls). `since` = when the
-/// batch got its slot.
-pub fn preempt_reason(foreground_waiting: usize, last_interactive_ms: u64, arbiter_idle_ms: Option<u64>, since: u64, now: u64) -> Option<String> {
+/// batch got its slot. `phone_seen_ms` = the phone's last gateway request (Unix ms), None when not
+/// seen or the phone guard is off: a phone request after the batch started wants Tony back (the
+/// gateway holds phone turns while the batch's maintenance lease is up, so no other signal sees it).
+pub fn preempt_reason(foreground_waiting: usize, last_interactive_ms: u64, arbiter_idle_ms: Option<u64>, phone_seen_ms: Option<u64>, since: u64, now: u64) -> Option<String> {
     if foreground_waiting > 0 {
         return Some("Tony is waiting for the GPU".into());
+    }
+    if phone_seen_ms.is_some_and(|t| t > since) {
+        return Some("the phone connected since the batch started".into());
     }
     if last_interactive_ms > since {
         return Some("interactive use since the batch started".into());
@@ -1699,7 +1727,8 @@ impl BatchIo for LiveIo {
         use tauri::Manager;
         let v = self.app.state::<super::os_core::OsState>().slot.view();
         let last = super::compaction::LAST_INTERACTIVE_MS.load(Ordering::Relaxed);
-        preempt_reason(v.queued_foreground, last, super::arbiter::get().idle_for().map(|d| d.as_millis() as u64), since, now_ms())
+        let phone = (self.rt.store.snapshot().settings.phone_guard_minutes > 0).then(|| super::remote_presence::live_last_seen_ms(&self.app)).flatten();
+        preempt_reason(v.queued_foreground, last, super::arbiter::get().idle_for().map(|d| d.as_millis() as u64), phone, since, now_ms())
     }
     fn heartbeat(&self, label: &str) -> Task<u32> {
         use tauri::Manager;
@@ -1775,6 +1804,8 @@ fn live_signals(app: &tauri::AppHandle, r: &Runtime) -> Signals {
         ms_since_boot: now.saturating_sub(r.boot_ms),
         backoff_left_ms: backoff.1.saturating_sub(now),
         failures: backoff.0,
+        phone_seen_ago_ms: super::remote_presence::seen_ago_ms(super::remote_presence::live_last_seen_ms(app), now),
+        phone_guard_ms: q.settings.phone_guard_minutes.min(MAX_PHONE_GUARD_MIN) as u64 * 60_000,
     }
 }
 
@@ -2023,7 +2054,8 @@ pub fn comfy_cancel(app: tauri::AppHandle, id: String) -> Result<Job, String> {
     Ok(j)
 }
 
-/// Run the queue as soon as nobody is mid-conversation (skips the idle / overnight policy only).
+/// Run the queue as soon as nobody is mid-conversation and the phone guard allows it (skips the
+/// idle / overnight policy only; a connected phone still keeps Tony loaded).
 #[tauri::command]
 pub fn comfy_run_now(app: tauri::AppHandle) -> Result<Value, String> {
     let r = rt()?;
@@ -2045,6 +2077,7 @@ pub fn comfy_queue_get() -> Result<QueueFile, String> {
 pub struct SettingsPatch {
     pub model_roots: Option<Vec<String>>,
     pub policy: Option<Policy>,
+    pub phone_guard_minutes: Option<u32>,
 }
 
 #[tauri::command]
@@ -2061,6 +2094,9 @@ pub fn comfy_settings_set(patch: SettingsPatch) -> Result<ComfySettings, String>
         }
         if let Some(p) = patch.policy {
             q.settings.policy = p;
+        }
+        if let Some(m) = patch.phone_guard_minutes {
+            q.settings.phone_guard_minutes = m.min(MAX_PHONE_GUARD_MIN);
         }
         q.settings.clone()
     });
@@ -2884,12 +2920,41 @@ mod tests {
     #[test]
     fn preempt_signals() {
         let since = 1_000_000;
-        assert_eq!(preempt_reason(0, 0, None, since, since + 50_000), None);
-        assert!(preempt_reason(1, 0, None, since, since + 1).is_some());
-        assert!(preempt_reason(0, since + 1, None, since, since + 10).is_some());
-        assert_eq!(preempt_reason(0, since - 1, None, since, since + 10), None);
-        assert!(preempt_reason(0, 0, Some(1_000), since, since + 5_000).is_some(), "a turn 1 s ago, batch 5 s old");
-        assert_eq!(preempt_reason(0, 0, Some(900_000), since, since + 5_000), None);
+        assert_eq!(preempt_reason(0, 0, None, None, since, since + 50_000), None);
+        assert!(preempt_reason(1, 0, None, None, since, since + 1).is_some());
+        assert!(preempt_reason(0, since + 1, None, None, since, since + 10).is_some());
+        assert_eq!(preempt_reason(0, since - 1, None, None, since, since + 10), None);
+        assert!(preempt_reason(0, 0, Some(1_000), None, since, since + 5_000).is_some(), "a turn 1 s ago, batch 5 s old");
+        assert_eq!(preempt_reason(0, 0, Some(900_000), None, since, since + 5_000), None);
+        // The phone (remote readiness item 4): a request after the batch started wants Tony back.
+        assert!(preempt_reason(0, 0, None, Some(since + 1), since, since + 10).unwrap().contains("phone"));
+        assert_eq!(preempt_reason(0, 0, None, Some(since - 1), since, since + 10), None, "seen before the batch: admission already allowed it");
+    }
+
+    #[test]
+    fn a_connected_phone_keeps_tony_loaded() {
+        let guard = DEFAULT_PHONE_GUARD_MIN as u64 * 60_000;
+        let phone = |ago: Option<u64>, guard_ms: u64| Signals { phone_seen_ago_ms: ago, phone_guard_ms: guard_ms, ..sig() };
+        assert!(admit(&phone(Some(5_000), guard)).unwrap_err().contains("phone is connected"));
+        assert!(admit(&phone(Some(guard - 1), guard)).is_err());
+        assert!(admit(&phone(Some(guard), guard)).is_ok(), "away for the whole window");
+        assert!(admit(&phone(None, guard)).is_ok(), "never seen");
+        assert!(admit(&phone(Some(5_000), 0)).is_ok(), "guard off (0 min)");
+        // Neither Run now nor Away Mode overrides it: the guard is its own setting.
+        assert!(admit(&Signals { run_now: true, ..phone(Some(5_000), guard) }).is_err());
+        assert!(admit(&Signals { away: true, policy: Policy::Overnight, local_minutes: 120, ..phone(Some(5_000), guard) }).is_err());
+        assert!(phone_connected(Some(1), 60_000) && !phone_connected(Some(1), 0) && !phone_connected(None, 60_000));
+    }
+
+    #[test]
+    fn the_phone_guard_setting_defaults_on_and_is_capped() {
+        let old: QueueFile = serde_json::from_str(r#"{"version":1,"settings":{"modelRoots":["X:\\m"],"policy":"overnight"},"jobs":[]}"#).unwrap();
+        assert_eq!(old.settings.phone_guard_minutes, DEFAULT_PHONE_GUARD_MIN, "a queue file from before the field");
+        assert_eq!(old.settings.policy, Policy::Overnight);
+        let v = serde_json::to_value(ComfySettings::default()).unwrap();
+        assert_eq!(v["phoneGuardMinutes"], DEFAULT_PHONE_GUARD_MIN);
+        let p: SettingsPatch = serde_json::from_value(json!({ "phoneGuardMinutes": 0 })).unwrap();
+        assert_eq!(p.phone_guard_minutes, Some(0));
     }
 
     #[test]

@@ -7,6 +7,7 @@ import { useTalk } from "@/features/brainstorm/talk";
 import { useBrainSession, useSessionMode } from "@/features/brainstorm/session";
 import { SessionModeSwitch } from "@/features/brainstorm/SessionModeSwitch";
 import { WrapUpCard } from "@/features/brainstorm/WrapUpCard";
+import { rawTextOf } from "@/features/brainstorm/talk-turn";
 import { VoiceOrb } from "@/features/voice/VoiceOrb";
 import type { VoiceState } from "@/features/voice/voice-store";
 import { parseWhen } from "@/features/reminders/when";
@@ -325,7 +326,7 @@ function NoteView({ note, onDelete, onRename }: { note: Item<BrainstormNote>; on
     const text = add.trim();
     if (!text) return;
     const segments = [...(note.segments ?? []), { t: Date.now(), text, device: "typed" }];
-    await collections.update<BrainstormNote>("notes", note.id, { segments, rawText: segments.map((s) => s.text).join("\n") });
+    await collections.update<BrainstormNote>("notes", note.id, { segments, rawText: rawTextOf(segments, osName) });
     setAdd("");
   };
 

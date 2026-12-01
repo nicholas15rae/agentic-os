@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   update: vi.fn(),
   organize: vi.fn(),
   holdWake: vi.fn(),
-  notes: [] as { id: string; segments?: { t: number; text: string; device: string }[] }[],
+  notes: [] as { id: string; rawText?: string; segments?: { t: number; text: string; device: string; speaker?: string; mode?: string }[] }[],
 }));
 
 vi.mock("@/lib/platform", () => ({ platform: "desktop", isTauri: () => true }));
@@ -60,9 +60,9 @@ beforeEach(async () => {
   for (const f of [h.stop, h.abort, h.create, h.update, h.organize, h.holdWake]) f.mockReset();
   h.notes = [{ id: "note-1", segments: [] }];
   h.create.mockResolvedValue({ id: "note-new" });
-  h.update.mockImplementation(async (_c: string, id: string, patch: { segments: { t: number; text: string; device: string }[] }) => {
+  h.update.mockImplementation(async (_c: string, id: string, patch: { rawText?: string; segments: { t: number; text: string; device: string }[] }) => {
     const n = h.notes.find((x) => x.id === id);
-    if (n) n.segments = patch.segments;
+    if (n) Object.assign(n, { segments: patch.segments, rawText: patch.rawText });
     else h.notes.push({ id, segments: patch.segments });
     return {};
   });
@@ -134,5 +134,31 @@ describe("Listen Mode (thoughtform hardening regressions)", () => {
     await vi.advanceTimersByTimeAsync(CONTINUOUS_SEGMENT_MS + 10);
     expect(h.stop).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+
+  it("Listen on a Talk note keeps the speaker labels in rawText (Tony's lines never read as Nic's)", async () => {
+    useSettings.setState({ osName: "Tony" });
+    h.notes = [
+      {
+        id: "note-1",
+        segments: [
+          { t: 1, text: "what about a free tier", device: "desktop", speaker: "nic", mode: "talk" },
+          { t: 2, text: "Who pays for it?", device: "desktop", speaker: "tony", mode: "talk" },
+        ],
+      },
+    ];
+    await useBrainstorm.getState().start("note-1");
+    last().handlers.onFinal("ads, maybe");
+    await vi.waitFor(() => expect(h.notes[0].segments).toHaveLength(3));
+    expect(h.notes[0].rawText).toBe("Nic: what about a free tier\nTony: Who pays for it?\nNic: ads, maybe");
+    // Same device kind as Talk writes (stores/settings), never lib/platform's `platform`.
+    expect(["desktop", "android", "pwa"]).toContain(h.notes[0].segments![2].device);
+  });
+
+  it("a plain Listen note keeps an unlabelled rawText", async () => {
+    await useBrainstorm.getState().start("note-1");
+    last().handlers.onFinal("one");
+    await vi.waitFor(() => expect(h.notes[0].segments).toHaveLength(1));
+    expect(h.notes[0].rawText).toBe("one");
   });
 });

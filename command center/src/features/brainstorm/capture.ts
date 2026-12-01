@@ -1,10 +1,10 @@
 import { create } from "zustand";
 import { cc, collections } from "@/lib/cc-api";
-import { platform } from "@/lib/platform";
-import { useSettings } from "@/stores/settings";
+import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
 import { WebSpeechStt, WhisperStt, type SttEngine } from "@/features/voice/engines";
 import { MIC_LOCKED_MSG, micEnabled, onMicChange } from "@/features/voice/mic-gate";
 import { LISTEN_PROFILES } from "./listen-profiles";
+import { deviceKindOf, rawTextOf } from "./talk-turn";
 import type { NoteSegment, WrapUp } from "./session-types";
 
 export { LISTEN_PROFILES };
@@ -276,10 +276,12 @@ async function append(noteId: string, items: { t: number; text: string }[]): Pro
     note = undefined;
     useBrainstorm.setState({ error: "That note was deleted — kept listening in a new one" });
   }
-  const segments = [...(note?.segments ?? []), ...items.map((i) => ({ t: i.t, text: i.text, device: platform }))];
+  const device = deviceKindOf({ android: isAndroidApp(), desktop: isDesktopApp() });
+  const segments = [...(note?.segments ?? []), ...items.map((i) => ({ t: i.t, text: i.text, device }))];
   await collections.update<BrainstormNote>("notes", id, {
     segments,
-    rawText: segments.map((s) => s.text).join("\n"),
+    // Same transcript form as Talk: once Tony has lines in the note, every line keeps its speaker.
+    rawText: rawTextOf(segments, useSettings.getState().osName || "Tony"),
   });
   const n = useBrainstorm.getState().sinceOrganize + items.length;
   useBrainstorm.setState({ sinceOrganize: n });

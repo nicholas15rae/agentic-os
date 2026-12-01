@@ -557,20 +557,33 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 11:32 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:04 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `mobile/copy-blocks-review` | 3 | `44c6d4b` 2026-12-01 fix(mobile): review fixes for copy blocks and Speak/Listen backing | clean |
+| `mobile/mic-pill` | 2 | `d1663f1` 2026-12-01 feat(mic pill): tap unlocks a locked mic, double-tap locks, busy ta... | clean |
+| `mobile/agents-header` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
+| `mobile/agents-header-review` | 3 | `1b2fc73` 2026-12-01 docs(status): refresh branch block after the Agents header commit | clean |
+| `mobile/sysmap-zoom-review` | 4 | `011756a` 2026-12-01 fix(sysmap): tap slop in screen px so phone taps still open the ins... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 2 | `3c81758` 2026-12-01 docs: mobile pass item 1 addition (closed orb comes back from a dir... | 1 files |
+| `mobile/settings-swipe` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/settings-swipe-review` | 2 | `e1c8034` 2026-12-01 feat(settings): swipe between Settings tabs and sub-tabs on the phone | clean |
+| `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
+| `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 4 files |
+| `mobile/operations-sync` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 14 files |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 8 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `81a42f1` 2026-12-01 docs(status): Phase 1 merged into main and live on the desktop and the S22
 - `7ed72ef` 2026-12-01 fix(settings): deep links land on the sub-tab that holds their card
 - `d6088ab` 2026-12-01 Merge ui-mobile-pass (UI redesign Phase 1) into claude/gabagoul-section-pass-e3ade8
 - `96fdca3` 2026-12-01 docs(status): main pushed to the fork (2aa58d8)
 - `2aa58d8` 2026-12-01 docs(status): startup pop-up fixes live (main 7915a52), no console flashes, one gateway
 - `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
-- `f99eb06` 2026-12-01 docs(status): startup pop-ups: G:\ai-startup fixes applied, tasks re-registered headless
 <!-- /AUTO:BRANCHES -->

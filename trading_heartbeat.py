@@ -51,6 +51,7 @@ import urllib.parse
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter
@@ -195,12 +196,22 @@ def daily_range(params: dict[str, Any]) -> str:
 
 
 def _held(status: dict[str, Any] | None) -> set[str]:
-    """Symbols held or with a working DAY buy (rule_engine.open_symbols: Engine R skips them)."""
-    status = status or {}
-    held = {p.get("symbol") for p in status.get("positions") or [] if p.get("position")}
-    working = {o.get("symbol") for o in status.get("openOrders") or []
-               if o.get("action") == "BUY" and o.get("orderType") in ("LMT", "MKT") and o.get("tif") == "DAY"}
-    return {s for s in held | working if s}
+    """Symbols held or with a working DAY buy: Engine R's own open_symbols (it skips them)."""
+    return _rule_signal().open_symbols(status or {})
+
+
+LIMIT_KEYS = ("max_daily_loss_base", "max_trades_per_day", "max_open_positions")
+
+
+def _limit_block(limits: dict[str, Any], status: dict[str, Any] | None, entries: Any, held: set[str]) -> str | None:
+    """Engine R's own hard-limit gate (rule_signal.limit_block: daily loss, trades per day, open
+    positions; unknown P&L fails closed), on what /rules and /status say. None when it can't be judged."""
+    if not all(isinstance(limits.get(k), (int, float)) for k in LIMIT_KEYS) or not isinstance(entries, int):
+        return None
+    daily_pnl = ((status or {}).get("pnl") or {}).get("daily")
+    lim = SimpleNamespace(**{k: limits[k] for k in LIMIT_KEYS})
+    return _rule_signal().limit_block(lim, daily_pnl_base=daily_pnl if isinstance(daily_pnl, (int, float)) else None,
+                                      entries_today=entries, open_count=len(held))
 
 
 def scan_window(cal: Any, now: float, scan_time_et: str) -> dict[str, Any]:
@@ -302,8 +313,14 @@ def evaluate(
         blockers.append("Engine R not answering")
     cap = limits.get("max_trades_per_day")
     entries = rules.get("entriesToday")
-    if isinstance(cap, int) and isinstance(entries, int) and entries >= cap:
-        blockers.append(f"daily cap hit ({entries}/{cap})")
+    # Engine R's hard-limit gate, as the scan would apply it to an entry right now (the same function).
+    limit = _limit_block(limits, status, entries, held) if connected else None
+    if limit is None and isinstance(cap, int) and isinstance(entries, int) and entries >= cap:
+        limit = f"daily cap hit ({entries}/{cap})"
+    elif limit is not None and limit.startswith("max trades per day reached"):
+        limit = f"daily cap hit ({entries}/{cap})"
+    if limit:
+        blockers.append(limit)
     win = scan_window(cal, now, str(limits.get("scan_time_et") or "15:45"))
     if not win["due"]:
         blockers.append(f"outside the scan window: {win['label']}")
@@ -330,8 +347,8 @@ def evaluate(
         reason = f"setup on {', '.join(signals)}, but mode is {mode}"
     elif rules.get("enabled") is False:
         reason = f"setup on {', '.join(signals)}, but Engine R is off"
-    elif isinstance(cap, int) and isinstance(entries, int) and entries >= cap:
-        reason = f"setup on {', '.join(signals)}, but the daily cap is hit ({entries}/{cap})"
+    elif limit:
+        reason = f"setup on {', '.join(signals)}, but a hard limit stops entries: {limit}"
     elif not win["due"]:
         reason = f"setup on {', '.join(signals)}; Engine R enters only at its scan"
     else:
@@ -342,6 +359,21 @@ def evaluate(
     data_txt = "data fresh" if fr["fresh"] else f"data stale (last {_fmt_ny(cal, last_data)} ET)" if last_data else "data stale (none received)"
     n_sig = len(signals)
     line = f"{at_ny} ET · {checked} symbol{'s' if checked != 1 else ''} · {data_txt} · {n_sig} signal{'s' if n_sig != 1 else ''} · no trade: {reason}"
+    # The other standing blockers would stop an entry even with a setup: said too, so the line is the whole truth.
+    if reason not in ("bridge disconnected", "bridge not reachable", "kill switch locked", "autonomous trading halted"):
+        standing = []
+        if mode and mode != "FULL_AUTO" and f"mode is {mode}" not in reason:
+            standing.append(f"mode {mode}")
+        if rules.get("enabled") is False and "Engine R is off" not in reason:
+            standing.append("Engine R off")
+        if eng_r_blocked and f"Engine R blocked: {eng_r_blocked}" in blockers:
+            standing.append(f"Engine R blocked ({eng_r_blocked})")
+        if limit and limit not in reason:
+            standing.append(limit)
+        for s in standing:
+            line += f"; {s}"
+    if isinstance(entries, int) and entries > 0:
+        line += f"; {entries} entr{'y' if entries == 1 else 'ies'} today"
     if not win["due"] and "bridge" not in reason:
         line += f"; {win['label']}"
     return {
@@ -374,7 +406,8 @@ def load_state(d: Path | None = None) -> dict[str, Any]:
     s = _read_json((d or hb_dir()) / "heartbeat_state.json")
     ep = s.get("episode") if isinstance(s.get("episode"), dict) else None
     return {"lastDataAt": s.get("lastDataAt"), "lastSlot": str(s.get("lastSlot") or ""), "episode": ep,
-            "prunedDay": str(s.get("prunedDay") or ""), "lastCheckAt": s.get("lastCheckAt")}
+            "prunedDay": str(s.get("prunedDay") or ""), "lastCheckAt": s.get("lastCheckAt"),
+            "probeSymbol": str(s.get("probeSymbol") or "")}
 
 
 def save_state(st: dict[str, Any], d: Path | None = None) -> None:
@@ -474,6 +507,7 @@ class Heartbeat:
         desk = rules = engines = None
         daily: dict[str, Any] = {}
         newest_end: float | None = None
+        probe_sym = ""
         if err is None:
             desk, _ = self._get("/desk", 6.0)
             rules, _ = self._get("/rules", 8.0)
@@ -487,11 +521,8 @@ class Heartbeat:
                 got, e = self._get(f"/bars?{qs}", 65.0)
                 daily[sym] = (got or {}).get("candles") or (got or {}).get("error") or "empty" if e is None else e
             if universe:
-                qs = urllib.parse.urlencode({"symbol": universe[0], "interval": "1m", "range": "1d"})
-                got, _ = self._get(f"/bars?{qs}", 65.0)
-                c = (got or {}).get("candles") or []
-                if c:
-                    newest_end = float(c[-1]["t"]) + 60.0
+                probe_sym = universe[0]
+                newest_end = self._newest_bar_end(probe_sym, 65.0)
         with _LOCK:
             st = load_state(self.d)
             if newest_end is not None and newest_end > float(st["lastDataAt"] or 0):
@@ -502,6 +533,8 @@ class Heartbeat:
             rec["slot"] = slot_key(self.cal, now)
             append_record(rec, self.d)
             st["lastSlot"], st["lastCheckAt"] = rec["slot"], now
+            if probe_sym:
+                st["probeSymbol"] = probe_sym
             day = rec["dateNy"]
             if st["prunedDay"] != day:
                 prune(now, self.d)
@@ -509,6 +542,31 @@ class Heartbeat:
             save_state(st, self.d)
         self.watch_stale()
         return rec
+
+    def _newest_bar_end(self, sym: str, timeout: float) -> float | None:
+        """End of the newest 1-minute bar the bridge has for `sym` (one GET), or None."""
+        qs = urllib.parse.urlencode({"symbol": sym, "interval": "1m", "range": "1d"})
+        got, _ = self._get(f"/bars?{qs}", timeout)
+        c = (got or {}).get("candles") if isinstance(got, dict) else None
+        try:
+            return float(c[-1]["t"]) + 60.0 if c else None
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def confirm_stale(self) -> None:
+        """Before the alert goes out, ask the bridge once more for the newest bar (one GET, cheap: the
+        bridge caches 1-minute bars 20 s), so a single failed bar request at the last check can't page Nic."""
+        sym = load_state(self.d)["probeSymbol"]
+        if not sym:
+            return
+        newest = self._newest_bar_end(sym, 20.0)
+        if newest is None:
+            return
+        with _LOCK:
+            st = load_state(self.d)
+            if newest > float(st["lastDataAt"] or 0):
+                st["lastDataAt"] = newest
+                save_state(st, self.d)
 
     def stale_now(self, now: float | None = None, st: dict[str, Any] | None = None) -> dict[str, Any]:
         """Staleness right now from the last data time on disk (no bridge call). Never stale off hours."""
@@ -522,6 +580,11 @@ class Heartbeat:
     def watch_stale(self) -> dict[str, Any] | None:
         """Open / close the stale episode; ONE notification per episode (persisted: a restart doesn't resend)."""
         now = self.clock()
+        with _LOCK:
+            st = load_state(self.d)
+            pending = self.stale_now(now, st)["stale"] and not (st["episode"] or {}).get("notified")
+        if pending:
+            self.confirm_stale()  # outside the lock: a bridge GET
         with _LOCK:
             st = load_state(self.d)
             s = self.stale_now(now, st)

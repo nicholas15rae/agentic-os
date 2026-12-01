@@ -1,6 +1,6 @@
 """Engine R's rule, as pure stdlib functions: bar cleaning, the daily-bar preparation and the
-`trend_breakout` signal. One definition, used by the live engine (rule_engine.py re-exports
-signal_at / signal), the backtest (backtest.py re-exports norm_date / prepare), Engine A
+`trend_breakout` signal, and Engine R's entry gates (limit_block, open_symbols). One definition, used
+by the live engine (rule_engine.py re-exports signal_at / signal / limit_block / open_symbols), the backtest (backtest.py re-exports norm_date / prepare), Engine A
 (engines/common.py re-exports clean_bars) and, read-only, the gateway's trading heartbeat
 (trading_heartbeat.py loads this file by path: no trading-venv import, no I/O, nothing that can
 place, change or cancel an order).
@@ -79,3 +79,26 @@ def signal_at(bars: list[dict[str, Any]], i: int, p: dict[str, Any]) -> dict[str
 def signal(bars: list[dict[str, Any]], p: dict[str, Any]) -> dict[str, Any]:
     b = prepare({"_": bars})["_"]
     return signal_at(b, len(b) - 1, p) if b else {"signal": False, "why": "no usable bars"}
+
+
+# Engine R's entry gates (moved unchanged from rule_engine.py; `lim` = rules.HardLimits or any object
+# with the same attributes). Pure: the heartbeat uses them to say which hard limit would stop an entry.
+def limit_block(lim: Any, *, daily_pnl_base: float | None, entries_today: int, open_count: int) -> str | None:
+    """Why no NEW entry may be sent right now, or None. Unknown P&L fails closed."""
+    if daily_pnl_base is None:
+        return "daily P&L unknown (fails closed)"
+    if daily_pnl_base <= -lim.max_daily_loss_base:
+        return f"daily loss limit hit: P&L {daily_pnl_base:.2f} <= -{lim.max_daily_loss_base:.2f}"
+    if entries_today >= lim.max_trades_per_day:
+        return f"max trades per day reached ({entries_today}/{lim.max_trades_per_day})"
+    if open_count >= lim.max_open_positions:
+        return f"max open positions reached ({open_count}/{lim.max_open_positions})"
+    return None
+
+
+def open_symbols(snap: dict[str, Any]) -> set[str]:
+    """Symbols held, plus symbols with a working DAY entry order (bracket children are GTC)."""
+    held = {p.get("symbol") for p in snap.get("positions") or [] if p.get("position")}
+    working = {o.get("symbol") for o in snap.get("openOrders") or []
+               if o.get("action") == "BUY" and o.get("orderType") in ("LMT", "MKT") and o.get("tif") == "DAY"}
+    return {s for s in held | working if s}

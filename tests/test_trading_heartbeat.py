@@ -64,23 +64,31 @@ class FakeBridge:
         self.trend = {"SPY": "down", "QQQ": "down"}
         self.newest = newest
         self.calls: list[str] = []
+        self.fail_1m = 0          # how many 1-minute bar requests fail next (a flaky TWS answer)
+        self.limits = LIMITS
+        self.pnl: dict | None = None
+        self.positions: list[dict] = []
 
     def get(self, path: str, timeout: float):
         self.calls.append(path)
         if self.down:
             raise OSError("connection refused")
         if path == "/status":
-            return {"state": self.state, "mode": "PAPER", "port": 7497, "positions": [], "openOrders": []}
+            return {"state": self.state, "mode": "PAPER", "port": 7497, "positions": self.positions, "openOrders": [],
+                    **({"pnl": self.pnl} if self.pnl is not None else {})}
         if path == "/desk":
             return {"mode": self.mode, "agentHalted": self.halted, "lock": self.lock}
         if path == "/rules":
-            return {"enabled": self.enabled, "blocked": None, "active": {"params": PARAMS}, "limits": LIMITS, "entriesToday": self.entries}
+            return {"enabled": self.enabled, "blocked": None, "active": {"params": PARAMS}, "limits": self.limits, "entriesToday": self.entries}
         if path == "/engines":
             return {"autoScanMinutes": self.auto_scan}
         if path.startswith("/bars?"):
             q = dict(x.split("=") for x in path[6:].split("&"))
             if q["interval"] == "1d":
                 return {"ok": True, "candles": daily(self.trend[q["symbol"]])}
+            if self.fail_1m:
+                self.fail_1m -= 1
+                raise OSError("503 from the bridge")
             return {"ok": True, "candles": [] if self.newest is None else [{"t": int(self.newest), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}]}
         raise AssertionError(f"unexpected GET {path}")
 
@@ -250,6 +258,35 @@ class LineTests(Base):
         r = self.check(b, ny(2026, 12, 1, 15, 48))
         self.assertIn("Engine R switched off", r["blockers"])
 
+    def test_engine_rs_hard_limits_are_named(self):
+        full = {**LIMITS, "max_daily_loss_base": 1500.0, "max_open_positions": 1}
+        b = FakeBridge(ny(2026, 12, 1, 15, 32))
+        b.trend["SPY"] = "up"
+        b.limits, b.pnl = full, {"daily": 0.0}
+        b.positions = [{"symbol": "IWM", "position": 10}]  # one position held, all sources: max 1 reached
+        r = self.check(b, ny(2026, 12, 1, 15, 47))
+        self.assertIn("max open positions reached (1/1)", r["blockers"])
+        self.assertIn("no trade: setup on SPY, but a hard limit stops entries: max open positions reached (1/1)", r["line"])
+        b.positions, b.pnl = [], {"daily": -1600.0}
+        r = self.check(b, ny(2026, 12, 1, 15, 48))
+        self.assertIn("daily loss limit hit: P&L -1600.00 <= -1500.00", r["blockers"])
+        b.pnl = None  # P&L unknown: Engine R fails closed, and the line says so
+        r = self.check(b, ny(2026, 12, 1, 15, 49))
+        self.assertIn("daily P&L unknown (fails closed)", r["line"])
+        b.pnl, b.trend["SPY"] = {"daily": 0.0}, "down"
+        r = self.check(b, ny(2026, 12, 1, 15, 50))
+        self.assertNotIn("hard limit", r["line"])
+        self.assertEqual(r["blockers"], ["Engine A auto-scan off"])
+
+    def test_no_setup_still_names_a_mode_that_would_block_and_todays_entries(self):
+        b = FakeBridge(ny(2026, 12, 1, 13, 10))
+        b.mode, b.entries = "ADVISORY", 1
+        r = self.check(b, ny(2026, 12, 1, 13, 25))
+        self.assertTrue(r["line"].endswith("no trade: no setup (SPY trend/breakout/volume; QQQ trend/breakout/volume); mode ADVISORY; 1 entry today; next scan 15:45 ET"), r["line"])
+        b.trend["SPY"] = "up"
+        r = self.check(b, ny(2026, 12, 1, 13, 30))
+        self.assertEqual(r["line"].count("ADVISORY"), 1, r["line"])  # said once, in the reason
+
     def test_log_is_one_jsonl_record_per_check_and_pruned_after_7_days(self):
         b = FakeBridge(ny(2026, 11, 20, 13, 10))
         self.check(b, ny(2026, 11, 20, 13, 25))
@@ -289,6 +326,28 @@ class NotifyTests(Base):
             self.hb(b, clock).step()
         self.assertEqual(len(self.sent), 2)
         self.assertNotEqual(self.sent[0][0], self.sent[1][0])
+
+    def test_one_failed_bar_request_does_not_page(self):
+        b = FakeBridge(ny(2026, 12, 1, 13, 10))
+        clock = Clock(ny(2026, 12, 1, 13, 25))
+        self.hb(b, clock).step(force=True)
+        b.newest, b.fail_1m = ny(2026, 12, 1, 13, 15), 1  # the 13:30 check's 1-minute request fails once
+        clock.t = ny(2026, 12, 1, 13, 30)
+        self.hb(b, clock).step()
+        for m in (36, 37, 38):  # 13:11 data is 10+ min late by now, but the bridge has 13:16: confirmed fresh
+            clock.t = ny(2026, 12, 1, 13, m)
+            self.hb(b, clock).step()
+        self.assertEqual(self.sent, [])
+        self.assertIsNone(hb.load_state(self.d)["episode"])
+        self.assertEqual(hb.load_state(self.d)["lastDataAt"], ny(2026, 12, 1, 13, 16))
+        # Truly stuck (the bridge keeps answering, with nothing new): one notification, then no more probes.
+        clock.t = ny(2026, 12, 1, 13, 41)
+        self.hb(b, clock).step()
+        self.assertEqual(len(self.sent), 1)
+        n = len(b.calls)
+        clock.t = ny(2026, 12, 1, 13, 42)
+        self.hb(b, clock).step()
+        self.assertEqual(len(b.calls), n)
 
     def test_never_notifies_outside_market_hours(self):
         b = FakeBridge(None)
@@ -383,6 +442,8 @@ class ReadOnlyTests(unittest.TestCase):
         self.assertIs(backtest.prepare, rule_signal.prepare)
         self.assertIs(backtest.norm_date, rule_signal.norm_date)
         self.assertIs(common.clean_bars, rule_signal.clean_bars)
+        self.assertIs(rule_engine.limit_block, rule_signal.limit_block)
+        self.assertIs(rule_engine.open_symbols, rule_signal.open_symbols)
         # and the gateway's by-path copy computes the same answer
         bars = hb.candles_to_daily(daily("up"))
         self.assertEqual(hb._rule_signal().signal(bars, PARAMS), rule_engine.signal(bars, PARAMS))

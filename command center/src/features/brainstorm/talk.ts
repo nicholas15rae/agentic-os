@@ -59,6 +59,14 @@ let writeChain: Promise<unknown> = Promise.resolve();
 let wakeHeld = false;
 /** The Tony line being spoken now (its `t`), for a cut to mark it partial. */
 let speakingT: number | null = null;
+/** >0 while a typed line is closing the mic: nothing re-opens it until that line is handled. */
+let typing = 0;
+/** Typed lines sent while Tony thinks or speaks: handled, in order, once he is done. */
+let typedQueue: string[] = [];
+const busy = () => {
+  const p = useTalk.getState().phase;
+  return p === "thinking" || p === "speaking";
+};
 
 /** The voice controller, loaded once on first use (it is heavy, and imports this store's neighbours). */
 let vcModule: Promise<typeof import("@/features/voice/voice-controller") | null> | null = null;
@@ -124,6 +132,7 @@ export const useTalk = create<TalkState>((set, get) => ({
     if (!stt.supported) return set({ error: "No speech-to-text available here (desktop needs Whisper; phones need Chrome)." });
     hooks = opts;
     gen++;
+    typedQueue = [];
     set({ noteId, active: true, held: false, error: null, phase: "waiting" });
     holdTonyWake(true);
     listen(noteId);
@@ -132,6 +141,7 @@ export const useTalk = create<TalkState>((set, get) => ({
   stop: async () => {
     if (!get().active) return;
     gen++;
+    typedQueue = [];
     set({ active: false });
     engine?.stop(); // flush: the phrase in flight is saved (unanswered), never lost
     await Promise.race([pendingFinal, new Promise((r) => setTimeout(r, STOP_FLUSH_MS))]);
@@ -164,15 +174,38 @@ export const useTalk = create<TalkState>((set, get) => ({
 
   sayTyped: async (text) => {
     const id = get().noteId;
-    if (!id || !get().active) return;
-    await handleLine(id, text, Date.now(), false);
+    if (!id || !get().active || !text.trim()) return;
+    // Tony is thinking or speaking (the mic is already closed): handled once he is done.
+    if (busy()) {
+      typedQueue.push(text);
+      return;
+    }
+    // Close the mic first, so Tony never thinks or speaks with it open. The phrase in flight
+    // is flushed and handled as a heard line, never lost.
+    typing++;
+    try {
+      const stt = engine;
+      engine = null;
+      stt?.stop();
+      await Promise.race([pendingFinal, new Promise((r) => setTimeout(r, STOP_FLUSH_MS))]);
+    } finally {
+      typing--;
+    }
+    if (!get().active || get().noteId !== id) return;
+    // The flushed phrase got its own reply: this line waits for it.
+    if (busy()) {
+      typedQueue.push(text);
+      return;
+    }
+    // `heard`: the mic re-opens only after this line (and Tony's reply) is done.
+    await handleLine(id, text, Date.now(), true);
   },
 }));
 
 /** One listen; re-armed after each line is handled (and Tony has finished speaking). */
 function listen(noteId: string) {
   const s = useTalk.getState();
-  if (!s.active || s.noteId !== noteId || !micEnabled()) return;
+  if (!s.active || s.noteId !== noteId || !micEnabled() || typing > 0) return;
   engine?.abort();
   const stt = newEngine();
   engine = stt;
@@ -205,7 +238,9 @@ async function handleLine(noteId: string, text: string, at: number, heard: boole
   const rearm = () => {
     if (heard && useTalk.getState().active && useTalk.getState().noteId === noteId) {
       useTalk.setState({ phase: "waiting" });
-      listen(noteId);
+      const next = typedQueue.shift();
+      if (next !== undefined) void handleLine(noteId, next, Date.now(), true);
+      else listen(noteId);
     }
   };
   // Ended meanwhile (stop flushed this phrase): keep it as Nic's line, unanswered.
@@ -276,6 +311,7 @@ async function respond(noteId: string, segments: NoteSegment[], line: string, at
 onMicChange((on) => {
   if (on || !useTalk.getState().active) return;
   gen++;
+  typedQueue = [];
   engine?.abort();
   void hush();
   useTalk.setState({ active: false, phase: "idle", held: false, error: "Mic locked off: Talk stopped (last phrase discarded)" });

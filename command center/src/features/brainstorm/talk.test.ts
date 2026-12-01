@@ -167,8 +167,50 @@ describe("Talk it through", () => {
 
   it("a typed line goes through the same routing", async () => {
     await useTalk.getState().start("note-1");
+    h.stop.mockImplementation(() => last().handlers.onFinal(""));
     await useTalk.getState().sayTyped("typed idea");
     await vi.waitFor(() => expect(h.announce).toHaveBeenCalled());
     expect(segs().map((s) => s.speaker)).toEqual(["nic", "tony"]);
+  });
+
+  it("a typed line closes the mic first: Tony answers and speaks with no engine open, then it re-opens", async () => {
+    await useTalk.getState().start("note-1");
+    h.stop.mockImplementation(() => last().handlers.onFinal(""));
+    let openAtSpeak = -1;
+    h.announce.mockImplementation(async () => {
+      openAtSpeak = h.starts.length;
+    });
+    await useTalk.getState().sayTyped("typed idea");
+    await vi.waitFor(() => expect(h.announce).toHaveBeenCalledWith("What's the catch?"));
+    expect(h.stop).toHaveBeenCalledTimes(1); // the open listen was closed (flushed) first
+    expect(openAtSpeak).toBe(1); // no new listen while Tony thought or spoke
+    await vi.waitFor(() => expect(h.starts).toHaveLength(2)); // re-armed after he spoke
+    expect(segs().map((s) => [s.speaker, s.text])).toEqual([
+      ["nic", "typed idea"],
+      ["tony", "What's the catch?"],
+    ]);
+  });
+
+  it("a phrase in flight is flushed, not lost, when a line is typed", async () => {
+    await useTalk.getState().start("note-1");
+    h.stop.mockImplementation(() => last().handlers.onFinal("spoken first"));
+    await useTalk.getState().sayTyped("typed second");
+    await vi.waitFor(() => expect(h.cmd).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(segs().filter((s) => s.speaker === "nic").map((s) => s.text)).toEqual(["spoken first", "typed second"]));
+  });
+
+  it("a line typed while Tony is thinking waits for him; no second reply runs at once", async () => {
+    let answer!: (v: unknown) => void;
+    h.cmd.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    await useTalk.getState().start("note-1");
+    last().handlers.onFinal("pricing idea");
+    await vi.waitFor(() => expect(useTalk.getState().phase).toBe("thinking"));
+    await useTalk.getState().sayTyped("and another thing");
+    expect(h.cmd).toHaveBeenCalledTimes(1);
+    expect(h.starts).toHaveLength(1);
+    answer({ content: "First reply." });
+    await vi.waitFor(() => expect(h.cmd).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(h.starts).toHaveLength(2)); // mic back only after both are answered
+    expect(segs().filter((s) => s.speaker === "nic").map((s) => s.text)).toEqual(["pricing idea", "and another thing"]);
   });
 });

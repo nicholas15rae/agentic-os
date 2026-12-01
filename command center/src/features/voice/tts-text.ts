@@ -5,6 +5,7 @@
  */
 
 import type { SpeakOpts } from "./tts-types";
+import { endsOnSensitiveTrigger, speechSafe } from "./speech-guard";
 
 /** Internal label words a model sometimes prints in front of what it means to say ("Spoken
  * reply:", "Voice summary -", "Tony:"). Never part of the reply: live test 11-27 read "Spoken reply"
@@ -22,8 +23,14 @@ export function stripLabels(text: string): string {
 }
 
 /** Strip internal labels, markdown, code fences and emoji before anything is spoken — none of it
- * should ever be read aloud ("asterisk asterisk bold asterisk asterisk", "Spoken reply"). */
+ * should ever be read aloud ("asterisk asterisk bold asterisk asterisk", "Spoken reply"). Last,
+ * the sensitive data rule: card / ID / account numbers, PINs and passwords become a safe summary
+ * (`speech-guard.ts`; always on). */
 export function stripForSpeech(text: string): string {
+  return speechSafe(stripMarkup(text));
+}
+
+function stripMarkup(text: string): string {
   return stripLabels(text)
     .replace(/```[\s\S]*?```/g, " ") // fenced code blocks
     .replace(/`([^`]+)`/g, "$1") // inline code
@@ -119,7 +126,16 @@ export function nextStreamChunk(buffered: string, spokenUpTo: number): { chunk: 
   const pending = buffered.slice(spokenUpTo);
   const lead = /^\s*/.exec(pending)![0].length;
   const m = (spokenUpTo === 0 ? /^[\s\S]{20,}?[.!?…,;:](?=\s)/ : /^[\s\S]{40,}?[.!?…](?=\s)/).exec(pending.slice(lead));
-  return m ? { chunk: m[0].trim(), end: spokenUpTo + lead + m[0].length } : null;
+  if (!m) return null;
+  let cut = m[0];
+  // "...the door code is:" then "4821" next: the value would lose its trigger (sensitive data
+  // rule), so the chunk runs on to the end of that sentence instead, or waits for it.
+  if (endsOnSensitiveTrigger(cut)) {
+    const more = /^[\s\S]*?[.!?…](?=\s)/.exec(pending.slice(lead + cut.length));
+    if (!more) return null;
+    cut += more[0];
+  }
+  return { chunk: cut.trim(), end: spokenUpTo + lead + cut.length };
 }
 
 // ── P1: per-sentence TTS opts and the IPC args they become ───────────────────

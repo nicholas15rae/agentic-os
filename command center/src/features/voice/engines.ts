@@ -10,6 +10,7 @@ import { endPauseMs, turnVerdict, type EndVerdict } from "./end-of-turn";
 import { PhoneSttStream, streamFinalMs, streamUrl } from "./stt-stream";
 import { MIC_LOCKED_MSG, MicLockedError, assertMicAllowed, captureClosed, captureOpened, micEnabled, publishMeter, registerCapture, unpublishMeter, type MeterSnapshot } from "./mic-gate";
 import { perSentenceOpts, sentences, stripForSpeech, synthArgs } from "./tts-text";
+import { redactForSpeech, speechSafe } from "./speech-guard";
 import { contextIsDead } from "@/lib/audio-context";
 import { isAndroidApp } from "@/stores/settings";
 import { langApi } from "@/features/language/api";
@@ -22,9 +23,23 @@ import { langApi } from "@/features/language/api";
 // voice for the line's agent, and falls back to Kokoro when it's blocked, keyless or failing.
 
 /** Audio bytes for one line: Rust on the desktop, the gateway's Kokoro on the phone. */
-export function synthBytes(args: ReturnType<typeof synthArgs>): Promise<ArrayBuffer> {
+export function synthBytes(raw: ReturnType<typeof synthArgs>): Promise<ArrayBuffer> {
+  // Sensitive data rule (always on): cue lines, previews and the prosody context too.
+  const said = redactForSpeech(raw.text);
+  if (said.kinds.length) logRedacted(said.kinds);
+  const args = { ...raw, text: said.text, ...(raw.previousText ? { previousText: speechSafe(raw.previousText) } : {}) };
   if (!isAndroidApp()) return cmd("tts_synthesize", args);
   return langApi.tts(args.text, "en", { agent: args.agent || "general", voice: args.voice || undefined });
+}
+
+/** Dev mode only (the active Tony mode carries `debug_info`): which KINDS were kept off speech.
+ * Never the values. */
+function logRedacted(kinds: string[]) {
+  void import("@/features/modes/modes-store")
+    .then(({ useModes }) => {
+      if (useModes.getState().effective.debug_info) console.debug(`[tts] sensitive data kept off speech: ${kinds.join(", ")}`);
+    })
+    .catch(() => {});
 }
 
 /** Text for one WAV: Rust's Whisper on the desktop, the gateway's Whisper on the phone. */
@@ -1023,7 +1038,7 @@ export class KokoroTts implements TtsEngine {
       const ipc = await streamIpc();
       if (gen !== this.generation) return;
       const o = parts[0].opts;
-      stream = playStream(ac, gain, { text: parts[0].s, agent: o?.agent, previousText: o?.previousText, utteranceId: o?.utteranceId, model: o?.model }, ipc.invoke, ipc.channel, () => speechStarted());
+      stream = playStream(ac, gain, { text: parts[0].s, agent: o?.agent, previousText: o?.previousText && speechSafe(o.previousText),utteranceId: o?.utteranceId, model: o?.model }, ipc.invoke, ipc.channel, () => speechStarted());
       this.streaming = stream;
     }
     const pending: Promise<AudioBuffer>[] = parts.map((_, i) => (i === 0 && stream ? (null as unknown as Promise<AudioBuffer>) : decoded(i)));

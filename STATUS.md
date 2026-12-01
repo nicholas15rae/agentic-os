@@ -3,6 +3,12 @@
 Updated 2026-11-29 22:55. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
+## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
+
+- **Pushed main** (12872cf) to the fork `nicholas15rae/agentic-os`. `gh repo set-default` = the fork; `upstream` push URL = `no-push`; AGENTS.md rule: never touch upstream without Nic's OK (99ced12).
+- **Upstream PR #6 secret scan** (11 commits, 402 files): no live keys, tokens or private keys. Hits were test fixtures, package-lock hashes and the old droplet's private NetBird IP (100.84.1.36, droplet destroyed). Nothing to rotate.
+- **Curator pass:** `CURATOR_REPORT.md` (every section, evidence paths); the Not started list below is rewritten from it.
+
 ## BRANCH CLEANUP + RESTART 11-29 22:10-22:52 (Nic's go; run by the old `D:\Art Apps` session)
 
 - **Merged into main (not pushed):** `claude/upbeat-wing-e87be0` (fcb52a0: parallel test gate `tests/run_all.py`, finds every tests/test_*.py itself), `claude/tony-latency-cached-stats-874357` (f8984b8: phone turns read the stats cache, Development mode with DEV DEBUG). `claude/lock-screen-quick-launch` was already merged by the S33 session (0de86a3 / d1a6e60); cc6ec7a only fixes test_lockscreen's import. The new gate also runs test_system_stats (never registered before; import fixed in fcb52a0). Gate: 2023 tests, all pass bar that one before its fix.
@@ -376,19 +382,29 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 ## 4. Not started
 
-**Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.pdf`, text copy `.txt` beside it; next up are the sections tagged NOT SENT YET)
-- 5 rest: Play Place redesign (builder checklist, style kit and the fortune-cookie run are done, in main f555484)
-- 7 Phone quick access to Tony (needs Android build)
-- 33 rest: a phone overlay / gesture shortcut for the snap (the Point and ask widget already works on the phone), Scene Reader import straight from a script read (today: copy / .txt), Language Hub "save phrase" from a translation, a live timing of the swap
-- 8: native Android bridge, notification capture, tabs UI, official Meta API, taint/injection guards
-- 9: Talk-it-through mode, send-to after wrap-up, one-tap mode switch, E46 clock build
-- 10.4 Maps: phone "Open in Maps" (Android NavPlugin), hand-off listener wiring, location permission (widget UI done overnight, local branch)
-- 14.5, 14.8, 14.9 Trading (parked: safety / needs IBKR)
-- 15.2, 15.3, 15.4, 15.7 Language (parked: phone, GPU, Scene Reader)
-- 17 Wallpapers, 18 Flowchart/Blueprint/Orbital (were held until Section 6, which is done; both pages are already on the shared layout)
-- 21 setup walkthroughs: Instagram reconnect + expiry, n8n key and webhooks, Maps home in settings, Calendar route pick
-
-Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S20.10, and the Tony-Rust parts of 8 and 9.
+**Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.txt`; per-item evidence in **`CURATOR_REPORT.md`**, checked against the code 11-30). Sections 1-4, 6, 12, 22, 24, 25, 28, 33 are done; 6 and 23 are NOT "not started" (6 done bar 6.5 by design and 6.11; 23 partial, its tokens / themes landed as Layout step 2). What's left, by section:
+- 5 rest: 5.5 one pipeline + 5.10-5.15 (Play Place redesign, parked until Nic sees the plan), 5.8 Designer + ComfyUI (GPU), 5.12 variations
+- 6.11 builder picks frameless itself; 6.5 Audition auto-fill (waits on routing, by design)
+- 7.2 default assistant, 7.4 pre-warm + ready buzz, 7.5 tile / home widget (Android)
+- 8: Android SMS / call / notification listener, IG + Messenger tabs, Meta API, dispatch taint rule (parked: safety)
+- 9: Talk mode UI, wrap-up send-to, Listen/Talk switch, E46 clock as a widget
+- 10.4 Maps: hand-off listener wiring, Android NavPlugin, location permission
+- 11.20 per-job self / subbed records (STATUS said all of 11 was done)
+- 13.2 routing by business inbox
+- 14.5, 14.8 Trading (parked: safety / IBKR). 14.9 is built (`trading/analyst.py`, `PendingCard`)
+- 15.2-15.4, 15.7 (parked); 15.6 curveballs not wired into Tony
+- 16.2 encrypted cloud copy, 16.3 recovery key (parked), 16.5 lock the toggles until a verified harvest
+- 17: drag / pin / groups / labels in the side panel, wallpapers on the gateway, ComfyUI generate (17.4 done)
+- 18: shared status model, one visual language + detail panel, frozen / Librarian / Acting, hop timings, tokens (18.5, 18.6 done)
+- 19.3 gateway start at boot without the app
+- 20.5 caption model test (GPU), 20.8 timeouts, 20.14 incomplete model cleanup
+- 21: Instagram reconnect + expiry reminder, Calendar shown twice, Maps home setting + saved places, IBKR-first data (parked), n8n walkthrough (needs key), Drive landing check
+- 23: bold / shadow, Stitch + teal-amber presets, scrollbar size, looks per named page, mantras follow the mode, top bar chips
+- 26 rest: desktop bridge, vault / docstore join (Nic), AnythingLLM uninstall (Nic), launcher
+- 27.3 = 27C offline, 27.5 background location, 27B launcher presets (Android)
+- 28.5 mascot level-ups; 29.1 signatures into PDFs / invoices / email
+- 32 Trading chart workspace (mostly not started)
+- Extras: Droplet control + snapshot report (only read-only status built), Learned instant cues (not started)
 
 **Director Suite**
 - 1.6 public hosting for Instagram
@@ -500,20 +516,20 @@ Several were held for the latency work, which is now in main: 15, 16.6, 11.10, S
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-29 22:51 by `python scripts/update_status.py`._
+_Refreshed 2026-11-30 21:01 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| (none) | | | |
+| `claude/gabagoul-section-pass-e3ade8` | 1 | `99ced12` 2026-11-30 docs(agents): never touch upstream without Nic's OK; fork is the on... | 2 files |
 
 **Latest on main**
 
+- `12872cf` 2026-11-29 fix(tests): unit tests never reach the real Gmail / Calendar account
+- `4d11d80` 2026-11-29 docs(status): branch cleanup (2 merged, 4 deleted), gateway + app restarted from main, Gmail-touching cargo test warning
 - `cc6ec7a` 2026-11-29 test(lockscreen): put the repo root on sys.path before importing device_registry
 - `c150842` 2026-11-29 docs(status): phone Screen button fix installed on the S22
 - `9f557c1` 2026-11-29 fix(phone): no Screen button on the phone; a 403 isn't a pairing problem
 - `c968f38` 2026-11-29 docs(status): quick launch + phone Vision fix merged into main d1a6e60, APK verified on the S22
-- `d1a6e60` 2026-11-29 chore: drop cargo test leftovers (src-tauri/security) picked up by the merge commit
-- `0de86a3` 2026-11-29 Merge claude/lock-screen-quick-launch into Section 33 Tony Vision (+ main f8984b8)
 <!-- /AUTO:BRANCHES -->

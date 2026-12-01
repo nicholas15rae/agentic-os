@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, Pin, PinOff, RotateCcw, Tags, Trash2, Upload } from "lucide-react";
-import { useWallpapers, type WallpaperTags } from "@/features/wallpaper/wallpaper-store";
+import { Cloud, Eye, EyeOff, Pin, PinOff, RefreshCw, RotateCcw, Sparkles, Tags, Trash2, Upload, UploadCloud } from "lucide-react";
+import { shareMessage, useWallpapers, type WallpaperTags } from "@/features/wallpaper/wallpaper-store";
+import { localOnly } from "@/features/wallpaper/wallpaper-sync";
+import { generateWallpaper, importFinished, useWallpaperGen, WALLPAPER_SCENES } from "@/features/wallpaper/wallpaper-generate";
+import { isTauri } from "@/lib/platform";
 import { PHASES, useAtmosphere, useTimePhase, type Atmosphere } from "@/features/weather/weather-store";
 import { SURFACE_LABEL, SURFACE_SHORT, SURFACES, surfacePool, surfacesOf, type Surface } from "@/features/wallpaper/backdrop-model";
 import { patchSurface, useBackdrops, useSurfaceConfig, type ManagerTab } from "@/features/wallpaper/backdrop-store";
@@ -67,7 +70,11 @@ function useUploadHandler() {
       patchSurface(target, { enabled: true });
       note = ` ${SURFACE_LABEL[target]} backdrop switched on.`;
     }
-    setMsg([r.added ? `Added ${r.added} wallpaper${r.added > 1 ? "s" : ""} to ${SURFACE_LABEL[target]}.${note}` : "", ...r.rejected].filter(Boolean).join(" "));
+    const text = [r.added ? `Added ${r.added} wallpaper${r.added > 1 ? "s" : ""} to ${SURFACE_LABEL[target]}.${note}` : "", ...r.rejected].filter(Boolean).join(" ");
+    setMsg(text);
+    // The send to the shared library finishes later: say so when it didn't go (offline, refused type).
+    const shared = shareMessage(await r.shared);
+    if (shared) setMsg([text, shared].filter(Boolean).join(" "));
   };
 }
 
@@ -188,10 +195,155 @@ export function WallpaperUpload() {
           {msg}
         </p>
       )}
+      <SharedLibrary />
       <p className="text-xs text-ink-3">
-        Drop images anywhere on the gallery. Uploads stay on this device (IndexedDB) and work offline. Tag each scene with the weather and time it
-        suits — with sync on, a snowy December evening rotates through your snow + night scenes.
+        Drop images anywhere on the gallery. Uploads go to the shared library on the gateway, so the desktop, laptop and phone see the same
+        wallpapers; each device keeps its own copy, so they work offline. Tag each scene with the weather and time it suits — with sync on, a
+        snowy December evening rotates through your snow + night scenes.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Generate (17.3): a ComfyUI wallpaper render queued on the Director's GPU-baton queue. It runs
+ * when the PC is idle (or on the Director's Run now) and the image joins the library afterwards.
+ */
+export function WallpaperGenerate() {
+  const style = useWallpaperGen((s) => s.style);
+  const setStyle = useWallpaperGen((s) => s.setStyle);
+  const resetStyle = useWallpaperGen((s) => s.resetStyle);
+  const pending = useWallpaperGen((s) => s.pending);
+  const note = useWallpaperGen((s) => s.note);
+  const setNote = useWallpaperGen((s) => s.setNote);
+  const atmosphere = useAtmosphere();
+  const phase = useTimePhase();
+  const [scene, setScene] = useState(WALLPAPER_SCENES[0].id);
+  const [custom, setCustom] = useState("");
+  const [busy, setBusy] = useState(false);
+  const desktop = isTauri();
+
+  useEffect(() => {
+    if (!desktop) return;
+    const pull = () =>
+      void importFinished()
+        .then((n) => n && setNote(`Added ${n} generated wallpaper${n > 1 ? "s" : ""} to Home.`))
+        .catch(() => undefined);
+    pull();
+    let off: (() => void) | null = null;
+    let live = true;
+    void import("@/features/director/api").then(({ onDirectorEvent }) =>
+      onDirectorEvent("comfy-queue", (job) => {
+        if (useWallpaperGen.getState().pending.includes(job.id) && ["done", "failed", "cancelled"].includes(job.status)) pull();
+      }).then((u) => (live ? (off = u) : u())),
+    );
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [desktop, setNote]);
+
+  if (!desktop)
+    return (
+      <div className="glass r-20 p-4 text-xs text-ink-3">
+        Generate runs in the desktop app (ComfyUI on the PC&apos;s GPU). Wallpapers it makes show up here through the shared library.
+      </div>
+    );
+
+  const go = async () => {
+    setBusy(true);
+    try {
+      const text = custom.trim() || WALLPAPER_SCENES.find((s) => s.id === scene)!.prompt;
+      const job = await generateWallpaper({ scene: text, atmosphere, phase });
+      setNote(job.status === "waiting" ? `Queued, but waiting: ${job.error ?? "a model file is missing"}.` : "Queued. It renders when the PC is idle (Director → Render queue → Run now to start sooner).");
+    } catch (e) {
+      setNote(`Couldn't queue it: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="glass h-full min-h-0 space-y-3 overflow-y-auto r-20 p-4" data-no-hold>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Scene">
+        {WALLPAPER_SCENES.map((s) => (
+          <button
+            key={s.id}
+            role="radio"
+            aria-checked={!custom.trim() && scene === s.id}
+            onClick={() => {
+              setScene(s.id);
+              setCustom("");
+            }}
+            className={`rounded-full border px-2.5 py-1 fs-11 transition-colors ${!custom.trim() && scene === s.id ? "border-amber bg-amber/20 text-ink" : "border-white/15 text-ink-2 hover:text-ink"}`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <input className="well h-9 w-full r-10 bg-transparent px-3 text-sm text-ink" value={custom} maxLength={300} placeholder="Or describe a scene" aria-label="Custom scene" onChange={(e) => setCustom(e.target.value)} />
+      <label className="block space-y-1">
+        <span className="label-caps text-ink-3">My look</span>
+        <textarea className="well min-h-16 w-full r-10 bg-transparent p-2 fs-12 text-ink-2" value={style} onChange={(e) => setStyle(e.target.value)} aria-label="Wallpaper look" />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="pill-primary" disabled={busy} onClick={() => void go()}>
+          <Sparkles size={15} /> {busy ? "Queuing…" : "Generate"}
+        </button>
+        <button className="pill-glass !h-8 text-xs" onClick={resetStyle}>
+          <RotateCcw size={12} /> Reset look
+        </button>
+        {pending.length > 0 && <span className="text-xs text-ink-3">{pending.length} waiting to render</span>}
+      </div>
+      <p className="text-xs text-ink-3">
+        Adds today&apos;s weather ({atmosphere}) and time ({phase}). A background job through the GPU baton: Tony is put back after.
+      </p>
+      {note && (
+        <p className="text-xs text-ink-2" role="status">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Shared library status: last sync, Sync now, and sending older local-only uploads up (on demand). */
+function SharedLibrary() {
+  const items = useWallpapers((s) => s.items);
+  const sync = useWallpapers((s) => s.sync);
+  const syncLibrary = useWallpapers((s) => s.syncLibrary);
+  const shareLocal = useWallpapers((s) => s.shareLocal);
+  const setMsg = useWallpaperUploadMsg((s) => s.set);
+  const [busy, setBusy] = useState(false);
+  const local = localOnly(items).length;
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await shareLocal();
+      setMsg([r.uploaded ? `Sent ${r.uploaded} to the shared library (your copies stay on this device).` : "", shareMessage(r)].filter(Boolean).join(" "));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const status =
+    sync.status === "syncing" ? "Syncing…" : sync.status === "offline" ? "Offline: showing this device's copies" : sync.at ? `Synced ${new Date(sync.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Not synced yet";
+  return (
+    <div className="well space-y-2 r-12 p-3" data-no-hold>
+      <div className="flex flex-wrap items-center gap-2">
+        <Cloud size={14} className={sync.status === "offline" ? "text-ink-3" : "text-teal"} aria-hidden />
+        <span className="text-xs text-ink-2" role="status">
+          Shared library · {status}
+        </span>
+        <button className="pill-glass !h-7 ml-auto fs-11" disabled={sync.status === "syncing"} onClick={() => void syncLibrary()}>
+          <RefreshCw size={11} /> Sync now
+        </button>
+      </div>
+      {sync.message && <p className="text-xs text-ink-3">{sync.message}</p>}
+      {local > 0 && (
+        <button className="pill-glass !h-8 text-xs" disabled={busy} onClick={() => void send()} title="Uploads from before the shared library, or made offline. Your copies on this device stay.">
+          <UploadCloud size={13} /> {busy ? "Sending…" : `Send ${local} wallpaper${local > 1 ? "s" : ""} only on this device to the shared library`}
+        </button>
+      )}
     </div>
   );
 }
@@ -301,7 +453,11 @@ export function WallpaperGallery({ setBadge }: WidgetProps) {
                   {w.enabled ? <Eye size={14} /> : <EyeOff size={14} />}
                 </button>
                 {!w.builtin && (
-                  <button onClick={() => void remove(w.id)} aria-label={`Delete ${w.name}`} className="grid size-7 place-items-center rounded-full text-ink-2 hover:bg-white/10 hover:text-alert">
+                  <button
+                    onClick={() => void remove(w.id)}
+                    aria-label={w.remoteId ? `Remove ${w.name} from this device` : `Delete ${w.name}`}
+                    title={w.remoteId ? "Remove from this device (it stays in the shared library and on your other devices)" : "Delete (only on this device)"}
+                    className="grid size-7 place-items-center rounded-full text-ink-2 hover:bg-white/10 hover:text-alert">
                     <Trash2 size={14} />
                   </button>
                 )}

@@ -1838,6 +1838,146 @@ def get_file(fid: str):
     return FileResponse(path, media_type=r["mime"], filename=r["name"])
 
 
+# ── wallpapers (Section 17.2: one library the desktop, laptop and phone share) ──
+#
+# Images only (sniffed from the bytes, never the declared type: no SVG, nothing scriptable),
+# ≤ 25 MB, stored under <store>/wallpapers/ (data/command-center is gitignored) with a small
+# index.json. Same content uploaded twice (a device migrating its old local-only uploads) returns
+# the existing entry. There is no delete route: removing a wallpaper is per device in the app, so
+# nothing here ever loses a file. Token-gated like every /api route (ZeroTrustMiddleware).
+
+WALLPAPER_MAX_BYTES = 25 * 1024 * 1024
+WALLPAPER_MAX_ITEMS = 500
+_wp_lock = threading.Lock()
+
+
+def _wp_dir() -> Path:
+    return Path(CC_DIR) / "wallpapers"
+
+
+def sniff_image(data: bytes) -> Optional[tuple[str, str]]:
+    """(mime, extension) for a JPEG / PNG / GIF / WebP / AVIF by its magic bytes, else None."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg", ".jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png", ".png"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif", ".gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    if data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis"):
+        return "image/avif", ".avif"
+    return None
+
+
+def _wp_name(name: str) -> str:
+    stem = Path(name or "").name
+    stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", stem)
+    stem = "".join(ch for ch in stem if ch.isprintable()).strip()
+    return stem[:80] or "Wallpaper"
+
+
+def _wp_index() -> list[dict]:
+    p = _wp_dir() / "index.json"
+    try:
+        items = json.loads(p.read_text(encoding="utf-8")).get("items", [])
+        return [i for i in items if isinstance(i, dict) and re.fullmatch(r"[0-9a-f]{32}", str(i.get("id", "")))]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _wp_save_index(items: list[dict]) -> None:
+    d = _wp_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"index.{uuid.uuid4().hex}.tmp"
+    tmp.write_text(json.dumps({"version": 1, "items": items}, indent=1), encoding="utf-8")
+    os.replace(tmp, d / "index.json")
+
+
+def _wp_public(i: dict) -> dict:
+    return {k: i[k] for k in ("id", "name", "mime", "size", "sha256", "created") if k in i}
+
+
+def _wp_has_file(i: dict) -> bool:
+    return bool(i.get("file")) and (_wp_dir() / str(i["file"])).is_file()
+
+
+def list_wallpapers() -> dict:
+    # A row whose file went missing isn't listed: every device would try (and fail) to download it
+    # on every sync. The row stays in the index so the same image uploaded again repairs it.
+    with _wp_lock:
+        items = [i for i in _wp_index() if _wp_has_file(i)]
+    return {"items": [_wp_public(i) for i in sorted(items, key=lambda i: i.get("created", 0))]}
+
+
+def store_wallpaper(data: bytes, filename: str) -> dict:
+    """Validate and store one image. Raises HTTPException (413 too big, 415 not an image, 507 full)."""
+    if len(data) > WALLPAPER_MAX_BYTES:
+        raise HTTPException(413, f"Wallpaper larger than {WALLPAPER_MAX_BYTES // (1024 * 1024)} MB")
+    if not data:
+        raise HTTPException(400, "Empty file")
+    kind = sniff_image(data)
+    if not kind:
+        raise HTTPException(415, "Not a supported image (JPEG, PNG, WebP, GIF or AVIF)")
+    mime, ext = kind
+    sha = hashlib.sha256(data).hexdigest()
+    with _wp_lock:
+        items = _wp_index()
+        same = next((i for i in items if i.get("sha256") == sha), None)
+        if same and _wp_has_file(same):
+            return {**_wp_public(same), "existing": True}
+        if same:
+            # Same image, file gone: write it back under the existing id (devices already hold that id).
+            d = _wp_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{same['id']}{ext}").write_bytes(data)
+            same.update({"mime": mime, "size": len(data), "file": f"{same['id']}{ext}"})
+            _wp_save_index(items)
+            return {**_wp_public(same), "existing": True}
+        if len(items) >= WALLPAPER_MAX_ITEMS:
+            raise HTTPException(507, f"The shared library is full ({WALLPAPER_MAX_ITEMS} wallpapers)")
+        wid = uuid.uuid4().hex
+        d = _wp_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{wid}{ext}").write_bytes(data)
+        row = {"id": wid, "name": _wp_name(filename), "mime": mime, "size": len(data), "sha256": sha, "created": time.time(), "file": f"{wid}{ext}"}
+        items.append(row)
+        _wp_save_index(items)
+    return {**_wp_public(row), "existing": False}
+
+
+def wallpaper_path(wid: str) -> tuple[Path, str]:
+    if not re.fullmatch(r"[0-9a-f]{32}", wid or ""):
+        raise HTTPException(400, "Bad wallpaper id")
+    with _wp_lock:
+        row = next((i for i in _wp_index() if i["id"] == wid), None)
+    if not row:
+        raise HTTPException(404, "Wallpaper not found")
+    d = _wp_dir().resolve()
+    path = (d / str(row.get("file", ""))).resolve()
+    if path.parent != d or not path.is_file():
+        raise HTTPException(404, "Wallpaper file missing")
+    return path, str(row.get("mime") or "application/octet-stream")
+
+
+@router.get("/wallpapers")
+def get_wallpapers():
+    return list_wallpapers()
+
+
+@router.post("/wallpapers")
+async def upload_wallpaper(file: UploadFile = File(...)):
+    # Read one byte past the cap so an oversize file is refused without holding all of it.
+    data = await file.read(WALLPAPER_MAX_BYTES + 1)
+    return await run_in_threadpool(store_wallpaper, data, file.filename or "")
+
+
+@router.get("/wallpapers/{wid}")
+def get_wallpaper(wid: str):
+    path, mime = wallpaper_path(wid)
+    return FileResponse(path, media_type=mime)
+
+
 # ── OCR: receipts / invoices / checks via local vision LLM ───────────────────
 
 OCR_PROMPT = """You read Canadian receipts, invoices, cheques, Interac e-Transfer notices and pay stubs. Return ONLY JSON:

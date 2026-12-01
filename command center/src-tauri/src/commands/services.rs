@@ -302,6 +302,16 @@ pub fn spawned_gateway_exit() -> Option<String> {
     }
 }
 
+/// Called while a gateway answers: if the one this app spawned has already exited, the gateway
+/// answering is someone else's (the logon launcher's, or ours lost the bind race), so forget it.
+/// Otherwise a later crash would be logged with that old process's pid and exit code.
+pub fn forget_exited_gateway() {
+    let mut g = SPAWNED_GATEWAY.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(Some(_)))) {
+        *g = None;
+    }
+}
+
 /// Make sure the gateway is running: probe it, and if it's down (and
 /// `gateway.autostart` is on), launch it from providers.json → `gateway`.
 /// The command line comes ONLY from that file, never from the webview.
@@ -1339,5 +1349,26 @@ mod tests {
         let l = fw_launch(&stt_cfg(&dir).providers.iter().find(|p| p.id == "faster-whisper").unwrap().clone(), 8177, "");
         assert!(spawn_detached(&l).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_exited_spawned_gateway_is_forgotten_once_another_answers() {
+        use std::os::windows::process::CommandExt;
+        let child = std::process::Command::new("cmd").args(["/c", "exit", "3"]).creation_flags(0x0800_0000).spawn().unwrap();
+        remember_gateway(child);
+        // Wait for it to exit; its code is reported while nothing else answers...
+        let mut seen = None;
+        for _ in 0..100 {
+            seen = spawned_gateway_exit();
+            if seen.as_deref().is_some_and(|t| t.contains("exited with code 3")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(seen.as_deref().is_some_and(|t| t.ends_with("exited with code 3")), "{seen:?}");
+        // ...and dropped once a gateway answers, so a later crash isn't blamed on it.
+        forget_exited_gateway();
+        assert_eq!(spawned_gateway_exit(), None);
     }
 }

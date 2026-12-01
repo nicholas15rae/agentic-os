@@ -230,6 +230,10 @@ pub async fn after_probe(app: &AppHandle, snap: &HealthSnapshot) {
         write_log(&gw.workdir, "answering again; cleared the manual-stop hold (logs/gateway.hold)");
         held = !gw.autostart;
     }
+    if up {
+        // The exit code logged with a later crash must belong to the gateway that crashed.
+        super::services::forget_exited_gateway();
+    }
     let busy = RESTARTING.load(Ordering::SeqCst) || app.state::<LifecycleState>().is_reconnecting();
     let now = chrono::Utc::now().timestamp_millis();
     let verdict = {

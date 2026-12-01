@@ -1623,7 +1623,7 @@ async fn call_tool_from(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             }
             "fs.list" | "fs.read" if server_on("filesystem") => {
                 os_core::gate(bridge, cfg.permissions.filesystem, "filesystem", approved, json!({ "path": arg("path") }))?;
-                let path = confine(&cfg, state, &arg("path"))?;
+                let path = confine(&cfg, state, agent, &arg("path"))?;
                 if name == "fs.list" {
                     list_dir(&path)
                 } else {
@@ -1632,7 +1632,7 @@ async fn call_tool_from(state: &DispatchState, os: &OsState, bridge: &BridgeStat
             }
             "git.status" if server_on("git") => {
                 os_core::gate(bridge, cfg.permissions.filesystem, "filesystem", approved, json!({ "path": arg("path") }))?;
-                let path = confine(&cfg, state, &arg("path"))?;
+                let path = confine(&cfg, state, agent, &arg("path"))?;
                 git_status(path).await
             }
             "kg.search" if server_on("knowledge-graph") => kg_search(&arg("query")),
@@ -1987,19 +1987,75 @@ fn roots(cfg: &OsConfig, state: &DispatchState) -> Vec<PathBuf> {
     r.into_iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect()
 }
 
-fn confine(cfg: &OsConfig, state: &DispatchState, path: &str) -> Result<PathBuf, String> {
-    let roots = roots(cfg, state);
+fn confine(cfg: &OsConfig, state: &DispatchState, agent: &str, path: &str) -> Result<PathBuf, String> {
+    confine_in(&roots(cfg, state), &cfg.fs_roots, &cfg.memory.vault_dir, agent, path)
+}
+
+/// `confine` over explicit roots (tests): inside a root, not a secret file, not fenced data.
+fn confine_in(roots: &[PathBuf], fs_roots: &[String], vault_dir: &str, agent: &str, path: &str) -> Result<PathBuf, String> {
     let p = if path.is_empty() { roots.first().cloned().ok_or("no allowed roots")? } else { PathBuf::from(path) };
     let canon = std::fs::canonicalize(&p).map_err(|_| format!("not found: {path}"))?;
     if !roots.iter().any(|r| canon.starts_with(r)) {
-        return Err(format!("{path} is outside the allowed roots ({})", cfg.fs_roots.join(", ")));
+        return Err(format!("{path} is outside the allowed roots ({})", fs_roots.join(", ")));
     }
     let name = canon.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
     let secret = name == ".env" || name.starts_with(".env.") || name.ends_with(".pem") || name.ends_with(".key") || name.starts_with("id_rsa") || name.starts_with("id_ed25519") || name.contains("credential") || name.ends_with(".token");
     if secret {
         return Err("that file holds secrets — it is never read into a prompt".into());
     }
+    if let Some(what) = fenced_data(&canon, vault_dir) {
+        return Err(format!("{FENCE_PREFIX}{} — {what} is fenced off from {agent}'s file tools; finance and the vault have their own tools", canon.display()));
+    }
     Ok(canon)
+}
+
+/// Prefix of every agent-folder-fence refusal (`fenced_data`).
+pub(crate) const FENCE_PREFIX: &str = "FENCED: ";
+
+/// Folder pairs (lower-case path segments, in order) no agent's `fs.*` / `git.status` reaches,
+/// whatever the roots: the app's private data in the repo, the vaults, security and trading.
+const FENCED_SEGMENTS: [(&[&str], &str); 8] = [
+    (&["data", "command-center"], "the app database and its files (cc.db: Finance and the vault collections)"),
+    (&["data", "security"], "the security audit trail"),
+    (&["data", "trading"], "trading data"),
+    (&["data", "certs"], "TLS keys"),
+    (&["vault", "finance"], "the Finance vault"),
+    (&["vault", "ids"], "the ID vault"),
+    (&["vault", "locked-archives"], "the locked memory archives"),
+    (&["os.agentic.commandcenter"], "the app's config folder (keys, vaults, databases)"),
+];
+
+/// Database files never read raw from under a `data` folder (WAL / journal sidecars included).
+const FENCED_DB_SUFFIXES: [&str; 10] = [".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".db-journal", ".sqlite-wal", ".sqlite-shm", ".sqlite3-wal", ".sqlite3-shm"];
+
+/// The agent folder fence ("the bottle"): why `canon` (a canonical path) is off limits to every
+/// agent's file tools, Tony included — no tool reads these raw (Finance and the vault go through
+/// `finance.ask` / `vault.search`) — or `None`. `vault_dir` is `memory.vaultDir`, which may sit
+/// under an `fsRoots` folder. Pure.
+pub(crate) fn fenced_data(canon: &Path, vault_dir: &str) -> Option<&'static str> {
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy().replace('\\', "/").to_lowercase();
+        s.strip_prefix("//?/unc/").map(|r| format!("//{r}")).or_else(|| s.strip_prefix("//?/").map(String::from)).unwrap_or(s).trim_end_matches('/').to_string()
+    };
+    let n = norm(canon);
+    let segs: Vec<&str> = n.split('/').filter(|s| !s.is_empty()).collect();
+    for (pair, what) in FENCED_SEGMENTS {
+        if segs.windows(pair.len()).any(|w| w == pair) {
+            return Some(what);
+        }
+    }
+    let v = vault_dir.trim();
+    if !v.is_empty() {
+        let v = norm(Path::new(v));
+        if n == v || n.starts_with(&format!("{v}/")) {
+            return Some("the locked memory archives");
+        }
+    }
+    let file = segs.last().copied().unwrap_or("");
+    if segs[..segs.len().saturating_sub(1)].contains(&"data") && FENCED_DB_SUFFIXES.iter().any(|x| file.ends_with(x)) {
+        return Some("a database file");
+    }
+    None
 }
 
 fn list_dir(p: &Path) -> Result<String, String> {
@@ -2852,6 +2908,98 @@ pub async fn librarian_preflight(state: State<'_, DispatchState>, os: State<'_, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bottle (a): the shared roots (`fsRoots` + the gateway workdir) no longer reach the
+    /// app's private data. Every agent with `filesystem` is refused it (Tony too); source works.
+    #[test]
+    fn agent_folder_fence_refuses_private_data_and_keeps_source() {
+        let base = std::env::temp_dir().join(format!("cc-fence-{}-{}", std::process::id(), os_core::now_secs()));
+        let repo = base.join("agentic os");
+        let hub = base.join("ai-hub");
+        let files = [
+            "agentic os/data/command-center/cc.db",
+            "agentic os/data/command-center/.backup-20261121-224223.db",
+            "agentic os/data/command-center/devices.json",
+            "agentic os/data/command-center/files/receipt.txt",
+            "agentic os/data/security/security_audit.jsonl",
+            "agentic os/data/trading/positions.json",
+            "agentic os/data/certs/server.crt",
+            "agentic os/data/memory.db",
+            "agentic os/data/engine/state.sqlite",
+            "agentic os/data/engine/state.sqlite-wal",
+            "agentic os/data/goals.json",
+            "agentic os/command center/src/App.tsx",
+            "agentic os/README.md",
+            "ai-hub/vault/locked-archives/2026-11/ledger_2026_11.json",
+            "ai-hub/archives/2026-10/summary.md",
+            "ai-hub/notes/today.md",
+            "ai-hub/os.agentic.commandcenter/providers.json",
+            "ai-hub/vault/finance/ledger.aosv",
+        ];
+        for f in files {
+            let p = base.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "x").unwrap();
+        }
+        let roots: Vec<PathBuf> = [&hub, &repo].iter().map(|p| std::fs::canonicalize(p).unwrap()).collect();
+        let fs_roots = vec![hub.display().to_string()];
+        // A custom vault folder (memory.vaultDir) under an fsRoots folder is fenced too.
+        let vault_dir = hub.join("archives").display().to_string();
+        let refused = [
+            "agentic os/data/command-center/cc.db",
+            "agentic os/data/command-center/.backup-20261121-224223.db",
+            "agentic os/data/command-center/devices.json",
+            "agentic os/data/command-center",
+            "agentic os/data/command-center/files",
+            "agentic os/data/command-center/files/receipt.txt",
+            "agentic os/data/security/security_audit.jsonl",
+            "agentic os/data/security",
+            "agentic os/data/trading/positions.json",
+            "agentic os/data/certs/server.crt",
+            "agentic os/data/memory.db",
+            "agentic os/data/engine/state.sqlite",
+            "agentic os/data/engine/state.sqlite-wal",
+            "ai-hub/vault/locked-archives/2026-11/ledger_2026_11.json",
+            "ai-hub/archives/2026-10/summary.md",
+            "ai-hub/archives",
+            "ai-hub/os.agentic.commandcenter/providers.json",
+            "ai-hub/vault/finance/ledger.aosv",
+        ];
+        let allowed = ["agentic os/command center/src/App.tsx", "agentic os/README.md", "agentic os/data/goals.json", "agentic os/data", "agentic os", "ai-hub/notes/today.md", "ai-hub/vault"];
+        for agent in ["coder", "designer", "director", "librarian", "prompter", "tony"] {
+            for f in refused {
+                let p = base.join(f).display().to_string();
+                let e = confine_in(&roots, &fs_roots, &vault_dir, agent, &p).unwrap_err();
+                assert!(e.starts_with(FENCE_PREFIX) && e.contains(agent), "{agent} {f}: {e}");
+            }
+            for f in allowed {
+                let p = base.join(f).display().to_string();
+                assert!(confine_in(&roots, &fs_roots, &vault_dir, agent, &p).is_ok(), "{agent} {f}");
+            }
+            // Unchanged: the old secret-name block and the roots.
+            std::fs::write(repo.join(".env"), "K=v").unwrap();
+            assert!(confine_in(&roots, &fs_roots, &vault_dir, agent, &repo.join(".env").display().to_string()).unwrap_err().contains("secrets"));
+            assert!(confine_in(&roots, &fs_roots, &vault_dir, agent, &base.display().to_string()).unwrap_err().contains("outside the allowed roots"));
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn fenced_data_reads_windows_canonical_paths() {
+        let fence = |p: &str| fenced_data(Path::new(p), r"G:\ai-hub\vault\locked-archives");
+        assert!(fence(r"\\?\G:\agentic os\data\command-center\cc.db").is_some());
+        assert!(fence(r"\\?\G:\Agentic OS\DATA\Security\security_audit.jsonl").is_some());
+        assert!(fence(r"G:\agentic os\data\trading").is_some());
+        assert!(fence(r"\\?\G:\ai-hub\vault\locked-archives\2026-11").is_some());
+        assert!(fence(r"\\?\C:\Users\nic\AppData\Roaming\os.agentic.commandcenter\tasks.db").is_some());
+        assert!(fence(r"\\?\UNC\nas\share\data\command-center\cc.db").is_some());
+        // Source, docs and non-database data stay readable; a .db outside data/ isn't this rule's.
+        for ok in [r"\\?\G:\agentic os\command center\src\App.tsx", r"\\?\G:\agentic os\data\goals.json", r"\\?\G:\agentic os\data", r"\\?\G:\agentic os\docs\database.md", r"\\?\G:\ai-hub\vault-notes\x.md", r"\\?\G:\agentic os\command center\src\features\finance\tax.ts"] {
+            assert!(fence(ok).is_none(), "{ok}");
+        }
+        // An empty memory.vaultDir fences nothing extra.
+        assert!(fenced_data(Path::new(r"G:\ai-hub\notes\x.md"), "").is_none());
+    }
 
     #[test]
     fn kg_search_reads_single_line_jsonl_and_legacy_json() {

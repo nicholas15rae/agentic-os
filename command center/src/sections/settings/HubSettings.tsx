@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Download, FolderSearch, Link2, Loader2, PlugZap, RefreshCw, Wrench, XCircle } from "lucide-react";
+import { CheckCircle2, Copy, Download, FolderSearch, Link2, Loader2, PlugZap, RefreshCw, Wrench, XCircle } from "lucide-react";
 import { Card, Field, Select } from "@/components/ui";
 import { gateway } from "@/lib/gateway";
 import { cmd, type BenchResult, type CliStatus, type LabModel, type SchedulerConfig } from "@/lib/platform";
@@ -8,6 +8,7 @@ import { ModelComparePanel } from "@/features/modellab/ModelComparePanel";
 import { fitBadge, fitConfirmText, parseFitWarning } from "@/features/modellab/brain-fit";
 import { CfgError, SecretRow, Toggle, useOsCfg } from "./os-ui";
 import { overseerFamilyOn, toggleOverseer, type OverseerFamily } from "./overseer-toggle";
+import { cleanupText, incompleteFolders } from "./model-cleanup";
 
 // ── Compute Router: split sliders + hardware presets ─────────────────────────
 
@@ -234,6 +235,52 @@ const ROOT_KIND: Record<ScanRoot["kind"], string> = { models: "models", lmstudio
 const GROUP_ORDER = ["Productivity & Coding LLMs", "Vision & Media Models", "Embedding Models", "Voice STT / TTS Models"];
 const STATUS_TONE: Record<string, string> = { gguf: "text-teal", "needs-conversion": "text-amber-soft", "partial-download": "text-alert", incomplete: "text-ink-3", "unknown-format": "text-ink-3" };
 
+/**
+ * 20.14 "Clean up": lists the incomplete / partly downloaded model folders with their size and
+ * why. It never deletes, moves or renames anything: Copy list hands Nic the paths to review and
+ * remove himself (or resume the download), and an incomplete model is marked not for training.
+ */
+function IncompleteModels({ groups }: { groups: Record<string, ScanModel[]> }) {
+  const list = incompleteFolders(groups);
+  const [copied, setCopied] = useState(false);
+  if (!list.rows.length) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(cleanupText(list));
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <details className="mb-2">
+      <summary className="cursor-pointer text-sm text-ink">
+        Clean up: incomplete folders{" "}
+        <span className="font-mono fs-11 text-ink-3">
+          ({list.rows.length} · {list.totalGb} GB{list.byDrive.length > 1 ? ` · ${list.byDrive.map((d) => `${d.drive} ${d.count}`).join(", ")}` : ""})
+        </span>
+      </summary>
+      <p className="mt-1 fs-11 text-ink-3">Listed only: nothing is deleted from here. Don’t train on these until the weights are complete; resume an interrupted download with `hf download`, or remove a folder yourself once you’ve checked it.</p>
+      <ul className="mt-1 space-y-1" aria-label="Incomplete model folders">
+        {list.rows.map((r) => (
+          <li key={r.path} className="grid grid-cols-[1fr_auto] gap-x-2 r-10 px-2 py-1 text-xs hover:bg-white/[0.03]">
+            <span className="truncate text-ink" title={r.path}>
+              {r.name} <span className="ml-1 rounded-full bg-white/[0.06] px-1.5 fs-10 text-ink-3">not for training</span>
+            </span>
+            <span className="font-mono fs-11 text-ink-3">{r.sizeGb} GB</span>
+            <span className="col-span-2 truncate font-mono fs-10 text-ink-3" title={r.note}>
+              {r.path} · {r.status}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button onClick={() => void copy()} className="pill-glass mt-1.5 !h-8 text-xs">
+        <Copy size={13} /> {copied ? "Copied" : "Copy list"}
+      </button>
+    </details>
+  );
+}
+
 export function ModelLibraryCard() {
   const [scan, setScan] = useState<{ groups: Record<string, ScanModel[]>; count: number; scannedAt: number; roots?: ScanRoot[]; drives?: string[] } | null>(null);
   const [busy, setBusy] = useState<"scan" | "sync" | null>(null);
@@ -311,6 +358,7 @@ export function ModelLibraryCard() {
             </ul>
           </details>
         ))}
+      {scan && <IncompleteModels groups={scan.groups} />}
       <details className="mb-1">
         <summary className="cursor-pointer text-sm text-ink">
           CLI agents <span className="font-mono fs-11 text-ink-3">({clis.filter((c) => c.installed).length} installed)</span>

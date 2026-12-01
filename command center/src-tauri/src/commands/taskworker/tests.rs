@@ -3947,3 +3947,30 @@ fn dashboard_widgets_get_the_style_kit_and_other_builds_do_not() {
     assert!(!prompt_code(&plain, &[]).contains("STYLE KIT"));
     assert!(contract_criteria("BUILD CONTRACT (fake)\nno list here").is_empty());
 }
+
+#[test]
+fn object_widgets_get_the_frameless_kit_and_panels_keep_their_frame() {
+    // 6.11: the word rules.
+    for obj in ["A round analog clock", "Tony's mascot character waving", "A spinning gold coin with my logo", "A glowing orb that pulses with the market", "World clock"] {
+        assert!(reads_as_object(obj), "{obj}");
+    }
+    for panel in ["A sales chart", "Clock-in table for my crew", "Calendar of auditions", "A to-do list", "Fortune cookie", "Card with round corners and design tokens", "Character count form"] {
+        assert!(!reads_as_object(panel), "{panel}");
+    }
+    // Asking outright wins over panel words.
+    assert!(reads_as_object("Floating text quote, no box, over the chart wallpaper"));
+    assert!(reads_as_object("FRAMELESS weather sticker"));
+    // Prompts: a clock widget gets the frameless rules, the fortune cookie and non-widgets don't.
+    let store = leak_store();
+    let clock = new_task(store, &fortune_contract().replace("Fortune cookie", "Analog clock").replace("Tap the cookie to crack it open", "Clock face with moving hands"));
+    assert!(is_dashboard_widget(&clock) && wants_frameless(&clock));
+    for p in [prompt_design(&clock, &[]), prompt_code(&clock, &[])] {
+        assert!(p.contains("STYLE KIT") && p.contains("FRAMELESS WIDGET") && p.contains("background: transparent"), "{}", &p[..200.min(p.len())]);
+    }
+    let fortune = new_task(store, &fortune_contract());
+    assert!(!wants_frameless(&fortune));
+    assert!(!prompt_code(&fortune, &[]).contains("FRAMELESS WIDGET"));
+    let plain = new_task(store, "Build me a desk clock app");
+    assert!(!wants_frameless(&plain), "only dashboard widgets are placed frameless");
+    assert!(!prompt_code(&plain, &[]).contains("FRAMELESS WIDGET"));
+}

@@ -684,6 +684,41 @@ fn a_hub_hand_off_creates_its_worker_task_in_the_hubs_folder() {
     assert_eq!(t.raw_intent.memory_reference["thread"], "auto");
 }
 
+/// 6.11 regression: the tile's frame (`build_frameless`) and the worker's frameless style kit
+/// (`taskworker::wants_frameless`) were decided from different texts, so a panel word in the
+/// acceptance criteria could give a framed widget a frameless tile (or the reverse).
+#[test]
+fn the_tile_and_the_worker_agree_on_frameless() {
+    let store = TaskStore::in_memory();
+    let cases: [(&str, &str, Vec<String>, bool); 3] = [
+        ("b-clock", "Analog clock", vec!["Clock face with moving hands".into()], true),
+        ("b-clock-chart", "Analog clock", vec!["Shows a chart of the week's hours under the hands".into()], false),
+        ("b-sales", "Sales chart", vec!["Renders".into()], false),
+    ];
+    for (i, (id, title, criteria, want)) in cases.into_iter().enumerate() {
+        let mut h = HubFile::default();
+        let mut e = env(id, &format!("frame-{i}"), Runtime::InternalWidget, AssignedWorker::Coder);
+        e.title = title.into();
+        e.spec_summary = format!("A {} widget", title.to_lowercase());
+        e.acceptance_criteria = criteria;
+        h.enqueue(e, format!("Intake interview:\n- What is it? → {title}"), vec![], i as i64).unwrap();
+        let b = h.get(id).unwrap();
+        let args = super::super::taskworker::CreateArgs {
+            raw_intent: worker_brief(b),
+            title: Some(b.envelope.title.clone()),
+            thread: Some("auto".into()),
+            source: "playplace".into(),
+            idea_id: None,
+            options: Some(json!({})),
+            dedupe_key: Some(worker_dedupe_key(&b.envelope.build_id, i as i64)),
+            project_slug: Some(b.envelope.project_slug.clone()),
+        };
+        let (t, _) = super::super::taskworker::create_task(&store, &args, 3, &[]).unwrap();
+        assert_eq!(build_frameless(b), want, "{id}: tile side");
+        assert_eq!(super::super::taskworker::wants_frameless(&t), want, "{id}: prompt side");
+    }
+}
+
 /// Regression: the contract (target runtime, acceptance criteria) was appended AFTER an up to
 /// 8000-char brief and then cut off; the worker's Prompter only reads the head of the request.
 #[test]

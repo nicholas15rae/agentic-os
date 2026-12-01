@@ -757,6 +757,8 @@ pub fn run() {
             maps::map_geocode,
             maps::map_reverse,
             maps::maps_status,
+            maps::maps_places_get,
+            maps::maps_places_set,
             maps::map_open_in_maps,
             commands::trips::maps_trips,
             commands::trips::maps_trip_words,

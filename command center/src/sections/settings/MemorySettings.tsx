@@ -7,7 +7,7 @@ import { CfgError, SecretRow, Toggle, useOsCfg } from "./os-ui";
 import { useEngineSwitch } from "@/features/engine/use-engine-switch";
 import { archiveSourceLabel, canCompact, clampInt, effectiveScrollsDir, formatBytes, formatOutcome, formatPending, outcomeTone, SCROLLS_BOUNDS } from "./memory-scrolls-format";
 import { VAULT_PASSWORD_ROW_ID, VaultPasswordBanner } from "./VaultPasswordBanner";
-import { badgeTone, cadenceLabel, cadencePeriod, presetOf, pressureFill, pressureLabel, pressureTone, relTime, SCROLLS_PRESETS, WEEKDAYS } from "./hygiene-format";
+import { badgeTone, cadenceLabel, cadencePeriod, destructiveToggleLock, harvestVerified, presetOf, pressureFill, pressureLabel, pressureTone, relTime, SCROLLS_PRESETS, WEEKDAYS } from "./hygiene-format";
 
 /**
  * "Hygiene & Buffer Pressure": the Security/Garbage daemon, the Memory Scrolls buffer against
@@ -119,6 +119,11 @@ export function MemoryLifecycleCard({ passwordBanner = true }: { passwordBanner?
   }, []);
   if (!cfg) return null;
   const m = cfg.memory;
+  // 16.5: auto-flush and prune stay locked until a harvest has been verified (ledger still loading = locked).
+  const verified = harvestVerified(m.lastVerifiedHarvestAt, ledger);
+  const flushLock = destructiveToggleLock(m.autoFlush, m.autoRunEnabled, verified);
+  const pruneLock = destructiveToggleLock(m.pruneThreads, m.autoRunEnabled, verified);
+  const newestVerified = (ledger ?? []).filter((l) => l.verified).sort((a, b) => b.createdAt - a.createdAt)[0];
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -243,14 +248,22 @@ export function MemoryLifecycleCard({ passwordBanner = true }: { passwordBanner?
             </Field>
           )}
         </div>
-        <p className="pl-12 fs-11 text-ink-3">Last verified harvest: {m.lastVerifiedHarvestAt ? new Date(m.lastVerifiedHarvestAt * 1000).toLocaleString() : "never"}</p>
-        <Toggle on={m.autoFlush} onChange={(v) => save({ memory: { autoFlush: v } })} label="Auto-flush cloud after a verified local backup" hint="Runs only after every vault file passed its SHA-256 re-read; any failed write or checksum aborts it." disabled={!m.autoRunEnabled} />
+        <p className="pl-12 fs-11 text-ink-3">
+          Last verified harvest: {m.lastVerifiedHarvestAt ? new Date(m.lastVerifiedHarvestAt * 1000).toLocaleString() : "never"}
+          {newestVerified && ` · newest verified Memory Book: ${newestVerified.month} (${new Date(newestVerified.createdAt * 1000).toLocaleDateString()})`}
+        </p>
+        {(flushLock.why || pruneLock.why) && (
+          <p className="pl-12 fs-11 text-amber-soft" role="note">
+            {flushLock.why ?? pruneLock.why}
+          </p>
+        )}
+        <Toggle on={m.autoFlush} onChange={(v) => save({ memory: { autoFlush: v } })} label="Auto-flush cloud after a verified local backup" hint="Runs only after every vault file passed its SHA-256 re-read; any failed write or checksum aborts it." disabled={flushLock.disabled} />
         <Toggle
           on={m.pruneThreads}
           onChange={(v) => save({ memory: { pruneThreads: v } })}
           label={`Prune ${cfg.osName}'s local AnythingLLM threads after a verified harvest`}
           hint="Only threads the OS created and recorded. The next turn opens a fresh thread seeded with the newest memory summary."
-          disabled={!m.autoRunEnabled}
+          disabled={pruneLock.disabled}
         />
       </div>
 

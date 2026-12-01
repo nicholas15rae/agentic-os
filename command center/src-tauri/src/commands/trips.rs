@@ -9,7 +9,8 @@
 //! "leave by" = start − ETA − a 15 min buffer (decision 45), rounded down to the minute. One bad
 //! address or route only marks that trip; the view never fails as a whole.
 //!
-//! Start point (desktop): `MAP_HOME` (env / repo .env), else a device fix under 500 m accuracy
+//! Start point (desktop): home from Settings → Integrations → Maps, else `MAP_HOME` (env / repo
+//! .env) (`maps::home_text`), else a device fix under 500 m accuracy
 //! (at most 30 min old, handed in by the widget), else the weather location the widget hands in,
 //! else Toronto city centre. The source is always reported.
 //!
@@ -460,8 +461,8 @@ where
         };
         match hit {
             Some(p) => return (TripOrigin { lat: p.lat, lng: p.lng, label: format!("Home, {}", p.label), source: "home" }, None),
-            None if net.is_ok() => note = Some("MAP_HOME in .env couldn't be found on the map"),
-            None => note = Some("MAP_HOME wasn't looked up (map lookups are off or not needed)"),
+            None if net.is_ok() => note = Some("The home address (Settings → Integrations → Maps, or MAP_HOME) couldn't be found on the map"),
+            None => note = Some("The home address wasn't looked up (map lookups are off or not needed)"),
         }
     }
     let note = note.map(String::from);
@@ -682,6 +683,26 @@ fn set_hints(horizon: Option<u32>, buffer: Option<u32>, device: Option<DeviceFix
     changed
 }
 
+/// What a trip's location becomes when it names a saved place (Settings → Integrations → Maps).
+#[derive(Debug, PartialEq)]
+pub(crate) enum SavedLookup {
+    /// The saved place is "lat,lng": no geocode needed.
+    Place(Place),
+    /// Geocode the saved place's address instead of its name.
+    Query(String),
+    /// Not a saved place: geocode the location as written.
+    None,
+}
+
+/// 21.6: resolve a calendar location against the saved places by name. Pure.
+pub(crate) fn saved_place_lookup(places: &[maps::SavedPlace], location: &str) -> SavedLookup {
+    let Some(sp) = maps::saved_place(places, location) else { return SavedLookup::None };
+    match maps::parse_latlng(&sp.address) {
+        Some((lat, lng)) => SavedLookup::Place(Place { lat, lng, label: sp.name.clone() }),
+        None => SavedLookup::Query(sp.address.clone()),
+    }
+}
+
 /// Recompute with the real network (behind the gates). `allow_import`: only a user-opened
 /// widget may run the calendar's one-off AnythingLLM credential import; the background
 /// publisher never does.
@@ -692,7 +713,7 @@ async fn refresh(state: &DispatchState, os: &OsState, bridge: &BridgeState, allo
     let cache = dir.join(maps::GEO_DISK_FILE);
     let now = now_ms();
     let p = Params { now_ms: now, horizon_h: hints.horizon_h.unwrap_or(HORIZON_H), buffer_min: hints.buffer_min.unwrap_or(BUFFER_MIN), words: load_words(&dir) };
-    let home = super::envfile::env_or_file(state, "MAP_HOME");
+    let home = maps::home_text(state).map(|(h, _)| h);
     let home_cached = home
         .as_deref()
         .filter(|h| maps::parse_latlng(h).is_none() && !h.trim().is_empty())
@@ -709,7 +730,15 @@ async fn refresh(state: &DispatchState, os: &OsState, bridge: &BridgeState, allo
         }
     };
     let cache_ref = &cache;
+    // 21.6: an event at a saved place ("Studio", "Pinewood job site") goes to that place's address.
+    let places = maps::load_places(state).places;
+    let places_ref = &places;
     let geo = move |q: String, center: Place| async move {
+        let q = match saved_place_lookup(places_ref, &q) {
+            SavedLookup::Place(p) => return Ok(vec![p]),
+            SavedLookup::Query(a) => a,
+            SavedLookup::None => q,
+        };
         let key = maps::near_key(&q, &center);
         maps::cached_geocode(cache_ref, &key, now, || async { maps::provider(state).geocode_near(&q, &center).await }).await
     };
@@ -855,6 +884,16 @@ mod tests {
     }
 
     const NOW: &str = "2026-11-26T15:00:00-05:00";
+
+    #[test]
+    fn trip_locations_naming_a_saved_place_use_its_address() {
+        let sp = |name: &str, address: &str| maps::SavedPlace { name: name.into(), address: address.into(), kind: "other".into() };
+        let places = vec![sp("Studio", "100 King St W, Toronto"), sp("Pinewood job site", "43.5,-79.6")];
+        assert_eq!(saved_place_lookup(&places, "the studio"), SavedLookup::Query("100 King St W, Toronto".into()));
+        assert_eq!(saved_place_lookup(&places, "Pinewood job site"), SavedLookup::Place(Place { lat: 43.5, lng: -79.6, label: "Pinewood job site".into() }));
+        assert_eq!(saved_place_lookup(&places, "225 Front St W"), SavedLookup::None);
+        assert_eq!(saved_place_lookup(&[], "Studio"), SavedLookup::None);
+    }
 
     fn params() -> Params {
         Params { now_ms: ms(NOW), horizon_h: HORIZON_H, buffer_min: BUFFER_MIN, words: KindWords::default() }
@@ -1105,7 +1144,7 @@ mod tests {
             // Blocked: no lookup, fall through, say why.
             let (o, note) = resolve_origin(&uncached, now, &Err(MAPS_KILLED.into()), &ok, &geo).await;
             assert_eq!(o.source, "device");
-            assert!(note.unwrap().contains("MAP_HOME wasn't looked up"));
+            assert!(note.unwrap().contains("home address wasn't looked up"));
             let killed = || Err::<(), String>(MAPS_KILLED.into());
             let _ = resolve_origin(&uncached, now, &Ok(()), &killed, &geo).await;
             assert_eq!(geo_log.lock().unwrap().len(), 1, "the kill re-check stops the home lookup too");

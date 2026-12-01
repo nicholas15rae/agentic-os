@@ -1,10 +1,11 @@
 // Contract: ./contract.ts (DRAFT). The phone side of "Send to phone" (Maps step 11, PURE part):
 // parse, dedupe by id, enforce the 30-min TTL, remember what was shown. In memory only.
 //
-// NOT wired: nothing here opens the maps WebSocket or polls the gateway, and nothing mounts it in
-// App.tsx (parked for Nic). The wiring step feeds `receiveWs` with frames from WS /api/maps/ws
-// (never the comms socket) and `receiveList` with GET /api/maps/handoff at app open, then shows
-// `pendingHandoffs()[0]` as a toast with Navigate and calls `ackHandoff` + `markSeen`.
+// Wired: the phone app polls `fetchPendingHandoffs` (→ `receiveList`) from `show-route.ts`
+// `startHandoffOffers` (App.tsx, Android only) and offers each one as a toast; the desktop Maps
+// widget lists what it sent and is still waiting (`handoff-desktop.ts` → `receiveList`, then
+// reconciled against the gateway's pending list; `widgets/map/SentToPhone.tsx`). `receiveWs`
+// (WS /api/maps/ws, never the comms socket) is still unused: polling covers both sides.
 import { create } from "zustand";
 import { gateway } from "@/lib/gateway";
 import type { HandoffAckStatus, HandoffItem, HandoffListenerState } from "./contract";
@@ -99,7 +100,7 @@ export function expiresText(item: Pick<HandoffItem, "expiresMs">, nowMs: number 
   return m <= 0 ? "Expired" : m === 1 ? "Expires in 1 min" : `Expires in ${m} min`;
 }
 
-/** GET /api/maps/handoff (pending). Never throws: [] on any failure. Not called anywhere yet. */
+/** GET /api/maps/handoff (pending). Never throws: [] on any failure. The phone's offers poll this. */
 export async function fetchPendingHandoffs(nowMs: number = Date.now()): Promise<HandoffItem[]> {
   try {
     return useHandoffs.getState().receiveList(await gateway<unknown>("/api/maps/handoff?status=pending", { timeoutMs: 8000 }), nowMs);

@@ -88,6 +88,8 @@ export interface BuildView {
   peek: { url: string | null; reachable: boolean; checked_at: number };
   /** A promoted internal widget's own name (its page <title>); null when it has none. */
   widget_title?: string | null;
+  /** 6.11: a dashboard widget that reads as an object (clock, character, coin): built and placed frameless. */
+  frameless?: boolean;
 }
 
 export interface BuildHubView {

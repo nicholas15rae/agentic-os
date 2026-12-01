@@ -30,7 +30,8 @@ use super::os_core::OsState;
 pub const USER_AGENT: &str = "Gabagool-CommandCenter/1.0";
 const NOMINATIM: &str = "https://nominatim.openstreetmap.org";
 const OSRM: &str = "https://router.project-osrm.org";
-/// Home when `MAP_HOME` (env / repo-root .env) isn't set: Toronto, as for `weather.current`.
+/// Home when neither Settings (`maps-places.json`) nor `MAP_HOME` (env / repo-root .env) sets one:
+/// Toronto, as for `weather.current`.
 const DEFAULT_HOME: (f64, f64, &str) = (43.6532, -79.3832, "Toronto (city centre)");
 pub const TRAFFIC_NOTE: &str = "Baseline driving estimate — no live traffic (OpenStreetMap routing).";
 const GEO_TTL: Duration = Duration::from_secs(24 * 3600);
@@ -394,22 +395,201 @@ async fn resolve(p: &impl MapProvider, state: &DispatchState, text: &str) -> Res
     if let Some((lat, lng)) = parse_latlng(t) {
         return Ok(Place { lat, lng, label: format!("{lat:.5}, {lng:.5}") });
     }
+    // A saved place by name ("the studio", "Pinewood"): its own address, labelled with its name.
+    if let Some(sp) = saved_place(&load_places(state).places, t) {
+        if let Some((lat, lng)) = parse_latlng(&sp.address) {
+            return Ok(Place { lat, lng, label: sp.name.clone() });
+        }
+        return p.geocode(&sp.address).await?.into_iter().next().map(|mut pl| {
+            pl.label = format!("{}, {}", sp.name, pl.label);
+            pl
+        }).ok_or_else(|| format!("couldn't find saved place \"{}\" on the map — fix its address in Settings → Integrations → Maps", sp.name));
+    }
     p.geocode(t).await?.into_iter().next().ok_or_else(|| format!("couldn't find \"{t}\" on the map — try a fuller address"))
 }
 
-/// `MAP_HOME` (address or "lat,lng") from env / repo-root .env, else Toronto city centre.
+/// Home: Settings (maps-places.json), else `MAP_HOME` (address or "lat,lng") from env / repo-root
+/// .env, else Toronto city centre.
 async fn home(p: &impl MapProvider, state: &DispatchState) -> Result<Place, String> {
-    match super::envfile::env_or_file(state, "MAP_HOME") {
-        Some(h) if parse_latlng(&h).is_some() => {
+    match home_text(state) {
+        Some((h, _)) if parse_latlng(&h).is_some() => {
             let (lat, lng) = parse_latlng(&h).unwrap();
             Ok(Place { lat, lng, label: "Home".into() })
         }
-        Some(h) => p.geocode(&h).await?.into_iter().next().map(|mut pl| {
+        Some((h, src)) => p.geocode(&h).await?.into_iter().next().map(|mut pl| {
             pl.label = format!("Home, {}", pl.label);
             pl
-        }).ok_or_else(|| "MAP_HOME in .env couldn't be found on the map".into()),
+        }).ok_or_else(|| format!("the home address ({}) couldn't be found on the map", src.describe())),
         None => Ok(Place { lat: DEFAULT_HOME.0, lng: DEFAULT_HOME.1, label: DEFAULT_HOME.2.into() }),
     }
+}
+
+// ── Home and saved places (21.6) ────────────────────────────────────────────
+
+/// Home and saved places set in Settings → Integrations → Maps, in the git-ignored
+/// `<repo>/data/command-center/`. `MAP_HOME` in .env stays the fallback for home.
+pub(crate) const PLACES_FILE: &str = "maps-places.json";
+pub(crate) const PLACES_MAX: usize = 40;
+const PLACE_NAME_MAX: usize = 60;
+const PLACE_ADDR_MAX: usize = 200;
+/// Words `resolve` already means something by; a saved place can't take them as its name.
+const RESERVED_NAMES: [&str; 4] = ["home", "here", "my place", "my house"];
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavedPlace {
+    pub name: String,
+    /// An address or "lat,lng".
+    pub address: String,
+    /// "job site" | "studio" | "venue" | "other" (free text, for the list only).
+    pub kind: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MapPlaces {
+    /// Empty = not set here (MAP_HOME / Toronto apply).
+    pub home: String,
+    pub places: Vec<SavedPlace>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HomeSource {
+    Settings,
+    Env,
+}
+
+impl HomeSource {
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            HomeSource::Settings => "settings",
+            HomeSource::Env => "env",
+        }
+    }
+    fn describe(self) -> &'static str {
+        match self {
+            HomeSource::Settings => "set in Settings",
+            HomeSource::Env => "MAP_HOME in .env",
+        }
+    }
+}
+
+/// One line of user text: control / bidi characters out, whitespace collapsed, at most `max` chars. Pure.
+fn clean_line(s: &str, max: usize) -> String {
+    let s: String = s.chars().map(|c| if c.is_control() || ('\u{200b}'..='\u{200f}').contains(&c) || ('\u{202a}'..='\u{202e}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c) || c == '\u{feff}' { ' ' } else { c }).collect();
+    s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+}
+
+/// Check and tidy what Settings sends (Err names the first problem). Pure.
+pub(crate) fn clean_places(p: MapPlaces) -> Result<MapPlaces, String> {
+    if p.home.chars().count() > PLACE_ADDR_MAX {
+        return Err(format!("the home address is longer than {PLACE_ADDR_MAX} characters"));
+    }
+    let home = clean_line(&p.home, PLACE_ADDR_MAX);
+    check_latlng_text(&home)?;
+    if p.places.len() > PLACES_MAX {
+        return Err(format!("at most {PLACES_MAX} saved places"));
+    }
+    let mut out: Vec<SavedPlace> = Vec::with_capacity(p.places.len());
+    for sp in p.places {
+        let name = clean_line(&sp.name, PLACE_NAME_MAX + 1);
+        let address = clean_line(&sp.address, PLACE_ADDR_MAX + 1);
+        if name.is_empty() || address.is_empty() {
+            return Err("every saved place needs a name and an address".into());
+        }
+        if name.chars().count() > PLACE_NAME_MAX || address.chars().count() > PLACE_ADDR_MAX {
+            return Err(format!("\"{}\": names are at most {PLACE_NAME_MAX} characters, addresses {PLACE_ADDR_MAX}", name.chars().take(PLACE_NAME_MAX).collect::<String>()));
+        }
+        let key = place_key(&name);
+        if RESERVED_NAMES.contains(&key.as_str()) || RESERVED_NAMES.contains(&name.to_lowercase().as_str()) {
+            return Err(format!("\"{name}\" already means something to Maps — pick another name"));
+        }
+        if out.iter().any(|o| place_key(&o.name) == key) {
+            return Err(format!("two saved places are called \"{name}\""));
+        }
+        check_latlng_text(&address)?;
+        out.push(SavedPlace { name, address, kind: clean_line(&sp.kind, 20) });
+    }
+    Ok(MapPlaces { home, places: out })
+}
+
+/// "lat,lng"-shaped text must be in range (else it would quietly be geocoded as an address). Pure.
+fn check_latlng_text(s: &str) -> Result<(), String> {
+    match s.split_once(',').map(|(a, b)| (a.trim().parse::<f64>(), b.trim().parse::<f64>())) {
+        Some((Ok(lat), Ok(lng))) => check_coord(lat, lng).map_err(|_| format!("\"{s}\": coordinates out of range (latitude −90…90, longitude −180…180)")),
+        _ => Ok(()),
+    }
+}
+
+/// Lower case, a leading "the " / "my " dropped, inner whitespace collapsed. Pure.
+fn place_key(s: &str) -> String {
+    let l = s.trim().to_lowercase();
+    let l = l.split_whitespace().collect::<Vec<_>>().join(" ");
+    let l = l.strip_prefix("the ").or_else(|| l.strip_prefix("my ")).map(str::to_string).unwrap_or(l);
+    l.trim().to_string()
+}
+
+/// The saved place `text` names ("the studio" finds "Studio"), if any. Pure.
+pub(crate) fn saved_place<'a>(places: &'a [SavedPlace], text: &str) -> Option<&'a SavedPlace> {
+    let k = place_key(text);
+    if k.is_empty() {
+        return None;
+    }
+    places.iter().find(|p| place_key(&p.name) == k)
+}
+
+fn places_path(state: &DispatchState) -> std::path::PathBuf {
+    cc_data_dir(state).join(PLACES_FILE)
+}
+
+/// Settings' home and places; missing or unreadable = none set (never an error).
+pub(crate) fn load_places(state: &DispatchState) -> MapPlaces {
+    load_places_from(&places_path(state))
+}
+
+fn load_places_from(path: &std::path::Path) -> MapPlaces {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<MapPlaces>(s.trim_start_matches('\u{feff}')).ok())
+        .and_then(|p| clean_places(p).ok())
+        .unwrap_or_default()
+}
+
+fn save_places_to(path: &std::path::Path, p: &MapPlaces) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("couldn't create the data folder: {e}"))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(p).map_err(|e| e.to_string())?).map_err(|e| format!("couldn't save places: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("couldn't save places: {e}"))
+}
+
+/// Home as written and where it came from: Settings first, else `MAP_HOME` (env / .env).
+pub(crate) fn home_text(state: &DispatchState) -> Option<(String, HomeSource)> {
+    pick_home(&load_places(state).home, super::envfile::env_or_file(state, "MAP_HOME"))
+}
+
+/// Settings' home wins over `MAP_HOME`; blanks count as unset. Pure.
+fn pick_home(settings: &str, env: Option<String>) -> Option<(String, HomeSource)> {
+    let s = settings.trim();
+    if !s.is_empty() {
+        return Some((s.to_string(), HomeSource::Settings));
+    }
+    env.map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).map(|e| (e, HomeSource::Env))
+}
+
+/// Settings → Integrations → Maps: the home and saved places set there (not `MAP_HOME`).
+#[tauri::command]
+pub fn maps_places_get(state: State<'_, DispatchState>) -> MapPlaces {
+    load_places(&state)
+}
+
+/// Save home + saved places (validated; the whole list is replaced). Local file only, no network.
+#[tauri::command]
+pub fn maps_places_set(state: State<'_, DispatchState>, places: MapPlaces) -> Result<MapPlaces, String> {
+    let clean = clean_places(places)?;
+    save_places_to(&places_path(&state), &clean)?;
+    Ok(clean)
 }
 
 /// Stops given as a JSON array or a "|"/";"-separated string.
@@ -721,6 +901,8 @@ pub struct MapsStatus {
     pub status: &'static str,
     pub detail: String,
     pub home_set: bool,
+    /// Where home comes from: "settings" | "env" (MAP_HOME) | "default" (Toronto city centre).
+    pub home_source: &'static str,
     pub latency_ms: Option<u64>,
 }
 
@@ -731,9 +913,10 @@ static PROBE: Mutex<Option<(Instant, Result<u64, String>)>> = Mutex::new(None);
 #[tauri::command]
 pub async fn maps_status(state: State<'_, DispatchState>, os: State<'_, OsState>, force: Option<bool>) -> Result<MapsStatus, String> {
     let cfg = os.snapshot();
-    let home_set = super::envfile::env_or_file(&state, "MAP_HOME").is_some();
+    let home_source = home_text(&state).map_or("default", |(_, s)| s.id());
+    let home_set = home_source != "default";
     let pid = provider(&state).id();
-    let base = |status, detail: String, latency_ms| MapsStatus { provider: pid, status, detail, home_set, latency_ms };
+    let base = |status, detail: String, latency_ms| MapsStatus { provider: pid, status, detail, home_set, home_source, latency_ms };
     if cfg.privacy.kill_switch {
         return Ok(base("blocked", "Kill switch is on — online map services are blocked.".into(), None));
     }
@@ -769,6 +952,53 @@ pub async fn maps_status(state: State<'_, DispatchState>, os: State<'_, OsState>
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn sp(name: &str, address: &str) -> SavedPlace {
+        SavedPlace { name: name.into(), address: address.into(), kind: String::new() }
+    }
+
+    #[test]
+    fn settings_home_wins_over_map_home_and_blanks_are_unset() {
+        assert_eq!(pick_home("12 Queen St W", Some("1 Env Rd".into())), Some(("12 Queen St W".into(), HomeSource::Settings)));
+        assert_eq!(pick_home("   ", Some(" 1 Env Rd ".into())), Some(("1 Env Rd".into(), HomeSource::Env)));
+        assert_eq!(pick_home("", Some("  ".into())), None);
+        assert_eq!(pick_home("", None), None);
+        assert_eq!(HomeSource::Settings.id(), "settings");
+        assert_eq!(HomeSource::Env.id(), "env");
+    }
+
+    #[test]
+    fn saved_places_are_checked_and_found_by_name() {
+        let ok = clean_places(MapPlaces { home: "  43.70, -79.40 ".into(), places: vec![sp(" Studio\u{202e} ", "100 King St"), sp("Pinewood job site", "43.5,-79.6")] }).unwrap();
+        assert_eq!(ok.home, "43.70, -79.40");
+        assert_eq!(ok.places[0].name, "Studio");
+        assert_eq!(saved_place(&ok.places, "the studio").map(|p| p.name.as_str()), Some("Studio"));
+        assert_eq!(saved_place(&ok.places, "  PINEWOOD   job site ").map(|p| p.address.as_str()), Some("43.5,-79.6"));
+        assert!(saved_place(&ok.places, "Elgin Theatre").is_none());
+        assert!(saved_place(&ok.places, "the ").is_none());
+        // Refused: blanks, duplicates (after "the"), reserved words, bad coordinates, too many / too long.
+        assert!(clean_places(MapPlaces { home: String::new(), places: vec![sp("", "x")] }).is_err());
+        assert!(clean_places(MapPlaces { home: String::new(), places: vec![sp("Studio", "a"), sp("the studio", "b")] }).unwrap_err().contains("two saved places"));
+        assert!(clean_places(MapPlaces { home: String::new(), places: vec![sp("Home", "a")] }).is_err());
+        assert!(clean_places(MapPlaces { home: String::new(), places: vec![sp("X", "95,10")] }).is_err());
+        assert!(clean_places(MapPlaces { home: "91, 10".into(), places: vec![] }).is_err());
+        assert!(clean_places(MapPlaces { home: "a".repeat(PLACE_ADDR_MAX + 1), places: vec![] }).is_err());
+        assert!(clean_places(MapPlaces { home: String::new(), places: vec![sp(&"n".repeat(PLACE_NAME_MAX + 1), "a")] }).is_err());
+        assert!(clean_places(MapPlaces { home: String::new(), places: (0..=PLACES_MAX).map(|i| sp(&format!("p{i}"), "a")).collect() }).is_err());
+    }
+
+    #[test]
+    fn places_file_round_trips_and_a_bad_file_reads_as_none_set() {
+        let dir = std::env::temp_dir().join(format!("maps-places-test-{}", std::process::id()));
+        let path = dir.join(PLACES_FILE);
+        let p = clean_places(MapPlaces { home: "1 Home Rd".into(), places: vec![sp("Studio", "100 King St")] }).unwrap();
+        save_places_to(&path, &p).unwrap();
+        assert_eq!(load_places_from(&path), p);
+        std::fs::write(&path, "{not json").unwrap();
+        assert_eq!(load_places_from(&path), MapPlaces::default());
+        assert_eq!(load_places_from(&dir.join("missing.json")), MapPlaces::default());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     fn osrm_fixture() -> Value {
         json!({

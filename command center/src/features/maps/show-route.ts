@@ -26,6 +26,8 @@ export async function sendRouteToPhone(route: MapRoute): Promise<void> {
   const body = handoffBody(route);
   if (!body) throw new Error("This route has no destination to send.");
   await gateway("/api/maps/handoff", { method: "POST", body: JSON.stringify(body), timeoutMs: 8000 });
+  // The Maps widget's "Waiting on your phone" list picks it up straight away.
+  void import("./handoff-desktop").then((m) => m.syncSentHandoffs());
 }
 
 const announced = new Set<string>();

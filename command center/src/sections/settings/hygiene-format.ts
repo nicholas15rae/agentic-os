@@ -67,3 +67,23 @@ export function badgeTone(b: IdleBadge | null | undefined): string {
       return "border-white/10 text-ink-3";
   }
 }
+
+/**
+ * 16.5 safety order: a harvest has been verified at least once (a scheduled run's
+ * `lastVerifiedHarvestAt`, or any Memory Book whose files passed the SHA-256 re-read). Until then
+ * the auto-flush and prune toggles stay locked. Pure.
+ */
+export function harvestVerified(lastVerifiedHarvestAt: number | null | undefined, ledger: readonly { verified: boolean }[] | null | undefined): boolean {
+  return (lastVerifiedHarvestAt ?? 0) > 0 || (ledger ?? []).some((l) => l.verified);
+}
+
+/**
+ * Whether a destructive toggle (auto-flush / prune) can be switched. Turning one OFF is always
+ * allowed; turning it ON needs auto-regulate on and a verified harvest. The reason is shown. Pure.
+ */
+export function destructiveToggleLock(on: boolean, autoRun: boolean, verified: boolean): { disabled: boolean; why: string | null } {
+  if (on) return { disabled: false, why: null };
+  if (!verified) return { disabled: true, why: "Locked until a harvest has been verified: run “Harvest & condense memory now” below and check the result first." };
+  if (!autoRun) return { disabled: true, why: null };
+  return { disabled: false, why: null };
+}

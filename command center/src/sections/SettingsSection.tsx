@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type TouchEvent as ReactTouchEvent } from "react";
 import { isAndroidApp, isDesktopApp, useSettings } from "@/stores/settings";
 import { DesktopMirrorCard } from "./settings/DesktopMirror";
 import { Waveform } from "@/features/voice/Waveform";
@@ -28,7 +28,8 @@ import { RoutingSettings } from "./settings/RoutingSettings";
 import { ModesManagerCard } from "./settings/ModesManager";
 import { SwitchboardCard } from "./settings/SwitchboardSettings";
 import { ClockCard, EffectsCard } from "./settings/ClockEffectsSettings";
-import { SUBTABS, subOf, useSettingsTab } from "./settings/settings-tab-store";
+import { SUBTABS, stepSettings, subOf, useSettingsTab } from "./settings/settings-tab-store";
+import { createSettingsSwipe, swipeStartAllowed } from "./settings/settings-swipe";
 import { useNavPrefs, type BackExit } from "@/stores/nav-prefs";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useSettingsLayout } from "./settings/panels";
@@ -112,8 +113,10 @@ export function SettingsContent() {
   // The desktop app only: the Android app is Tauri too, but its Rust side runs on the phone, so these
   // cards' buttons would probe the phone ("all providers failed", "could not start python").
   const desktop = isDesktopApp();
+  const swipe = useSettingsSwipe();
   return (
-    <div className="space-y-4">
+    // data-no-swipe: the Command page's page swipe never claims a touch in here; this one wins.
+    <div className="space-y-4" data-no-swipe data-settings-swipe {...swipe}>
       <SubTabRow tab={tab} />
       {tab === "security" && <SecurityCard />}
       {tab === "services" && (
@@ -275,6 +278,32 @@ export function SettingsContent() {
       )}
     </div>
   );
+}
+
+/**
+ * Item 8 (mobile pass 12-01): a sideways swipe on the content moves to the previous / next tab,
+ * through a tab's sub-tabs (settings-swipe.ts). Touch only, never while editing the layout; it
+ * never calls preventDefault, so vertical scrolling and sliders keep their touch.
+ */
+function useSettingsSwipe() {
+  const machine = useRef(createSettingsSwipe());
+  const pt = (t: { clientX: number; clientY: number }) => ({ x: t.clientX, y: t.clientY, t: performance.now() });
+  return {
+    onTouchStart: (e: ReactTouchEvent<HTMLDivElement>) => {
+      const allowed = !useSettingsLayout.getState().editing && swipeStartAllowed(e.target as Element, e.currentTarget);
+      machine.current.start(pt(e.touches[0]), e.touches.length, allowed);
+    },
+    onTouchMove: (e: ReactTouchEvent<HTMLDivElement>) => machine.current.move(pt(e.touches[0]), e.touches.length),
+    onTouchEnd: (e: ReactTouchEvent<HTMLDivElement>) => {
+      if (e.touches.length > 0) return machine.current.cancel();
+      const dir = machine.current.end(pt(e.changedTouches[0]));
+      if (!dir) return;
+      const { tab, sub, set } = useSettingsTab.getState();
+      const to = stepSettings(tab, sub, dir);
+      if (to) set(to.tab, to.sub ?? undefined);
+    },
+    onTouchCancel: () => machine.current.cancel(),
+  };
 }
 
 /** Settings → Appearance → Navigation: what Android back does on the home page (saved per device). */

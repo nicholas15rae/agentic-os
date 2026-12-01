@@ -3,6 +3,12 @@
 Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 **Rule for every session:** after each commit or merge, update the sections below and run `python scripts/update_status.py` (refreshes the branch table at the bottom).
 
+## Mobile pass 12-01, item 8: Settings swipe (branch `mobile/settings-swipe`, from 9434f34)
+
+- **Done (not merged):** a sideways swipe on the Settings content goes to the previous / next tab, through sub-tabs (Integrations, Business, Appearance) in tab order; no wrap. Axis lock (> 60 px and > 1.5x vertical, under 0.9 s, vertical start locks out); never from sliders, inputs, maps / canvas, sideways scrollers, nested ScrollZones or the pill rows. Content root is `data-no-swipe`, so the Command page swipe never claims it. Sideways pill rows scroll the active pill into view. New `sections/settings/settings-swipe.ts`, `components/pill-scroll.ts`.
+- **Test results:** `tsc -b` clean; vitest settings / shell / components 25 files pass (28 new swipe tests).
+- **Waiting on you:** a look on the S22 (swipe feel, Activation Threshold slider, vertical scrolling, pill row scroll).
+
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
 
 - **LIVE 12-01 08:51-08:52 (Nic's go):** release build from main f3a57c4 (`F:\cargo-target-main-release`, 11 m 24 s) copied over `target\release\command-center.exe` (old exe kept as `command-center.exe.pre-section-pass.bak`); app restarted with `scripts\restart-desktop-app.ps1` -> pid **29280**, app_start logged, no panic. The 08:37 logon had left TWO gateways on 8080/8443 (logon task 25268 + one the app spawned, 1424); both stopped (process only), one started with the handoff command -> pid **19856** (8080 + 8443 on loopback + NetBird); Tony's engine llama-server 28544 kept running. `/api/snapshots/latest` answers 200. Not checked: a spoken Tony turn, the phone.
@@ -555,20 +561,31 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 11:32 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 11:58 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `mobile/copy-blocks` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
+| `mobile/copy-blocks-review` | 2 | `96cea8a` 2026-12-01 fix(mobile): Brainstorm copy full width, bridge code blocks, darker... | clean |
+| `mobile/sysmap-zoom` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `mobile/sysmap-zoom-review` | 3 | `6cf2f01` 2026-12-01 docs(status): refresh branch block | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 1 files |
+| `mobile/agents-header` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
+| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 2 files |
+| `mobile/mic-pill` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 8 files |
+| `mobile/operations-sync` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 6 files |
+| `mobile/settings-swipe` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 7 files |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 3 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `81a42f1` 2026-12-01 docs(status): Phase 1 merged into main and live on the desktop and the S22
 - `7ed72ef` 2026-12-01 fix(settings): deep links land on the sub-tab that holds their card
 - `d6088ab` 2026-12-01 Merge ui-mobile-pass (UI redesign Phase 1) into claude/gabagoul-section-pass-e3ade8
 - `96fdca3` 2026-12-01 docs(status): main pushed to the fork (2aa58d8)
 - `2aa58d8` 2026-12-01 docs(status): startup pop-up fixes live (main 7915a52), no console flashes, one gateway
 - `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
-- `f99eb06` 2026-12-01 docs(status): startup pop-ups: G:\ai-startup fixes applied, tasks re-registered headless
 <!-- /AUTO:BRANCHES -->

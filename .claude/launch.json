@@ -41,6 +41,18 @@
       "port": 1430
     },
     {
+      "name": "section-pass-vite",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "G:/agentic os/.claude/worktrees/tony-latency-cached-stats-874357/command center/node_modules/vite/bin/vite.js",
+        "G:/agentic os/.claude/worktrees/tony-latency-cached-stats-874357/command center",
+        "--port",
+        "1530",
+        "--strictPort"
+      ],
+      "port": 1530
+    },
+    {
       "name": "ui-mobile-pass-vite",
       "runtimeExecutable": "node",
       "runtimeArgs": [

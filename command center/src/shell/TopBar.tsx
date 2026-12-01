@@ -90,7 +90,9 @@ function EditToggle({ editing, setEditing }: { editing: boolean; setEditing: (v:
       aria-pressed={editing}
       aria-label={editing ? "Done" : "Widgets"}
       title={editing ? "Done editing widgets" : "Edit widgets"}
-      className={`flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 transition-colors sm:px-4 ${editing ? "bg-amber text-canvas glow-amber" : "glass-thin text-ink-2 hover:text-ink"}`}
+      // Phones: long-press a widget (or an empty spot) enters edit mode, so the button shows only as
+      // "Done" while editing. That keeps room for the status pill (Tony's stop) and the kill switch at 360 px.
+      className={`flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 transition-colors sm:px-4 ${editing ? "bg-amber text-canvas glow-amber" : "glass-thin text-ink-2 hover:text-ink max-sm:hidden"}`}
     >
       {editing ? <Check size={15} /> : <LayoutGrid size={15} />}
       {/* Icon-only on phones (the aria-label keeps the name). */}

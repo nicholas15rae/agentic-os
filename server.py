@@ -54,7 +54,21 @@ async def lifespan(app: FastAPI):
             print(f"Built-in engine: {engine.api.boot()}")
         except Exception as e:
             print(f"Built-in engine not available: {e}")
+        # Rolling system snapshots + what-happened reports (read-only; data/snapshots/).
+        try:
+            import system_snapshots
+            system_snapshots.start()
+            print("System snapshots started")
+        except Exception as e:
+            print(f"System snapshots not available: {e}")
     yield
+    if __name__ == "__main__":
+        # A clean stop removes the run marker, so the next start isn't reported as a crash.
+        try:
+            import system_snapshots
+            system_snapshots.stop()
+        except Exception:
+            pass
     if _scheduler_instance:
         try:
             _scheduler_instance.stop()
@@ -105,6 +119,11 @@ app.include_router(device_registry.router)
 import net_api  # noqa: E402
 
 app.include_router(net_api.router)
+
+# Rolling system snapshots + what-happened reports (system_snapshots.py): read-only, local files only.
+import system_snapshots  # noqa: E402
+
+app.include_router(system_snapshots.router)
 
 # Maps: the PC's trips snapshot for the phone, refresh requests, "send to phone" hand-offs (own
 # queue and WebSocket, never the comms outbox).

@@ -75,3 +75,6 @@ data/stt-bench/
 
 # Section 26 engine: bench results, runtime state, doc store, AnythingLLM exports (local only)
 data/engine/
+
+# Rolling system snapshots + what-happened reports (local runtime state)
+data/snapshots/

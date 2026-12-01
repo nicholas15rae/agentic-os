@@ -15,6 +15,66 @@ export interface LayoutPage {
   wallpaper?: string | null;
   /** One of Tony's modes: switching to that mode opens this page, and opening it switches mode. */
   mode?: string | null;
+  /** Section 23.4 (per-page looks): this page's own accent and ultra-glass opacity, while it is shown. */
+  look?: PageLook | null;
+}
+
+/** A page's own look (each field optional: absent = the app-wide value). */
+export interface PageLook {
+  /** Accent colour (#rrggbb), laid over the theme like any Appearance override. */
+  accent?: string;
+  /** Ultra-glass opacity 0–100 %, in place of Settings → Ultra glass. */
+  glassOpacity?: number;
+}
+
+const HEX6 = /^#[0-9a-f]{6}$/i;
+
+/** Keep only a valid accent / opacity; null when nothing is left. Pure. */
+export function sanitizePageLook(raw: unknown): PageLook | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const out: PageLook = {};
+  if (typeof r.accent === "string" && HEX6.test(r.accent)) out.accent = r.accent.toLowerCase();
+  if (typeof r.glassOpacity === "number" && Number.isFinite(r.glassOpacity)) out.glassOpacity = Math.round(Math.min(100, Math.max(0, r.glassOpacity)));
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Change one page's look: `patch` fields merge (an `undefined` field goes back to the app-wide
+ * value); `null` is Reset to default (the page follows the app-wide look again). Pure.
+ */
+export function setPageLook(s: PagesState, id: string, patch: { [K in keyof PageLook]?: PageLook[K] | undefined } | null): PagesState {
+  return {
+    ...s,
+    pages: s.pages.map((p) => {
+      if (p.id !== id) return p;
+      const merged: Record<string, unknown> = patch === null ? {} : { ...p.look, ...patch };
+      for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
+      const look = sanitizePageLook(merged);
+      const next: LayoutPage = { ...p };
+      if (look) next.look = look;
+      else delete next.look;
+      return next;
+    }),
+  };
+}
+
+/** The shown page's look (null when it has none). Pure. */
+export const activeLook = (s: PagesState): PageLook | null => s.pages.find((p) => p.id === s.activePage)?.look ?? null;
+
+/** The nav section the named page presets live on (the home board). */
+export const PAGES_SECTION = "command";
+
+/** The named page's look, only while its section is on screen. Pure. */
+export const shownPageLook = (section: string, look: PageLook | null): PageLook | null => (section === PAGES_SECTION ? look : null);
+
+/** A page look as an Appearance layer: only the accent is a token (glass opacity is Ultra glass). Pure. */
+export const lookTokens = (look: PageLook | null): { accent: string } | undefined => (look?.accent ? { accent: look.accent } : undefined);
+
+/** The --ultra-* variables for an ultra-glass opacity of 0–100 % (Settings → Ultra glass, or a page's own). Pure. */
+export function ultraGlassVars(opacity: number): Record<string, string> {
+  const a = Math.max(0, Math.min(100, opacity)) / 100;
+  return { "--ultra-alpha": a.toFixed(3), "--ultra-border": (0.04 + a * 0.14).toFixed(3), "--ultra-blur": `${(a * 18).toFixed(1)}px` };
 }
 
 export interface PagesState {
@@ -245,13 +305,17 @@ export function sanitizePages(raw: unknown, defaults: WidgetInstance[]): PagesSt
   const r = raw as Partial<PagesState> | null | undefined;
   const pages = (Array.isArray(r?.pages) ? r.pages : [])
     .filter((p): p is LayoutPage => !!p && typeof p.id === "string" && !!p.id && Array.isArray(p.items))
-    .map((p) => ({
-      id: p.id,
-      name: typeof p.name === "string" && p.name.trim() ? p.name : "Page",
-      items: p.items.filter(isInstance),
-      ...(typeof p.wallpaper === "string" && p.wallpaper ? { wallpaper: p.wallpaper } : {}),
-      ...(typeof p.mode === "string" && p.mode ? { mode: p.mode } : {}),
-    }));
+    .map((p) => {
+      const look = sanitizePageLook(p.look);
+      return {
+        id: p.id,
+        name: typeof p.name === "string" && p.name.trim() ? p.name : "Page",
+        items: p.items.filter(isInstance),
+        ...(typeof p.wallpaper === "string" && p.wallpaper ? { wallpaper: p.wallpaper } : {}),
+        ...(typeof p.mode === "string" && p.mode ? { mode: p.mode } : {}),
+        ...(look ? { look } : {}),
+      };
+    });
   if (!pages.length) return { pages: [{ id: "p1", name: "Page 1", items: defaults }], activePage: "p1" };
   const startupPage = typeof r?.startupPage === "string" && pages.some((p) => p.id === r.startupPage) ? r.startupPage : null;
   const activePage = pages.some((p) => p.id === r?.activePage) ? (r!.activePage as string) : pages[0].id;

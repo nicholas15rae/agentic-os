@@ -79,13 +79,6 @@ export function useOsBoot() {
     document.title = `${name || "Tony"} · Gabagoul`;
   }, [name]);
 
-  // Ultra-glass opacity is a CSS variable so every glass-ultra panel follows the slider.
-  const glass = useSettings((s) => s.glassOpacity);
-  useEffect(() => {
-    const a = Math.max(0, Math.min(100, glass)) / 100;
-    const root = document.documentElement.style;
-    root.setProperty("--ultra-alpha", a.toFixed(3));
-    root.setProperty("--ultra-border", (0.04 + a * 0.14).toFixed(3));
-    root.setProperty("--ultra-blur", `${(a * 18).toFixed(1)}px`);
-  }, [glass]);
+  // Ultra-glass opacity (--ultra-*) is written by features/appearance/install.ts, which also
+  // follows a named page's own glass opacity (Section 23.4).
 }

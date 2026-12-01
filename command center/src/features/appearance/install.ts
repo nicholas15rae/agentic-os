@@ -1,27 +1,47 @@
-import { useAppearance, resolvedFor } from "./appearance-store";
-import { DEFAULT_TOKENS, tokensToCss, type ThemeTokens } from "./theme";
+import { useAppearance, themeOf } from "./appearance-store";
+import { DEFAULT_TOKENS, resolveTokens, tokensToCss, type ThemeTokens } from "./theme";
 import { useNav } from "@/stores/nav";
+import { useSettings } from "@/stores/settings";
+import { useLayout } from "@/core/widgets/layout-store";
+import { activeLook, lookTokens, shownPageLook, ultraGlassVars } from "@/core/widgets/pages";
 
 /**
- * Applies the look in force (theme → app-wide edits → this page's overrides) as CSS variables on
- * <html>, and again whenever it or the page changes. Returns the uninstaller.
+ * Applies the look in force (theme → app-wide edits → this section's overrides → the shown named
+ * page's accent, Section 23.4) as CSS variables on <html>, plus the ultra-glass opacity (Settings →
+ * Ultra glass, or the shown page's own), again whenever any of them, the section or the page
+ * changes. Returns the uninstaller.
  */
 export function installAppearance(): () => void {
   if (typeof document === "undefined") return () => undefined;
   let last = "";
+  let lastGlass = "";
   const apply = () => {
-    const t = resolvedFor(useAppearance.getState(), useNav.getState().section);
+    const s = useAppearance.getState();
+    const section = useNav.getState().section;
+    const look = shownPageLook(section, activeLook(useLayout.getState()));
+    const t = resolveTokens(themeOf(s).tokens, s.app, s.pages[section], lookTokens(look));
     const key = JSON.stringify(t);
-    if (key === last) return;
-    last = key;
-    applyTokens(document.documentElement, t);
+    if (key !== last) {
+      last = key;
+      applyTokens(document.documentElement, t);
+    }
+    const glass = look?.glassOpacity ?? useSettings.getState().glassOpacity;
+    const g = String(glass);
+    if (g !== lastGlass) {
+      lastGlass = g;
+      for (const [k, v] of Object.entries(ultraGlassVars(glass))) document.documentElement.style.setProperty(k, v);
+    }
   };
   apply();
   const offA = useAppearance.subscribe(apply);
   const offN = useNav.subscribe((s, p) => s.section !== p.section && apply());
+  const offL = useLayout.subscribe((s, p) => (s.activePage !== p.activePage || s.pages !== p.pages) && apply());
+  const offS = useSettings.subscribe((s, p) => s.glassOpacity !== p.glassOpacity && apply());
   return () => {
     offA();
     offN();
+    offL();
+    offS();
   };
 }
 

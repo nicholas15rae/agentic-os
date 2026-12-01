@@ -250,6 +250,16 @@ class AgentRunTests(unittest.TestCase):
         (self.d / "healthcheck" / "latest.json").write_text(json.dumps({"checks": [{"name": "tws_exposure", "status": "PASS"}]}), encoding="utf-8")
         self.assertTrue(desk.agent.view()["config"]["isolation"]["localhostOnly"])
 
+    def test_retired_view_promises_no_runs(self):
+        # 12-01: the status card read "ON · next run Tue 12:00 · hourly 10:00-15:00" for an agent the bridge never starts.
+        desk = self.make()
+        desk.agent.set_enabled(True, "t")
+        v = desk.agent.view()
+        self.assertTrue(v["retired"])
+        self.assertIsNone(v["nextSlot"])
+        self.assertNotIn("hourly", v["config"]["schedule"])
+        self.assertIn("Engine R", v["config"]["schedule"])
+
     def test_advisory_start_recovered_from_audit(self):
         desk = self.make()
         desk.audit.append("agent_enabled", {"enabled": True}, ref="trading_agent", verdict="ON", actor="t")

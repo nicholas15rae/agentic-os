@@ -449,8 +449,9 @@ class TradingAgent:
         localhost_only = None if not exp or exp["status"] == "SKIP" else exp["status"] == "PASS"
         return {
             "model": AGENT_MODEL,
-            "schedule": "09:15 ET pre-market + hourly 10:00–15:00 ET + up to "
-                        f"{EVENT_MAX_PER_DAY} event runs/day",
+            # Retired as a trader: the bridge never starts loop(), so there is no run schedule. Saying "hourly" here made
+            # the status card read as if an agent were trading in FULL_AUTO (12-01: zero orders, nothing was due).
+            "schedule": "none (retired as a trader): Engine R places paper trades at its daily scan, see the Engine R panel",
             "universe": self.desk.watchlist.symbols(),
             "deskMode": self.desk.state()["mode"],
             "advisoryStart": start, "advisoryEnd": start + ADVISORY_DAYS * 86400 if start else None,
@@ -459,7 +460,8 @@ class TradingAgent:
 
     def view(self) -> dict[str, Any]:
         s = self.settings()
-        return {"retired": RETIRED, "enabled": s["enabled"], "blocked": self.blocked("slot"), "nextSlot": self.next_slot(),
+        # nextSlot is None: loop() is never started, so no slot ever runs (next_slot() stays for the tests / history).
+        return {"retired": RETIRED, "enabled": s["enabled"], "blocked": self.blocked("slot"), "nextSlot": None,
                 "eventsToday": len([1 for k, _ in self._runs_today(("event",)) if k == "event"]), "eventMax": EVENT_MAX_PER_DAY,
                 "runs": self.runs(10), "leaderboard": self.desk.calls.leaderboard(5), "callCounts": self.desk.calls.counts(),
                 "config": self.config()}

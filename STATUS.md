@@ -316,6 +316,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Session | Working on | Current step |
 |---|---|---|
 | Coins audit (fix/coins-audit) | Fix pass item 5 part 1: report only, docs/reports/coins-audit-2026-12-01.md | Done (report). Coins earn only from a regex on Nic's chat lines; no auto payouts, no award_coins tool, no gym hook, no nightly wrap-up. Next: build item 5 after Nic picks amounts. Not merged, not pushed |
+| Coins build (fix/coins, off 4b10d68) | Fix pass item 5 part 2: (a) the gateway owns the coin ledger and pays for receipts logged, estimates / invoices sent, to-dos ticked done (one payout per record, daily caps); (b) Tony's `tony.award_coins` (fixed actions, no amounts; unverifiable claims go on a confirm card) + honesty guard for coin claims; (c) gym check-in: 20+ min geofence once a day, LA Fitness notification backup (Notification access); (d) optional nightly wrap-up (off by default) | Built and tested on the branch. Not merged, not pushed; needs a gateway restart, a desktop rebuild and an APK to go live. Default amounts (receipt 1, estimate 3, gym 3) and caps are guesses for Nic to set in Settings → Business → Coins |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
@@ -468,6 +469,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| fix/coins | pytest test_coins_api 20/20 + gateway neighbours 228 passed; vitest 1430/1430 (voice, sections, lib, coins, maps, characters); tsc clean; cargo --lib coins / honesty / mcp:: / gym_notify / guard 112 passed; Kotlin not compiled (APK build only) | worktree, 12-01 |
 | fix/coins-audit (report only) | vitest coins 31/31 (coins 24, levels 7); no code changed | worktree, 12-01 |
 | mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
@@ -563,18 +565,22 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:38 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 13:06 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `fix/coins` | 41 | `ccf200c` 2026-12-01 feat(coins): gym check-in by geofence dwell, with the LA Fitness no... | 5 files |
+| `fix/duplicate-operations-mode-review` | 41 | `6679177` 2026-12-01 docs(status): duplicate Operations mode review | clean |
+| `fix/tony-trading-watch-review` | 46 | `1e3ac40` 2026-12-01 docs(status): restore STATUS.md encoding, review lines only | clean |
+| `fix/duplicate-operations-mode` | 39 | `fb9fef7` 2026-12-01 docs(status): refresh branch block (duplicate Operations mode fix) | clean |
+| `fix/tony-trading-watch` | 40 | `e2d3a8e` 2026-12-01 docs(status): trading watch (fix pass item 4) on fix/tony-trading-w... | clean |
+| `fix/chart-drawings-review` | 42 | `3406a17` 2026-12-01 docs(status): chart drawings review fixes on fix/chart-drawings-review | clean |
+| `fix/trading-no-orders` | 39 | `106d4ca` 2026-12-01 docs(trading): zero-orders report for 12-01 + STATUS | clean |
+| `fix/chart-drawings` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
+| `fix/coins-audit` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
 | `claude/gabagoul-section-pass-e3ade8` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
-| `fix/chart-drawings` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 3 files |
-| `fix/coins-audit` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
-| `fix/duplicate-operations-mode` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | clean |
-| `fix/tony-trading-watch` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | clean |
-| `fix/trading-no-orders` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 4 files |
 | `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |
 | `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
 | `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |

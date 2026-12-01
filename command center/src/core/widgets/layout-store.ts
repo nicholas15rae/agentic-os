@@ -9,6 +9,7 @@ import { activeItems, addHomeView, addTravelPage, allIds, duplicatePage, linkMod
 import { anyLocked, canClickThrough, canHide, canRemovePage, ensureLocked, lockedIn, resetItems, safeLook, uniqueIds, withoutLockedOnPage } from "./locks";
 import { clampFloat, floatFromGrid, gridItems, sanitizeFloats, withoutFloats, type FloatRect } from "./floating";
 import { SHARED, backToShared, customize, sanitizeVariants, switchTo, type VariantState } from "./variants";
+import { carryToPage, withOrder } from "./touch-drag";
 
 export { GRID_COLS, GRID_ROWS, activeItems, fits, type LayoutPage } from "./pages";
 
@@ -106,6 +107,13 @@ export interface LayoutState extends PagesState, VariantState {
   setActivePage: (id: string) => void;
   /** False for a safety control (it stays on its page). */
   moveToPage: (instanceId: string, pageId: string) => boolean;
+  /** Mobile pass item 2: the phone column's order on one page (touch drag and drop; this device's layout only). */
+  setColumnOrder: (pageId: string, ids: string[]) => void;
+  /**
+   * Mobile pass item 2: a widget held at the screen edge goes with the page that turns under it
+   * (it becomes the active page). False for a safety control, or when that page has no room.
+   */
+  carryToPage: (instanceId: string, pageId: string) => boolean;
   /** Page presets (section pass). */
   movePage: (id: string, dir: -1 | 1) => void;
   duplicatePage: (id: string) => void;
@@ -467,6 +475,17 @@ export function createLayoutStore(spec: SurfaceSpec) {
             const next = moveToPage(s, instanceId, pageId, inst ? getWidget(inst.widgetId)?.minSize : undefined);
             if (!next) return false;
             set(next);
+            return true;
+          },
+          setColumnOrder: (pageId, ids) => set((s) => ({ pages: s.pages.map((p) => (p.id === pageId ? { ...p, items: withOrder(p.items, ids) } : p)) })),
+          carryToPage: (instanceId, pageId) => {
+            const s = get();
+            const inst = s.pages.flatMap((p) => p.items).find((i) => i.instanceId === instanceId);
+            if (!canHide(inst, isLockedWidget) || anyLocked(s, instanceId, isLockedWidget)) return false;
+            const min = inst ? getWidget(inst.widgetId)?.minSize : undefined;
+            const next = carryToPage(s, instanceId, pageId, min ? [min] : []);
+            if (!next) return false;
+            set({ pages: next.pages, activePage: pageId, ...fresh });
             return true;
           },
         };

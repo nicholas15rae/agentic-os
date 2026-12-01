@@ -573,3 +573,31 @@ html:is([data-motion="calm"], [data-motion="off"])
   :root[data-text-weight] [data-safety] { font-weight: 400; }
   :root[data-text-shadow] [data-safety] { text-shadow: none; }
 }
+
+/* Mobile pass item 2: holding and arranging widgets by touch. No text selection, no long-press
+   callout or image drag on a widget while a finger holds it or while the phone column is being
+   arranged; the lifted widget rides above the others with a shadow (theme --cc-shadow) and its
+   neighbours glide aside. The settle after a drop is a finite WAAPI animation (no infinite one). */
+[data-touch-hold] [data-widget],
+[data-arranging] [data-widget] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+[data-touch-hold] [data-widget] img,
+[data-arranging] [data-widget] img {
+  -webkit-user-drag: none;
+}
+[data-widget][data-lifted] {
+  position: relative;
+  z-index: 50;
+  --lift-scale: 1.03;
+  box-shadow: 0 22px 44px -10px rgba(0, 0, 0, calc(0.65 * var(--cc-shadow, 1))), 0 0 0 1px rgba(var(--cc-accent2-rgb), 0.45);
+  will-change: transform;
+}
+[data-dragging] [data-widget]:not([data-lifted]) {
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-dragging] [data-widget]:not([data-lifted]) { transition: none; }
+}

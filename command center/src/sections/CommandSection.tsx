@@ -15,6 +15,7 @@ import { LayoutControls } from "@/core/widgets/LayoutSurface";
 import { BriefChecklistCard } from "@/features/buildhub/BriefChecklistCard";
 import { briefPoints, needsPipeline, type BriefChecklist } from "@/features/buildhub/brief-points";
 import { isDesktopApp } from "@/lib/platform";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 export function CommandSection() {
   const editing = useLayout((s) => s.editing);
@@ -64,6 +65,10 @@ function WidgetTray() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  // Mobile pass item 2: on the phone, Edit layout (often a long-press on a widget) is for arranging,
+  // so the Generate box waits behind its own button: never opened, scrolled to or focused for you.
+  const phone = useMediaQuery("(max-width: 767px)");
+  const [genOpen, setGenOpen] = useState(false);
   /** Widget builder: an interactive description waits here as a checklist before anything is built. */
   const [checklist, setChecklist] = useState<{ text: string; list: BriefChecklist } | null>(null);
   // Promoted Play Place builds stay addable after their tile is removed (desktop; the hub is Tauri-only).
@@ -129,6 +134,11 @@ function WidgetTray() {
         <LayoutControls />
       </div>
 
+      {phone && !genOpen ? (
+        <button type="button" onClick={() => setGenOpen(true)} className="pill-glass !h-9 !px-3 fs-13" aria-expanded={false} title="Describe a widget and Tony builds it">
+          <Sparkles size={13} className="text-violet" /> Generate a widget
+        </button>
+      ) : (
       <div className="glass flex flex-wrap items-center gap-2 r-18 p-2">
         <span className="label-caps shrink-0 px-2 text-violet">Generate</span>
         <form
@@ -157,6 +167,7 @@ function WidgetTray() {
           ))}
         </div>
       </div>
+      )}
 
       {msg && <p className="px-2 text-xs text-ink-2">{msg}</p>}
       {checklist && (

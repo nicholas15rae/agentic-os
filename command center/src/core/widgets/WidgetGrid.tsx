@@ -17,6 +17,8 @@ import { ALIGN_CLASS, DEFAULT_GLASS_ALPHA, FIT_MIN, FONT_CLASS, clampScale, fram
 import { useWidgetBadges } from "./widget-badges";
 import { useMediaQuery, usePrefersReducedMotion } from "@/lib/use-media-query";
 import { useWallpapers } from "@/features/wallpaper/wallpaper-store";
+import { columnOrder } from "./touch-drag";
+import { useTouchDrag, type TouchDrag } from "./use-touch-drag";
 
 /**
  * 12×8 snap grid on desktop/tablet; a single scrolling column on phones.
@@ -28,20 +30,32 @@ import { useWallpapers } from "@/features/wallpaper/wallpaper-store";
  * opacity per wallpaper), its content scales down to fit its cell, a tap focuses it (solid and
  * readable, with an expand button; click away / Esc returns it to glass), and it can be shown
  * full, compact or as an app icon that opens in a movable, resizable window.
+ *
+ * Mobile pass item 2 (phone column, touch): press and hold a widget to edit the layout and lift
+ * it; it follows the finger, the others make room, and it drops where you let go. Held at the
+ * left / right edge, the page turns and the widget goes with it (touch-drag.ts has the rules).
  */
 export function WidgetGrid() {
   const useLayout = useSurface();
   const activePage = useLayout((s) => s.activePage);
+  const drag = useTouchDrag(useLayout);
+  // A page switch remounts the board (and fades it in), except while a widget is lifted: the page
+  // turning under a drag keeps the board, so the lifted widget (the touch's target) stays put.
+  const board = useRef({ page: activePage, n: 0 });
+  if (board.current.page !== activePage) {
+    if (!drag.lifted()) board.current.n++;
+    board.current.page = activePage;
+  }
   return (
     <>
-      <PageBoard key={activePage} />
+      <PageBoard key={board.current.n} drag={drag} />
       <WidgetWindows />
     </>
   );
 }
 
-/** One page's board. Keyed by page id, so a page switch remounts it and fades it in. */
-function PageBoard() {
+/** One page's board. A page switch remounts it and fades it in. */
+function PageBoard({ drag }: { drag: TouchDrag }) {
   const useLayout = useSurface();
   // `activeItems` returns the stored array, so this only re-renders when the page's items change.
   const instances = useLayout(activeItems);
@@ -49,10 +63,19 @@ function PageBoard() {
   const compact = useMediaQuery("(max-width: 767px)");
   const reduced = usePrefersReducedMotion();
   const gridRef = useRef<HTMLDivElement>(null);
+  const setBoard = useCallback(
+    (el: HTMLDivElement | null) => {
+      gridRef.current = el;
+      drag.setBoard(el, compact);
+    },
+    [drag, compact],
+  );
 
   useLayoutEffect(() => {
     if (!reduced) gridRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
   }, [reduced]);
+  // A lifted widget stays under the finger through every re-render (edit toolbars, a page turn).
+  useLayoutEffect(() => drag.relayout());
 
   // Click away / Esc: the focused widget returns to its resting glass.
   useEffect(() => {
@@ -70,50 +93,23 @@ function PageBoard() {
     };
   }, [useLayout]);
 
-  // Touch: press and hold an empty spot or a widget for half a second to edit the layout.
-  const hold = useRef<{ t: number; x: number; y: number } | null>(null);
-  const holdStart = (e: React.PointerEvent) => {
-    holdEnd();
-    if (editing || e.pointerType === "mouse" || !e.isPrimary) return;
-    const t = e.target as HTMLElement | null;
-    // Holding a button, slider or field (or anything in a portal opened from a widget) is that control's.
-    if (!t || !e.currentTarget.contains(t) || t.closest(HOLD_IGNORE)) return;
-    const x = e.clientX;
-    const y = e.clientY;
-    hold.current = {
-      x,
-      y,
-      t: window.setTimeout(() => {
-        hold.current = null;
-        useLayout.getState().setEditing(true);
-        navigator.vibrate?.(12);
-      }, LONG_PRESS_MS),
-    };
-  };
-  const holdMove = (e: React.PointerEvent) => {
-    const h = hold.current;
-    if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) holdEnd();
-  };
-  const holdEnd = () => {
-    if (hold.current) window.clearTimeout(hold.current.t);
-    hold.current = null;
-  };
-  useEffect(() => holdEnd, []);
-  const holdProps = { onPointerDown: holdStart, onPointerMove: holdMove, onPointerUp: holdEnd, onPointerCancel: holdEnd };
+  // Touch: press and hold to edit the layout; on the phone the held widget lifts too (use-touch-drag.ts).
+  const holdProps = { onPointerDown: drag.onPointerDown };
 
   if (compact) {
-    const order = (i: WidgetInstance) => getWidget(i.widgetId)?.compactOrder ?? i.row;
-    const ordered = [...instances].sort((a, b) => order(a) - order(b) || a.col - b.col);
+    // The phone column: your own order on this device once you have arranged the page, else the default.
+    const ordered = columnOrder(instances, (i) => getWidget(i.widgetId)?.compactOrder ?? i.row);
     const icons = ordered.filter((i) => i.display === "icon");
     return (
-      <div ref={gridRef} className="flex flex-col gap-3 px-4 pb-40 pt-2" {...holdProps}>
-        {icons.length > 0 && (
-          <div className="grid grid-cols-4 gap-3">
-            {icons.map((inst) => (
-              <WidgetCell key={inst.instanceId} inst={inst} editing={editing} compact />
-            ))}
-          </div>
-        )}
+      <div ref={setBoard} data-slots="column" data-arranging={editing ? "" : undefined} className="relative flex flex-col gap-3 px-4 pb-40 pt-2" {...holdProps}>
+        {/* Where the lifted widget will land (positioned by use-touch-drag while a widget is lifted). */}
+        <div data-drop-slot hidden aria-hidden className="pointer-events-none absolute r-20 border-2 border-dashed border-teal/60 bg-teal/[0.08]" />
+        {/* Always in the tree (hidden when empty), so the cards after it keep their nodes when an icon arrives mid-drag. */}
+        <div data-slots="grid" hidden={!icons.length} className="grid grid-cols-4 gap-3">
+          {icons.map((inst) => (
+            <WidgetCell key={inst.instanceId} inst={inst} editing={editing} compact />
+          ))}
+        </div>
         {ordered
           .filter((i) => i.display !== "icon")
           .map((inst) => (
@@ -125,7 +121,7 @@ function PageBoard() {
 
   return (
     <div
-      ref={gridRef}
+      ref={setBoard}
       className="relative grid h-full gap-4 px-6 pb-4 [--gpb:1rem] [--gpx:1.5rem] xl:gap-5 xl:px-8 xl:[--gpx:2rem]"
       {...holdProps}
       style={{ gridTemplateColumns: `repeat(${GRID_COLS}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${GRID_ROWS}, minmax(0, 1fr))` }}
@@ -139,7 +135,7 @@ function PageBoard() {
 }
 
 /** Press-and-hold to enter Edit layout on touch screens. */
-export const LONG_PRESS_MS = 500;
+export { LONG_PRESS_MS } from "./touch-drag";
 /** Presses that belong to a control, never to the layout hold. */
 export const HOLD_IGNORE = "button,a,input,textarea,select,label,[role=slider],[role=button],[role=switch],[contenteditable],[data-safety],[data-no-hold]";
 
@@ -297,7 +293,14 @@ function WidgetCell({
             {!icon && <span className="label-caps truncate">{def.title}</span>}
           </button>
         ) : (
-          <span className="label-caps truncate text-ink-2">{def.title}</span>
+          <span
+            data-drag-handle
+            aria-label={`Hold and drag to move ${def.title}`}
+            className="well flex min-w-0 touch-none select-none items-center gap-1 rounded-full px-2 py-1 text-ink-2"
+          >
+            <GripVertical size={14} aria-hidden />
+            {!icon && <span className="label-caps truncate">{def.title}</span>}
+          </span>
         )}
         <div className="ml-auto flex items-center gap-1">
           {!icon && !def.chromeless && frame !== "solid" && frame !== "frameless" && (
@@ -525,7 +528,7 @@ function IconTile({ inst, def, onOpen }: { inst: WidgetInstance; def: WidgetDefi
   const badge = inst.look?.badge === false ? undefined : live;
   const Icon = def.icon;
   return (
-    <button onClick={onOpen} className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-center" aria-label={`Open ${def.title}${badge ? ` (${badge})` : ""}`} title={def.title}>
+    <button data-hold-ok onClick={onOpen} className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-center" aria-label={`Open ${def.title}${badge ? ` (${badge})` : ""}`} title={def.title}>
       <span className="glass relative grid aspect-square w-[min(4.5rem,70%)] place-items-center rounded-[22%]">
         <Icon size={26} className="text-teal" aria-hidden />
         {badge && <span className="absolute -right-1.5 -top-1.5 min-w-5 rounded-full bg-amber px-1.5 font-mono fs-10 leading-5 text-canvas">{badge}</span>}

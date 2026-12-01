@@ -33,7 +33,8 @@ export interface WatchItem {
   id: string;
   key: string;
   ts: number;
-  kind: "fill" | "stop" | "summary";
+  /** "health": the trading heartbeat's "no fresh market data" alert (sent even with the watch off). */
+  kind: "fill" | "stop" | "summary" | "health";
   title: string;
   body: string;
   /** Arrived in quiet hours: listed, never buzzed or spoken. */
@@ -73,6 +74,9 @@ export function watchReply(on: boolean, ok: boolean, cfg?: Pick<WatchConfig, "ev
 
 /** Notification key for a feed item (one notification per item per device). */
 export const watchKey = (i: Pick<WatchItem, "id">) => `tw:${i.id}`;
+
+/** Which notification category a feed item goes to: health alerts have their own (mutable on its own). */
+export const watchCategory = (i: Pick<WatchItem, "kind">): "tradingWatch" | "tradingHealth" => (i.kind === "health" ? "tradingHealth" : "tradingWatch");
 
 // ── gateway ─────────────────────────────────────────────────────────────────────
 

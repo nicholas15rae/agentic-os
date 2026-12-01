@@ -94,6 +94,12 @@ async def lifespan(app: FastAPI):
             trading_watch.start()
         except Exception as e:
             print(f"Trading watch not available: {e}")
+        # Trading heartbeat: one read-only check every 5 min in market hours (GETs only); sleeps off hours.
+        try:
+            import trading_heartbeat
+            trading_heartbeat.start()
+        except Exception as e:
+            print(f"Trading heartbeat not available: {e}")
     yield
     if __name__ == "__main__":
         # A clean stop removes the run marker, so the next start isn't reported as a crash.
@@ -110,6 +116,11 @@ async def lifespan(app: FastAPI):
         try:
             import trading_watch
             trading_watch.stop()
+        except Exception:
+            pass
+        try:
+            import trading_heartbeat
+            trading_heartbeat.stop()
         except Exception:
             pass
     if _scheduler_instance:
@@ -151,6 +162,11 @@ app.include_router(trading_api.router)
 import trading_watch  # noqa: E402
 
 app.include_router(trading_watch.router)
+
+# Trading heartbeat (12-01): GET /api/trading/heartbeat, the latest one-line check + last data time.
+import trading_heartbeat  # noqa: E402
+
+app.include_router(trading_heartbeat.router)
 
 # Language Hub: the phone's path to the local phrase library + Whisper/Kokoro (self-contained store).
 import language_hub_api  # noqa: E402

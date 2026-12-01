@@ -80,8 +80,33 @@ describe("Trading on the shared layout", () => {
     expect(find("tr-table")).toBeDefined();
     expect(find("tr-desk").display).toBeUndefined();
     expect(out.pages[1]).toEqual(v1.pages[1]);
-    // A v2 save is left as it is.
-    expect(migrateTradingLayout(v1, 2).pages[0].items).toEqual(v1.pages[0].items);
+    expect(find("tr-heartbeat")).toBeDefined();
+    // A v3 save is left as it is.
+    expect(migrateTradingLayout(v1, 3).pages[0].items).toEqual(v1.pages[0].items);
+  });
+
+  it("12-01: the heartbeat strip sits under the desk by default and joins a v2 board without moving anything", () => {
+    const hbItem = at("tr-heartbeat");
+    expect({ col: hbItem.col, row: hbItem.row, w: hbItem.w, h: hbItem.h }).toEqual({ col: at("tr-desk").col, row: at("tr-desk").row + at("tr-desk").h, w: 4, h: 1 });
+    expect(hbItem.display).toBeUndefined();
+    // A v2 board (desk at 9,1 4x4, HUD under it): the strip goes under the desk if free, else the first free slot.
+    const v2 = (hud: { row: number; h: number }) => ({
+      pages: [{ id: "p1", name: "Page 1", items: [
+        { instanceId: "desk", widgetId: "tr-desk", col: 9, row: 1, w: 4, h: 4, config: {} },
+        { instanceId: "hud", widgetId: "tr-hud", col: 9, row: hud.row, w: 4, h: hud.h, config: {} },
+      ] }],
+      activePage: "p1",
+    });
+    const under = migrateTradingLayout(v2({ row: 6, h: 2 }), 2).pages[0].items;
+    expect(under.find((i) => i.widgetId === "tr-heartbeat")).toMatchObject({ col: 9, row: 5, w: 4, h: 1 });
+    const taken = migrateTradingLayout(v2({ row: 5, h: 3 }), 2).pages[0].items;
+    const placed = taken.find((i) => i.widgetId === "tr-heartbeat")!;
+    expect(placed).toMatchObject({ w: 4, h: 1 });
+    for (const i of taken) expect(fits(taken, i)).toBe(true);
+    expect(taken.find((i) => i.widgetId === "tr-hud")).toMatchObject({ row: 5, h: 3 }); // Nic's HUD untouched
+    // Already there (any page): nothing added twice.
+    const again = migrateTradingLayout({ ...v2({ row: 6, h: 2 }), pages: [{ ...v2({ row: 6, h: 2 }).pages[0], items: under }] }, 2).pages[0].items;
+    expect(again.filter((i) => i.widgetId === "tr-heartbeat")).toHaveLength(1);
   });
 
   it("Reset brings the charts back", () => {

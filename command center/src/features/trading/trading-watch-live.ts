@@ -4,7 +4,7 @@
  * `announce` path, gated by the narrator's own "room is quiet" check and the mic lock).
  */
 import { smartNotify } from "@/features/notify/smart-notify";
-import { SPEAK_TTL_MS, startTradingWatchFeed, watchKey, type WatchItem } from "./trading-watch";
+import { SPEAK_TTL_MS, startTradingWatchFeed, watchCategory, watchKey, type WatchItem } from "./trading-watch";
 
 export function startTradingWatch(opts: { phone: boolean }): () => void {
   const queue: { item: WatchItem; at: number }[] = [];
@@ -34,9 +34,11 @@ export function startTradingWatch(opts: { phone: boolean }): () => void {
   };
 
   const stopFeed = startTradingWatchFeed({
-    notify: (i) => smartNotify("tradingWatch", { key: watchKey(i), title: i.title, body: i.body }),
+    // The heartbeat's health alert ("no fresh market data") rides the same feed in its own category.
+    notify: (i) => smartNotify(watchCategory(i), { key: watchKey(i), title: i.title, body: i.body }),
     speak: opts.phone
       ? (i) => {
+          if (i.kind === "health") return; // a notification only: Tony doesn't read health alerts out
           queue.push({ item: i, at: Date.now() });
           drainTimer ??= setInterval(() => void drain(), 2000);
         }

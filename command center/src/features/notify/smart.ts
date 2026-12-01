@@ -7,7 +7,7 @@
  */
 import type { FixedSection } from "@/stores/nav";
 
-export type NotifyCategory = "approvals" | "trading" | "tradingWatch" | "agents" | "payments" | "commissions" | "bookings" | "places" | "documents" | "security";
+export type NotifyCategory = "approvals" | "trading" | "tradingWatch" | "tradingHealth" | "agents" | "payments" | "commissions" | "bookings" | "places" | "documents" | "security";
 export type NotifyAction = "open" | "snooze" | "reply" | "approve";
 
 export interface CategoryInfo {
@@ -26,6 +26,8 @@ export const CATEGORIES: Record<NotifyCategory, CategoryInfo> = {
   trading: { label: "Trading urgent alerts", importance: 5, actions: ["open", "snooze"], section: "trading" },
   // Fix pass 12-01: Tony's trading watch (fills, stop-outs, day P&L). Its own channel, so it can be muted alone.
   tradingWatch: { label: "Trading watch (fills, stops, day P&L)", importance: 4, actions: ["open", "snooze"], section: "trading" },
+  // 12-01: the trading heartbeat's health alert (no fresh market data for 10+ min in market hours), once per spell.
+  tradingHealth: { label: "Trading health (no fresh market data)", importance: 4, actions: ["open", "snooze"], section: "trading" },
   agents: { label: "Agent reports", importance: 3, actions: ["open", "snooze"], section: "comms" },
   payments: { label: "Payments owed to you", importance: 4, actions: ["open", "snooze"], section: "finance" },
   commissions: { label: "Unpaid commissions", importance: 3, actions: ["open", "snooze"], section: "finance" },
@@ -47,6 +49,7 @@ export function categoryOfAlert(a: { event: string; title: string; severity: str
   const e = a.event.toLowerCase();
   if (e === "agent_report") return "agents";
   if (e === "trading_watch") return "tradingWatch";
+  if (e === "trading_health") return "tradingHealth";
   if (e === "trading_urgent" || e.startsWith("trading")) return "trading";
   if (e === "booking_email") return "bookings";
   if (e.includes("approval") || e.startsWith("companion_request")) return "approvals";

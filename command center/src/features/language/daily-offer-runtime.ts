@@ -40,7 +40,16 @@ export interface DailyOfferDeps {
   library?: () => Promise<LangEntry[]>;
   learningMode?: () => boolean;
   busy?: () => boolean;
+  /** Is Nic looking at the app? A hidden or unfocused window waits, so the offer isn't missed. */
+  looking?: () => boolean;
   push?: (t: Omit<Toast, "id">) => string;
+  dismiss?: (id: string) => void;
+}
+
+/** The window is on screen and focused (always true outside a browser). */
+export function windowLooking(): boolean {
+  if (typeof document === "undefined") return true;
+  return document.visibilityState === "visible" && document.hasFocus();
 }
 
 /** One check: makes the offer when it should. Returns whether it did. */
@@ -50,7 +59,9 @@ export async function checkDailyOffer(startedAt: number, d: DailyOfferDeps = {})
   const enabled = useSettings.getState().dailyLessonOffer !== false;
   if (!mayOfferToday(enabled, hub.dailyOfferDay, hub.dailyDoneDay, hub.dailySnoozedUntil, now)) return false;
   const learningMode = (d.learningMode ?? (() => useModes.getState().activeId === LEARNING_MODE_ID))();
-  const busy = (d.busy ?? (() => useVoice.getState().state !== "idle" || ["trading", "language"].includes(useNav.getState().section)))();
+  const busy =
+    (d.busy ?? (() => useVoice.getState().state !== "idle" || ["trading", "language"].includes(useNav.getState().section)))() ||
+    !(d.looking ?? windowLooking)();
   // Don't read the library for an offer that can't be made yet.
   if (!shouldOfferDaily({ enabled, lastOfferDay: hub.dailyOfferDay, lessonDue: true, learningMode, busy, sinceStartMs: now - startedAt, now })) return false;
   let entries: LangEntry[];
@@ -66,14 +77,22 @@ export async function checkDailyOffer(startedAt: number, d: DailyOfferDeps = {})
   const lesson = buildDailyLesson(entries, lang, now);
   const { title, body } = offerText(lesson, langName(lang));
   cur.setPrefs({ dailyOfferDay: dayKey(now) });
-  (d.push ?? useToasts.getState().push)({
+  const dismiss = d.dismiss ?? ((id: string) => useToasts.getState().dismiss(id));
+  // Sticky: it waits for an answer (or the X) instead of vanishing after 6 s; any answer closes it.
+  let id = "";
+  const answer = (run: () => void) => () => {
+    run();
+    dismiss(id);
+  };
+  id = (d.push ?? useToasts.getState().push)({
     tone: "info",
+    sticky: true,
     title,
     body,
     actions: [
-      { label: "Start", run: () => startDailyLesson(lesson) },
-      { label: "Tomorrow", run: () => useHub.getState().snoozeDaily("today") },
-      { label: "3 days", run: () => useHub.getState().snoozeDaily("3days") },
+      { label: "Start", run: answer(() => startDailyLesson(lesson)) },
+      { label: "Tomorrow", run: answer(() => useHub.getState().snoozeDaily("today")) },
+      { label: "3 days", run: answer(() => useHub.getState().snoozeDaily("3days")) },
     ],
   });
   return true;
@@ -94,9 +113,13 @@ export function installDailyOffer(d: DailyOfferDeps = {}): () => void {
   const off = useModes.subscribe((s, prev) => {
     if (s.activeId === LEARNING_MODE_ID && prev.activeId !== LEARNING_MODE_ID) check();
   });
+  // Coming back to the window re-checks, so an offer held while it was hidden comes when Nic looks.
+  const hasWindow = typeof window !== "undefined";
+  if (hasWindow) window.addEventListener("focus", check);
   return () => {
     clearTimeout(settle);
     clearInterval(every);
     off();
+    if (hasWindow) window.removeEventListener("focus", check);
   };
 }

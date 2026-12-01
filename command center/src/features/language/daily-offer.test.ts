@@ -74,17 +74,37 @@ describe("checkDailyOffer", () => {
     useHub.setState({ dailyOfferDay: null, dailyDoneDay: null, dailySnoozedUntil: 0, trackLang: "it", libraryLoaded: false, library: [] });
     useSettings.setState({ dailyLessonOffer: true });
   });
-  const deps = (push = vi.fn(() => "id")) => ({ now: () => T0, library: async () => [entry("a")], learningMode: () => false, busy: () => false, push });
+  const deps = (push = vi.fn(() => "id")) => ({
+    now: () => T0,
+    library: async () => [entry("a")],
+    learningMode: () => false,
+    busy: () => false,
+    looking: () => true,
+    push,
+    dismiss: vi.fn(),
+  });
 
   it("offers once a day, with Start and snooze actions", async () => {
     const d = deps();
     expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, d)).toBe(true);
     expect(d.push).toHaveBeenCalledTimes(1);
-    const toast = (d.push.mock.calls[0] as unknown as [{ actions: { label: string }[] }])[0];
+    const toast = (d.push.mock.calls[0] as unknown as [{ sticky: boolean; actions: { label: string; run: () => void }[] }])[0];
     expect(toast.actions.map((a) => a.label)).toEqual(["Start", "Tomorrow", "3 days"]);
+    expect(toast.sticky).toBe(true);
+    toast.actions[1].run(); // Tomorrow: snoozes and closes the toast
+    expect(d.dismiss).toHaveBeenCalledWith("id");
+    expect(useHub.getState().dailySnoozedUntil).toBeGreaterThan(0);
     expect(useHub.getState().dailyOfferDay).toBe(dayKey(T0));
     expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, d)).toBe(false);
     expect(d.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hidden or unfocused window: no offer, and the day isn't used up", async () => {
+    const d = { ...deps(), looking: () => false };
+    expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, d)).toBe(false);
+    expect(d.push).not.toHaveBeenCalled();
+    expect(useHub.getState().dailyOfferDay).toBeNull();
+    expect(await checkDailyOffer(T0 - OFFER_SETTLE_MS, { ...d, looking: () => true })).toBe(true);
   });
 
   it("the setting turns it off", async () => {

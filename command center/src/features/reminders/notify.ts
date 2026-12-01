@@ -10,6 +10,8 @@ export interface Toast {
   /** `warn`: needs a look but is not a failure (a build staged with items that couldn't be checked). */
   tone: "alarm" | "info" | "warn" | "error";
   actions?: { label: string; run: () => void }[];
+  /** Stays until dismissed or acted on (alarms always do; other tones go after 6 s unless sticky). */
+  sticky?: boolean;
 }
 
 export const useToasts = create<{ toasts: Toast[]; push: (t: Omit<Toast, "id">) => string; dismiss: (id: string) => void }>((set) => ({
@@ -17,7 +19,7 @@ export const useToasts = create<{ toasts: Toast[]; push: (t: Omit<Toast, "id">) 
   push: (t) => {
     const id = crypto.randomUUID();
     set((s) => ({ toasts: [...s.toasts.slice(-4), { ...t, id }] }));
-    if (t.tone !== "alarm") setTimeout(() => useToasts.getState().dismiss(id), 6000);
+    if (t.tone !== "alarm" && !t.sticky) setTimeout(() => useToasts.getState().dismiss(id), 6000);
     return id;
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),

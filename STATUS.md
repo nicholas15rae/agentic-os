@@ -25,7 +25,8 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
     - **Crash watchdog:** the app's gateway supervisor restarts a dead gateway (one instance, backoff, cap, `logs/watchdog.log`); engine watchdog now backs off, logs exit codes, and recovers after its cap.
     - **TWS:** auto-restart is OFF (auto log-off 05:00; 11-27 lost 6 h of data). Nic: TWS > Global Configuration > Lock and Exit > 'Auto restart', 05:00. Report `docs/reports/tws-auto-restart-2026-12-01.md`.
     - **Windows:** sleep / hibernate on AC already never; unattended sleep set to never (no admin). Active hours 10:00-03:00. Admin-only parts in `scripts/remote-readiness-admin.ps1` (adapters never power off, no update restart while signed in, NetBird restart-on-crash) for Nic to run elevated. NetBird: turn off 'Login expiration' for this PC in app.netbird.io.
-    - Tests: tsc clean; vitest 4,607/4,607; Python gate 2,337 OK; cargo lib 1,864/1,864. The 30-min locked-screen test waits for the rebuild.
+    - Tests: tsc clean; vitest 4,607/4,607; Python gate 2,337 OK; cargo lib 1,864/1,864.
+    - **LIVE 12-01 15:36** (Nic's go): main 9f1a33b. Gateway restarted 15:16 (pid 42340; Tony's engine 28544 kept; trading CONNECTED), desktop app rebuilt + restarted 15:16 (pid 43828), Nic unlocked it 15:18 ('Stay signed in while away' ON by default), APK installed on the S22 15:36 (app up, no crash). Phone-path probe (HTTPS on the mesh IP + gateway token through the OS inbox): Tony answered in 1.5 s. **The 30-min locked-screen test was skipped at Nic's request** (pressed for time): not yet proven that the app stays signed in for hours with Windows locked. Still for Nic: run `scripts/remote-readiness-admin.ps1` elevated, NetBird login expiration off, TWS Auto restart.
   - **LIVE 12-01 14:08 (Nic's go: merge, restart, rebuild, install):** main b975c49 has the mobile UI pass + phone kill switch, the fix pass and the trading heartbeat. Gateway restarted from main 13:54 (pid 30596; Tony's engine llama-server 28544 kept); heartbeat running (13:54 line: data fresh, 0 signals, no setup, next scan 15:45 ET). Desktop app rebuilt + restarted 14:05 (pid 10220); its Operations publisher is live (`/api/ops/mirror`: 3 businesses). APK from main installed on the S22 14:08, app up, crash buffer empty; screen not seen (phone locked). Main not pushed. Not tried by hand yet: a phone kill-switch engage, the MIC pill / closed orb, drag-and-drop, Settings swipe, System Map pinch, trading watch / heartbeat notifications, coins (needs the gym spot + Notification access). The trading bridge was NOT restarted (the retired-agent card fix waits for its next restart).
   - **Trading heartbeat 12-01** (Nic's ask; built + reviewed, merged here): gateway thread `trading_heartbeat.py` checks every 5 min on the NY clock during NYSE hours (calendar, half days, DST), read-only GETs only; one line per check in `data/trading/heartbeat.jsonl` (7 days), e.g. `13:32 ET · 7 symbols · data fresh · 0 signals · no trade: no setup (SPY trend/breakout/volume …); next scan 15:45 ET`. Engine R's own rule + hard limits moved unchanged into `trading/rule_signal.py` (same functions, tested). `GET /api/trading/heartbeat`; Heartbeat strip on the Trading page (latest line + Last data, NY time); stale = no bar newer than ~25 min on the 15-min delayed feed → calm amber notice + ONE phone notification per spell ("Trading health" category, survives restarts). No strategy or safety setting changed. Tests: vitest 4,598/4,598; Python gate 2,312 OK; trading venv rules + engines 160/160.
   - **Mobile UI pass + phone kill switch 12-01** (Nic's spec `docs/mobile-ui-pass-2026-12-01.md`, on this branch, NOT in main yet): 8 units each built and independently reviewed in their own worktree, merged here (branches `mobile/*-review`, `mobile/mic-orb`). Kill switch shows on the phone at every width and engages the **PC's** lockdown through new `POST /api/os/lockdown` (phone token, mesh only, engage-only, audited source phone; off only on the PC), shows unknown when the PC can't be read. MIC pill: locked tap unlocks, double-tap locks, busy tap stops at once; closed orb + tap comes back on its last edge and arms the mic, only from a trusted tap on the pill. Long-press widget edit + Android-style drag, edge-dwell page moves (phone layout only). Agents controls in a dark bar, chat framed. Operations in dark cards + desktopâ†’phone mirror (`/api/ops/mirror`, Rust publisher). Brainstorm copy full width; Comms CodeBlocks; Language Hub darker backing. Settings swipe between tabs. System Map: Diagnostics closed, pinch/pan. Phone top bar: Widgets shows only as Done while editing; the Online dot hides while fine (keeps the status pill's word at 360 px). Tests: tsc clean; vitest 4,531/4,531; Python gate 2,242 OK; cargo lib 1,824 + 1 envelope flake that passes alone (file untouched). Browser at 360 px: top bar fits, Agents/Operations/Comms/Brainstorm/Settings swipe/System Map checked. **Needs, to go live:** merge into main, gateway restart (new routes), desktop rebuild (ops publisher + phone lockdown handler), APK. Not tried end to end on the S22 yet.
@@ -589,28 +590,20 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 15:03 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 15:37 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 24 | `fe959cf` 2026-12-01 test: the unittest gate isolates the phone-presence file like pytes... | 2 files |
-| `remote/crash-watchdog-review` | 5 | `622ee7b` 2026-12-01 docs(status): crash watchdog review on remote/crash-watchdog-review | clean |
-| `remote/no-idle-unload-review` | 6 | `d20b6c5` 2026-12-01 docs(status): idle/unload review on remote/no-idle-unload-review | clean |
-| `remote/session-tokens-review` | 6 | `5feb94e` 2026-12-01 docs(status): remote readiness 1/5/8 review fixes and test results | clean |
-| `remote/crash-watchdog` | 3 | `53f942b` 2026-12-01 docs(status): crash watchdog (remote readiness item 6) on remote/cr... | clean |
-| `remote/no-idle-unload` | 3 | `87df053` 2026-12-01 docs(status): remote readiness item 4, phone keeps Tony loaded | clean |
-| `remote/session-tokens` | 3 | `8b30753` 2026-12-01 docs(status): remote readiness 1/5/8 on remote/session-tokens | 1 files |
-| `remote/tws-check` | 1 | `ddad323` 2026-12-01 docs(trading): TWS auto-restart check: off (05:00 auto log-off), br... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
-- `54e771f` 2026-12-01 docs(status): everything live on the desktop and the S22 (main b975c49)
-- `b975c49` 2026-12-01 docs(status): trading heartbeat merged, all suites green
-- `1cfc69a` 2026-12-01 Merge branch 'feat/trading-heartbeat-review' into claude/gabagoul-section-pass-e3ade8
-- `3489fda` 2026-12-01 docs(status): drop the BOM PowerShell added
-- `d352f4c` 2026-12-01 docs(status): fix pass 12-01 merged on the section-pass branch, all suites green
-- `460130a` 2026-12-01 Merge branch 'fix/tony-trading-watch-review' into claude/gabagoul-section-pass-e3ade8
+- `9f1a33b` 2026-12-01 docs: mask the paper account id in the trading report before it goes to the public fork
+- `b831acc` 2026-12-01 docs(status): remote readiness merged on the section-pass branch, all suites green
+- `fe959cf` 2026-12-01 test: the unittest gate isolates the phone-presence file like pytest's conftest
+- `650c08c` 2026-12-01 Merge branch 'remote/tws-check' into claude/gabagoul-section-pass-e3ade8
+- `8a6dbf9` 2026-12-01 Merge branch 'remote/crash-watchdog-review' into claude/gabagoul-section-pass-e3ade8
+- `9657966` 2026-12-01 Merge branch 'remote/no-idle-unload-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

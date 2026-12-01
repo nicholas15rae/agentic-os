@@ -74,3 +74,15 @@ describe("planSend", () => {
     expect(Object.keys(D).filter((k) => /all|bulk|batch|every/i.test(k))).toEqual([]);
   });
 });
+
+describe("what can be sent from here", () => {
+  it("the Director idea board has no API yet, so it is never sendable", () => {
+    expect(D.destinationReady("director", { desktop: true }).ok).toBe(false);
+    expect(D.sendableDestinations({ speaker: "nic" }, { desktop: true })).toEqual(["play_place", "ledger", "memory"]);
+  });
+  it("memory needs the desktop app and Nic's own words", () => {
+    expect(D.destinationReady("memory", { desktop: false }).ok).toBe(false);
+    expect(D.sendableDestinations({ speaker: "nic" }, { desktop: false })).toEqual(["play_place", "ledger"]);
+    expect(D.sendableDestinations({ speaker: "tony" }, { desktop: true })).toEqual(["play_place", "ledger"]);
+  });
+});

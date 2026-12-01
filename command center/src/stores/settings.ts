@@ -75,7 +75,8 @@ export interface SettingsState {
     chartSource?: "tradingview" | "ibkr";
   };
   /** `listenProfile` picks how patient Brainstorm Listen Mode is before it ends a thought (see capture.ts LISTEN_PROFILES). */
-  brainstorm: { autoOrganizeEvery: number; listenProfile: ListenProfile };
+  /** `startMode`: what the Brainstorm Start button opens (Listen = capture only, Talk = Tony talks back). */
+  brainstorm: { autoOrganizeEvery: number; listenProfile: ListenProfile; startMode: "listen" | "talk" };
   /** The OS's name ("Tony"). Mirrored from Rust os.json; drives headers, badges, wake words. */
   osName: string;
   wakeWords: string[];
@@ -205,7 +206,7 @@ const defaults: Omit<SettingsState, "set"> = {
     watchlist: ["SPY", "QQQ", "IWM", "GLD", "SLV", "USO", "UNG", "DBC"],
     chartSource: "tradingview",
   },
-  brainstorm: { autoOrganizeEvery: 6, listenProfile: "relaxed" },
+  brainstorm: { autoOrganizeEvery: 6, listenProfile: "relaxed", startMode: "listen" },
   osName: "Tony",
   wakeWords: ["hey tony", "yo tony", "tony"],
   wakeMode: false,

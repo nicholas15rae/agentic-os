@@ -46,6 +46,22 @@ export function canSendTo(item: Pick<WrapItem, "speaker">, dest: Destination): b
   return isDestination(dest) && permittedDestinations(item).includes(dest);
 }
 
+/**
+ * Is there a write path for this destination here? The Director idea board does not exist yet
+ * (no API to add an idea), so "director" is never sendable; memory saves need the desktop app
+ * (its Rust side reads the note by reference), so a phone can't send one.
+ */
+export function destinationReady(dest: Destination, env: { desktop: boolean }): { ok: true } | { ok: false; why: string } {
+  if (dest === "director") return { ok: false, why: "The Director idea board isn't built yet. Pick another place." };
+  if (dest === "memory" && !env.desktop) return { ok: false, why: "Memory saves run on the desktop app." };
+  return { ok: true };
+}
+
+/** The destinations an item can be sent to from here, in order: allowed for it AND ready. */
+export function sendableDestinations(item: Pick<WrapItem, "speaker">, env: { desktop: boolean }): Destination[] {
+  return permittedDestinations(item).filter((d) => destinationReady(d, env).ok);
+}
+
 /** One line of display text, cut at a word boundary (the endpoint's `_wrap_clean`, simplified). */
 function clip(s: string, cap: number): string {
   // eslint-disable-next-line no-control-regex

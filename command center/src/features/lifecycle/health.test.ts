@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKOFF_CAP_MS, backoffMs, connectionView, foldProbe, healthView, RESET_AFTER, SLOW_MS, UNKNOWN_HEALTH, type HealthSnapshot } from "./health";
+import { BACKOFF_CAP_MS, backoffMs, connectionQuietOnPhone, connectionView, foldProbe, healthView, RESET_AFTER, SLOW_MS, UNKNOWN_HEALTH, type HealthSnapshot } from "./health";
 
 describe("calm connection view (no red, ever)", () => {
   const on = { hasCachedData: true, browserOnline: true };
@@ -117,5 +117,13 @@ describe("the heartbeat reflects what this window can reach", () => {
     expect(healthView(snap({ state: "online", latencyMs: 9 }), null).label).toBe("Online · 9 ms");
     expect(healthView(snap({ state: "offline" }), blocked).label).toBe("Offline");
     expect(healthView(snap({ state: "online", reconnecting: true }), blocked).label).toBe("Reconnecting…");
+  });
+});
+
+describe("connectionQuietOnPhone (360 px top bar)", () => {
+  it("steps aside only while the connection is fine; anything worth saying still shows", () => {
+    expect(connectionQuietOnPhone("online")).toBe(true);
+    expect(connectionQuietOnPhone("checking")).toBe(true);
+    for (const k of ["slow", "reconnecting", "cache", "blocked", "pairing"] as const) expect(connectionQuietOnPhone(k)).toBe(false);
   });
 });

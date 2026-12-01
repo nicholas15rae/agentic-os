@@ -1707,6 +1707,10 @@ def _validate_command_payload(payload: dict) -> None:
     for k in ("killSwitch", "micEnabled", "resetOverrides"):
         if k in payload and not isinstance(payload[k], bool):
             raise HTTPException(400, f"{k} must be a boolean")
+    # Mobile pass unit 0: the kill switch is engage-only from anywhere but the PC (the desktop
+    # turns it off behind its PIN). The desktop refuses it too (pipeline.rs inbox_kill_switch).
+    if payload.get("killSwitch") is False:
+        raise HTTPException(403, {"code": LOCKDOWN_PC_ONLY, "message": LOCKDOWN_OFF_LINE})
     if "computeMode" in payload and not isinstance(payload["computeMode"], str):
         raise HTTPException(400, "computeMode must be a string")
     mid = payload.get("modeId")
@@ -2231,6 +2235,132 @@ def inbox_cancel(qid: str):
         gateway_tony.kick(qid)
         raise HTTPException(409, "taken by gateway Tony")
     return {"id": qid, "status": "cancelled"}
+
+
+# ── The phone's kill switch: engage the PC's lockdown (mobile pass, unit 0) ──
+#
+# POST /api/os/lockdown {engage?: true, source?: str}. Behind the gateway token like every phone
+# route (server.ZeroTrustMiddleware; a lock-screen token never reaches it). The gateway never
+# writes os.json or os-state.json itself: the desktop's OsState holds os.json in memory and would
+# overwrite either. Instead the request rides the inbox as a `command` item {killSwitch: true}
+# that the desktop claims and applies through security_lockdown_engage's own path (audited there
+# with source "phone", alerted, mirrored to os-state.json, which this gateway's outbound checks
+# read). This route waits for the desktop's answer so the phone only ever shows the PC's state:
+#   200 {engaged: true, killSwitch: true}           the PC confirmed the lockdown
+#   202 {engaged: false, pending: true}             the PC claimed it and is applying it
+#   403 {code: PC_ONLY}                             turning it off: only on the PC (its PIN)
+#   502 {code: PC_REFUSED}                          the PC answered with an error
+#   503 {code: PC_UNREACHABLE}                      no desktop app is working the inbox
+#   504 {code: PC_NO_ANSWER}                        it didn't pick it up in time (taken back)
+# A request the PC never claimed is cancelled, so it can't engage later behind the phone's back.
+LOCKDOWN_PC_ONLY = "PC_ONLY"
+LOCKDOWN_OFF_LINE = "Turn the kill switch off on the PC: it needs your PIN there."
+LOCKDOWN_UNREACHABLE_LINE = "Can't reach the PC (the desktop app isn't answering). The lockdown is NOT on."
+LOCKDOWN_NO_ANSWER_LINE = "The PC didn't pick it up in time. The lockdown is NOT on."
+LOCKDOWN_WAIT_SECS = 12.0
+_LOCKDOWN_SOURCE_MAX = 60
+
+
+def _lockdown_audit(event: str, severity: str, outcome: str, detail: dict) -> None:
+    """One line in the security audit chain (source "phone"). Never fails the request."""
+    try:
+        import security_api  # lazy: security_api is heavy and imports nothing from here
+
+        security_api.audit(event, severity, outcome, None, "phone", detail)
+    except Exception as e:  # an unwritable audit dir must not stop the lockdown
+        log.warning("lockdown audit %s failed: %s", event, e)
+
+
+def _lockdown_device(request: Request) -> str:
+    dev = getattr(getattr(request, "state", None), "cc_device", None)
+    return str(dev.get("id") or "shared") if isinstance(dev, dict) else "local"
+
+
+def _lockdown_queue(source: str, device: str) -> Optional[str]:
+    """Queue the engage command for the desktop; None when no desktop app is working the inbox."""
+    _ensure_schema()
+    now = time.time()
+    payload = {"killSwitch": True, "lockdownSource": source, "lockdownDevice": device}
+    with cc._db_lock, cc.db() as c:
+        if _desktop_absent_locked(c, now) and now - _desktop_seen_at(now) >= _PHONE_ALIVE_WINDOW_SECS:
+            return None
+        qid = uuid.uuid4().hex
+        c.execute(
+            "INSERT INTO os_queue(id,kind,payload,status,result,created,updated) VALUES(?,?,?,?,?,?,?)",
+            (qid, "command", json.dumps(payload), "pending", None, now, now),
+        )
+    _notify_queue_change()
+    return qid
+
+
+def _lockdown_state(qid: str) -> tuple[str, Any]:
+    with cc.db() as c:
+        r = c.execute("SELECT status, result FROM os_queue WHERE id=?", (qid,)).fetchone()
+    return (r["status"], _loads(r["result"], None)) if r else ("missing", None)
+
+
+def _lockdown_take_back(qid: str) -> bool:
+    """Cancel the request if the desktop never claimed it. True when it was taken back."""
+    now = time.time()
+    with cc._db_lock, cc.db() as c:
+        cur = c.execute(
+            "UPDATE os_queue SET status='cancelled', result=?, lease_until=NULL, updated=? WHERE id=? AND status='pending'",
+            (json.dumps({"ok": False, "error": CANCELLED_ERROR}), now, qid),
+        )
+        taken = bool(cur.rowcount)
+    if taken:
+        _notify_queue_change()
+    return taken
+
+
+@inbox_router.post("/lockdown")
+async def lockdown_engage(request: Request, data: Optional[dict] = Body(None)):
+    """The phone's kill switch: engage the PC's outbound lockdown (engage only; see above)."""
+    data = data if isinstance(data, dict) else {}
+    device = _lockdown_device(request)
+    raw_source = data.get("source")
+    source = (raw_source if isinstance(raw_source, str) and raw_source.strip() else "phone kill switch").strip()[:_LOCKDOWN_SOURCE_MAX]
+    if data.get("engage", True) is not True:
+        await run_in_threadpool(_lockdown_audit, "kill_switch_refused", "warn", "failure", {"reason": "turning the kill switch off needs the PC", "device": device, "via": source})
+        raise HTTPException(403, {"code": LOCKDOWN_PC_ONLY, "message": LOCKDOWN_OFF_LINE})
+    qid = await run_in_threadpool(_lockdown_queue, source, device)
+    if qid is None:
+        await run_in_threadpool(_lockdown_audit, "kill_switch_request", "warn", "failure", {"reason": "PC unreachable", "device": device, "via": source})
+        raise HTTPException(503, {"code": "PC_UNREACHABLE", "message": LOCKDOWN_UNREACHABLE_LINE})
+    await run_in_threadpool(_lockdown_audit, "kill_switch_request", "info", "info", {"reason": "phone asked the PC to engage the lockdown", "device": device, "via": source, "id": qid})
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + LOCKDOWN_WAIT_SECS
+    status, result = await run_in_threadpool(_lockdown_state, qid)
+    while status in ("pending", "running") and loop.time() < deadline:
+        seen = status
+        here = await _long_wait(request, max(0.0, deadline - loop.time()), lambda: _lockdown_state(qid)[0] != seen)
+        status, result = await run_in_threadpool(_lockdown_state, qid)
+        if not here:
+            break  # the phone hung up: an unclaimed request is taken back below
+    if status == "pending":
+        if await run_in_threadpool(_lockdown_take_back, qid):
+            await run_in_threadpool(_lockdown_audit, "kill_switch_request", "warn", "failure", {"reason": "the PC didn't pick it up in time", "device": device, "via": source, "id": qid})
+            raise HTTPException(504, {"code": "PC_NO_ANSWER", "message": LOCKDOWN_NO_ANSWER_LINE, "id": qid})
+        status, result = await run_in_threadpool(_lockdown_state, qid)  # claimed or answered meanwhile
+    return _lockdown_answer(qid, status, result)
+
+
+def _lockdown_answer(qid: str, status: str, result: Any):
+    """The route's answer for the request's final queue state (see the table above)."""
+    if status == "done":
+        body = result.get("result") if isinstance(result, dict) and isinstance(result.get("result"), dict) else (result if isinstance(result, dict) else {})
+        if body.get("killSwitch") is True:
+            return {"engaged": True, "killSwitch": True, "id": qid}
+        raise HTTPException(502, {"code": "PC_REFUSED", "message": "The PC answered but the lockdown isn't on.", "id": qid})
+    if status == "error":
+        err = result.get("error") if isinstance(result, dict) else None
+        raise HTTPException(502, {"code": "PC_REFUSED", "message": f"The PC couldn't engage the lockdown: {err or 'unknown error'}", "id": qid})
+    if status in ("pending", "running"):
+        # Claimed: the PC is applying it. The phone re-reads the PC's real state.
+        from starlette.responses import JSONResponse
+
+        return JSONResponse({"engaged": False, "pending": True, "id": qid}, status_code=202)
+    raise HTTPException(504, {"code": "PC_NO_ANSWER", "message": LOCKDOWN_NO_ANSWER_LINE, "id": qid})
 
 
 # ── Task mirror (desktop TaskEnvelopes → phone status on demand) ────────────

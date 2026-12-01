@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { Cloud, Cpu, Layers, ShieldAlert, ShieldCheck, ShieldOff } from "lucide-react";
-import { isTauri, type ComputeMode } from "@/lib/platform";
-import { securityApi } from "@/features/security/api";
+import { Cloud, Cpu, Layers, ShieldAlert, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-react";
+import { type ComputeMode } from "@/lib/platform";
 import { KILL_CONFIRM_MS, KILL_PRESSES, killStageLabel } from "@/features/trading/kill-switch-core";
+import { isGatewayDown, onGatewayBack, useHealth } from "@/features/lifecycle/health-store";
+import { useToasts } from "@/features/reminders/notify";
+import { PHONE_READ_ONLY } from "@/sections/settings/use-providers";
+import { engageLockdown, killSwitchActsOnPc, killSwitchPress, PC_OFF_ONLY, shownKillState } from "./lockdown";
 import { useNav } from "@/stores/nav";
 import { useSettings } from "@/stores/settings";
 import { useOs } from "./os-store";
@@ -43,56 +46,118 @@ export function ComputeModeSwitch({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** How often the phone re-reads the PC's kill switch while it is showing (and the gateway is up). */
+const PC_STATE_POLL_MS = 60_000;
+
 /**
  * Instant local lockdown: severs cloud, verifier, overseer, droplet and ElevenLabs traffic.
  * Engaging takes a deliberate 3-click ARM → CONFIRM → EXECUTE KILL sequence (each click within
- * 4 s of the last, so a stray click resets; a deliberate one fires in well under 2 s) and goes
- * through Rust `security_lockdown_engage` (audited + alerted; allowed even mid-step-up).
+ * 4 s of the last, so a stray click resets; a deliberate one fires in well under 2 s).
+ *
+ * Desktop: Rust `security_lockdown_engage` (audited + alerted; allowed even mid-step-up).
  * Disengaging is a settings change: it needs a step-up PIN (the Rust gate asks).
+ *
+ * Phone (mobile pass unit 0): the same sequence engages the PC's lockdown through the gateway
+ * (./lockdown.ts) and the switch shows the PC's real state. Turning it off is refused ("turn it
+ * off on the PC"); if the PC can't be reached it says so and never shows a phone-only Lockdown.
+ * Shown at every width, 44 px icon-only below xl (the stage word joins it from sm while armed).
  */
 export function KillSwitch() {
   const cfg = useOs((s) => s.cfg);
   const patch = useOs((s) => s.patch);
   const [pressed, setPressed] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const remote = killSwitchActsOnPc();
   useEffect(() => {
     if (!pressed) return;
     const t = window.setTimeout(() => setPressed(0), KILL_CONFIRM_MS);
     return () => window.clearTimeout(t);
   }, [pressed]);
-  if (!cfg) return null;
-  const on = cfg.privacy.killSwitch;
+  // Phone: keep the PC's state fresh while the switch is on screen (the HUD-style pause rules),
+  // and read it again as soon as the gateway is back after an outage.
+  useEffect(() => {
+    if (!remote) return;
+    const load = () => !document.hidden && !isGatewayDown() && void useOs.getState().load();
+    load();
+    const iv = window.setInterval(load, PC_STATE_POLL_MS);
+    document.addEventListener("visibilitychange", load);
+    const offBack = onGatewayBack(load);
+    return () => {
+      window.clearInterval(iv);
+      document.removeEventListener("visibilitychange", load);
+      offBack();
+    };
+  }, [remote]);
+  // The last read of the PC's config failed (PHONE_READ_ONLY is a refused edit, not a failed read).
+  const readFailed = useOs((s) => s.error !== null && s.error !== PHONE_READ_ONLY);
+  const gatewayDown = useHealth(() => isGatewayDown());
+  // null = the PC's state isn't known (not read yet, the last read failed, or the gateway is down):
+  // never shown as Lockdown, and never a stale value.
+  const on = shownKillState({ cfgOn: cfg ? cfg.privacy.killSwitch : null, actsOnPc: remote, readFailed, gatewayDown });
+  const toast = (title: string, body: string, tone: "error" | "warn" | "info") => useToasts.getState().push({ title, body, tone });
   const press = () => {
-    if (on) {
-      void patch({ privacy: { killSwitch: false } }).catch(() => undefined);
-      return;
+    const step = killSwitchPress({ on, pressed, busy, actsOnPc: remote });
+    switch (step.kind) {
+      case "busy":
+        return;
+      case "refuse-off":
+        return void toast("Kill switch stays on", PC_OFF_ONLY, "warn");
+      case "disengage":
+        return void patch({ privacy: { killSwitch: false } }).catch(() => undefined);
+      case "arm":
+        return setPressed(step.pressed);
+      case "engage":
+        setPressed(0);
+        setBusy(true);
+        void engageLockdown(remote ? "phone top bar 3-click" : "front-page 3-click")
+          .then((r) => {
+            if (!r.engaged) toast(r.pending ? "Lockdown on its way" : "Lockdown NOT engaged", r.message, r.pending ? "warn" : "error");
+          })
+          .finally(() => setBusy(false));
     }
-    const next = pressed + 1;
-    if (next < KILL_PRESSES) return setPressed(next);
-    setPressed(0);
-    void (isTauri() ? securityApi.lockdownEngage("front-page 3-click").then((c) => useOs.setState({ cfg: c })) : patch({ privacy: { killSwitch: true } })).catch(() => undefined);
   };
-  const armed = pressed > 0 && !on;
-  const label = on ? "Lockdown" : armed ? killStageLabel(pressed) : "Kill switch";
+  const armed = pressed > 0 && on !== true;
+  const where = remote ? "the PC's " : "";
+  const label = busy ? "Engaging" : on ? "Lockdown" : armed ? killStageLabel(pressed) : "Kill switch";
+  const aria = busy
+    ? `Kill switch: engaging ${where}lockdown`
+    : on
+      ? `Kill switch on (${where}lockdown)${remote ? ". Turn it off on the PC" : ""}`
+      : armed
+        ? `Kill switch: click to ${killStageLabel(pressed)}`
+        : `Kill switch: click 3 times to engage${remote ? " the PC's lockdown" : ""}${on === null && remote ? " (the PC's state is unknown)" : ""}`;
   return (
     <button
       {...safety("kill-switch")}
       role="switch"
-      aria-checked={on}
-      aria-label={on ? "Kill switch on (lockdown)" : armed ? `Kill switch: click to ${killStageLabel(pressed)}` : "Kill switch: click 3 times to engage"}
+      aria-checked={on === true}
+      aria-busy={busy || undefined}
+      aria-label={aria}
+      data-kill-state={on === null ? "unknown" : on ? "on" : "off"}
       onClick={press}
       title={
         on
-          ? "Kill switch ON — everything stays on 127.0.0.1. Click to restore cloud routing (needs your PIN)."
+          ? remote
+            ? "The PC's kill switch is ON: everything stays on 127.0.0.1. Turn it off on the PC (it needs your PIN)."
+            : "Kill switch ON — everything stays on 127.0.0.1. Click to restore cloud routing (needs your PIN)."
           : armed
             ? `${KILL_PRESSES - pressed} more click${KILL_PRESSES - pressed === 1 ? "" : "s"} within ${KILL_CONFIRM_MS / 1000} s to engage the lockdown`
-            : "Outbound cloud kill switch — ARM → CONFIRM → EXECUTE (3 clicks) for instant local lockdown"
+            : remote
+              ? `Outbound cloud kill switch for the PC — ARM → CONFIRM → EXECUTE (3 taps)${on === null ? ". The PC's state can't be read right now." : ""}`
+              : "Outbound cloud kill switch — ARM → CONFIRM → EXECUTE (3 clicks) for instant local lockdown"
       }
-      className={`flex h-11 items-center gap-2 rounded-full px-3.5 transition-colors ${
-        on ? "bg-alert/90 text-white shadow-[0_0_18px_rgba(255,77,77,0.55)]" : armed ? "bg-alert/40 text-white ring-2 ring-alert" : "glass-thin text-ink-2 hover:text-ink"
+      className={`relative flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full px-3.5 transition-colors max-sm:w-11 max-sm:px-0 ${
+        on ? "bg-alert/90 text-white shadow-[0_0_18px_rgba(255,77,77,0.55)]" : armed || busy ? "bg-alert/40 text-white ring-2 ring-alert" : on === null && remote ? "glass-thin text-ink-3" : "glass-thin text-ink-2 hover:text-ink"
       }`}
     >
-      {on ? <ShieldOff size={15} /> : <ShieldAlert size={15} />}
-      <span className={`label-caps ${armed ? "inline" : "hidden xl:inline"}`}>{label}</span>
+      {on ? <ShieldOff size={15} /> : on === null && remote ? <ShieldQuestion size={15} /> : <ShieldAlert size={15} />}
+      <span className={`label-caps ${armed || busy ? "hidden sm:inline" : "hidden xl:inline"}`}>{label}</span>
+      {/* Phones stay icon-only (44 px): the stage shows as a count badge instead of the word. */}
+      {armed && !busy && (
+        <span aria-hidden className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-alert font-mono fs-10 font-bold text-white sm:hidden">
+          {pressed}
+        </span>
+      )}
     </button>
   );
 }

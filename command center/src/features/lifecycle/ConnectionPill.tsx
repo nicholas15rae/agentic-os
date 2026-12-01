@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { hasCachedData, syncLiveCollections } from "@/lib/cc-api";
 import { GatewayPopover } from "./GatewayPopover";
-import { connectionView } from "./health";
+import { connectionQuietOnPhone, connectionView } from "./health";
 import { reconnectGateway, startHealth, useHealth } from "./health-store";
 import { isDesktopApp, needsPairing, useSettings } from "@/stores/settings";
 import { requestSettingsTab } from "@/sections/settings/settings-tab";
@@ -15,7 +15,7 @@ import { requestSettingsTab } from "@/sections/settings/settings-tab";
  * Below sm it is compact: the dot alone in a 44 px square tap target, its word kept for screen
  * readers only (sr-only; the aria-label names the state too), so it never crowds the status pill.
  */
-export function ConnectionPill({ className = "" }: { className?: string }) {
+export function ConnectionPill({ className = "", quietOnPhone = false }: { className?: string; quietOnPhone?: boolean }) {
   useEffect(startHealth, []);
   const health = useHealth((s) => s.health);
   const webview = useHealth((s) => s.webview);
@@ -58,7 +58,7 @@ export function ConnectionPill({ className = "" }: { className?: string }) {
         title={v.title}
         aria-expanded={v.down || v.kind === "pairing" ? undefined : open}
         aria-haspopup={v.down || v.kind === "pairing" ? undefined : "dialog"}
-        className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 fs-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-0${v.tone === "ok" ? "text-ink-2" : v.tone === "warn" ? "text-amber-light" : "text-ink-3"} ${className}`}
+        className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 fs-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-0 ${v.tone === "ok" ? "text-ink-2" : v.tone === "warn" ? "text-amber-light" : "text-ink-3"} ${quietOnPhone && !open && connectionQuietOnPhone(v.kind) ? "max-sm:hidden" : ""} ${className}`}
       >
         <span aria-hidden className={`size-2 shrink-0 rounded-full ${v.dot}`} />
         <span data-connection-text className="whitespace-nowrap max-sm:sr-only">{trying ? "Reconnecting" : v.label}</span>

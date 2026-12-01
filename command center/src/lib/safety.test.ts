@@ -34,9 +34,31 @@ describe("safety controls carry their lock", () => {
     expect(at).toBeLessThan(bar.indexOf('className="hidden md:flex'));
   });
 
+  it("the outbound kill switch is mounted in the top bar at every width (outside the md-only OS pill group)", () => {
+    const bar = src("shell/TopBar.tsx");
+    const group = bar.indexOf('className="hidden md:flex');
+    const groupEnd = bar.indexOf("</div>", group);
+    const at = bar.indexOf("<KillSwitch />");
+    expect(group).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(groupEnd); // after the md-only group closes, not inside it
+    expect(bar.match(/<KillSwitch \/>/g)).toHaveLength(1);
+    // The switch itself never takes a breakpoint `hidden` on its root.
+    const ks = src("features/os/OsControls.tsx");
+    const root = ks.slice(ks.indexOf("export function KillSwitch"), ks.indexOf("/** Privacy shield status"));
+    const cls = /className=\{`relative flex h-11 min-w-11 shrink-0[^`]*`/.exec(root)?.[0] ?? "";
+    expect(cls).not.toBe("");
+    expect(cls).not.toMatch(/(^|\s)(hidden|max-sm:hidden|sm:hidden)(\s|$)/);
+    expect(root).not.toMatch(/if \(!cfg\) return null/);
+  });
+
+  it("at 360 px the phone's connection dot steps aside while fine, so Tony's status pill (his stop) keeps its room", () => {
+    const bar = src("shell/TopBar.tsx");
+    expect(bar).toMatch(/<ConnectionPill className="[^"]*" quietOnPhone \/>/);
+  });
+
   it("the phone's connection pill sits in flow before the clock, never over the status pill or the kill switch", () => {
     const bar = src("shell/TopBar.tsx");
-    const tag = bar.match(/<ConnectionPill className="([^"]*)" \/>/);
+    const tag = bar.match(/<ConnectionPill className="([^"]*)"[^>]*\/>/);
     expect(tag).not.toBeNull();
     const cls = tag![1].split(/\s+/);
     expect(cls).toContain("md:hidden");

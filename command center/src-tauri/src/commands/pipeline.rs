@@ -626,6 +626,13 @@ async fn run_inbox_item(app: &AppHandle, id: &str, kind: Option<&str>, p: &Value
         InboxAction::Park(text) => park_idea(&st, &os, &text, false).await,
         InboxAction::SoloPark(text) => park_idea(&st, &os, &text, true).await,
         InboxAction::Command => {
+            // Mobile pass unit 0: the phone's kill switch engages the lockdown through the same
+            // audited path as the front-page switch (source "phone"); turning it off from the
+            // phone is refused before anything else in the command applies.
+            if inbox_kill_switch(p)? {
+                let detail = json!({ "reason": "outbound privacy lockdown engaged from the phone", "via": p["lockdownSource"], "device": p["lockdownDevice"] });
+                crate::security::commands::engage_lockdown_audited(app, "phone", detail)?;
+            }
             // Phase 2 Part B: the phone can lock (and unlock) the desktop mic. A lock is a dead
             // line before the write; an unlock applies only once it is saved.
             let mic = p["micEnabled"].as_bool();
@@ -633,9 +640,6 @@ async fn run_inbox_item(app: &AppHandle, id: &str, kind: Option<&str>, p: &Value
                 super::voice::set_mic_enabled(app, false);
             }
             os.update(|c| {
-                if let Some(k) = p["killSwitch"].as_bool() {
-                    c.privacy.kill_switch = k;
-                }
                 if let Some(m) = p["computeMode"].as_str() {
                     c.compute.mode = serde_json::from_value(json!(m)).map_err(|_| "bad compute mode".to_string())?;
                 }
@@ -692,6 +696,20 @@ async fn run_inbox_item(app: &AppHandle, id: &str, kind: Option<&str>, p: &Value
             run_approved_action(&st, &os, &bridge, p).await
         }
         InboxAction::Unknown => Err("unknown queue item".into()),
+    }
+}
+
+/// The refusal for a phone `command` that turns the kill switch off (os_api.py LOCKDOWN_OFF_LINE).
+pub(crate) const KILL_SWITCH_OFF_REFUSAL: &str = "PC_ONLY: Turn the kill switch off on the PC: it needs your PIN there.";
+
+/// The kill switch in a phone `command` payload (pure): true = engage the lockdown, false = the
+/// payload doesn't touch it. Turning it off is refused: only the desktop does that, behind its PIN.
+pub(crate) fn inbox_kill_switch(p: &Value) -> Result<bool, String> {
+    match p.get("killSwitch") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(true)) => Ok(true),
+        Some(Value::Bool(false)) => Err(KILL_SWITCH_OFF_REFUSAL.into()),
+        Some(_) => Err("killSwitch must be true".into()),
     }
 }
 
@@ -2610,6 +2628,16 @@ mod tests {
         let (e, created) = taskworker::create_task_gated(&store, &args, 3, &[], AutoDispatch, true).unwrap();
         assert!(created);
         assert_eq!(e.options["autoDispatched"], json!(true));
+    }
+
+    #[test]
+    fn phone_kill_switch_is_engage_only() {
+        assert_eq!(inbox_kill_switch(&json!({ "killSwitch": true, "lockdownSource": "phone kill switch" })), Ok(true));
+        assert_eq!(inbox_kill_switch(&json!({ "micEnabled": false })), Ok(false));
+        assert_eq!(inbox_kill_switch(&json!({ "killSwitch": null })), Ok(false));
+        let off = inbox_kill_switch(&json!({ "killSwitch": false, "computeMode": "cloud" })).unwrap_err();
+        assert!(off.starts_with("PC_ONLY") && off.contains("on the PC"), "{off}");
+        assert!(inbox_kill_switch(&json!({ "killSwitch": "on" })).is_err());
     }
 
     #[test]

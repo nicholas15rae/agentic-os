@@ -56,7 +56,7 @@ export function TopBar() {
 
       {/* One right-side group: the OS pills (md+), the clock in the old atmosphere-picker slot (every width;
           the picker now lives in the Living Weather widget), then Widgets on the Command page. */}
-      <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+      <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
         <div className="hidden md:flex md:items-center md:gap-2">
           {show("business") && <BusinessSwitcher />}
           {show("away") && <AwayButton />}
@@ -67,11 +67,15 @@ export function TopBar() {
           {show("shield") && <PrivacyPill />}
           {/* Safety / security controls: never hideable (AGENTS.md). */}
           <LockNowButton />
-          <KillSwitch />
         </div>
+        {/* The outbound kill switch: every width, outside any breakpoint wrapper, never hideable
+            (AGENTS.md; marked data-safety). On the phone it is a 44 px icon pill acting on the PC. */}
+        <KillSwitch />
         {/* Connection status (phone): the calm Online / Reconnecting / Local cache pill, before the clock.
-            An in-flow flex item in the right group, so it never covers the status pill or the kill switch. */}
-        <ConnectionPill className="shrink-0 md:hidden" />
+            An in-flow flex item in the right group, so it never covers the status pill or the kill switch.
+            Below sm it steps aside while the connection is fine (quietOnPhone): at 360 px the kill switch,
+            the clock and Widgets leave no room for it without squeezing Tony's status pill (his stop) to a dot. */}
+        <ConnectionPill className="shrink-0 md:hidden" quietOnPhone />
         <TopBarClock />
         {(section === "command" || surface !== useLayout) && <EditToggle editing={editing} setEditing={setEditing} />}
       </div>

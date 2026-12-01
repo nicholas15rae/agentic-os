@@ -25,9 +25,10 @@ describe("MobileHud calm polling and touch fixes", () => {
     expect(close?.[1]).toContain("size-11");
   });
 
-  it("the kill-switch and compute sends are untouched (still the desktop patch / phone inbox paths)", () => {
+  it("the kill-switch and compute sends keep their paths (desktop patch / phone inbox; the phone's kill switch via the PC)", () => {
     expect(src).toContain("if (payload.killSwitch !== undefined || payload.computeMode)");
     expect(src).toContain('await gateway("/api/os/inbox", { method: "POST", body: JSON.stringify({ kind: "command", payload }) });');
-    expect(src).toContain("onClick={() => void send({ killSwitch: !kill })}");
+    // Away from the PC it is engage-only: turning it off is refused on the phone, never sent.
+    expect(src).toContain("onClick={() => (isDesktopApp() ? void send({ killSwitch: !kill }) : kill ? refuseKillOff() : void engageFromHud())}");
   });
 });

@@ -24,4 +24,13 @@ describe("ConnectionPill on a phone", () => {
     expect(button).toMatch(/max-sm:justify-center\b/);
     expect(src).toMatch(/aria-label=\{`Connection: \$\{v\.label\}/);
   });
+
+  it("the tone colour is its own class (not glued onto max-sm:px-0)", () => {
+    expect(src).not.toMatch(/max-sm:px-0\$\{/);
+    expect(src).toMatch(/max-sm:px-0 \$\{v\.tone/);
+  });
+
+  it("steps aside only below sm, only when asked (the top bar), and only while the connection is fine", () => {
+    expect(src).toMatch(/quietOnPhone && !open && connectionQuietOnPhone\(v\.kind\) \? "max-sm:hidden" : ""/);
+  });
 });

@@ -297,7 +297,7 @@ export interface DirectorCommands {
    * A template with a missing model is accepted as status "waiting". */
   comfy_enqueue: { args: { slug: string; template: string; params?: ComfyParams }; result: ComfyJob };
   comfy_cancel: { args: { id: string }; result: ComfyJob };
-  /** Skips the policy and lifts the failure backoff, never the mid-conversation / boot-grace checks. `now` = "starting" or why not yet. */
+  /** Skips the policy and lifts the failure backoff, never the mid-conversation / boot-grace / phone-guard checks. `now` = "starting" or why not yet. */
   comfy_run_now: { args: undefined; result: { accepted: boolean; now: string } };
   comfy_queue_get: { args: undefined; result: ComfyQueue };
   comfy_settings_set: { args: { patch: { modelRoots?: string[]; policy?: ComfyPolicy; phoneGuardMinutes?: number } }; result: ComfySettings };

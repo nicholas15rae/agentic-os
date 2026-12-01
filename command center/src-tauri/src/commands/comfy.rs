@@ -2054,7 +2054,8 @@ pub fn comfy_cancel(app: tauri::AppHandle, id: String) -> Result<Job, String> {
     Ok(j)
 }
 
-/// Run the queue as soon as nobody is mid-conversation (skips the idle / overnight policy only).
+/// Run the queue as soon as nobody is mid-conversation and the phone guard allows it (skips the
+/// idle / overnight policy only; a connected phone still keeps Tony loaded).
 #[tauri::command]
 pub fn comfy_run_now(app: tauri::AppHandle) -> Result<Value, String> {
     let r = rt()?;

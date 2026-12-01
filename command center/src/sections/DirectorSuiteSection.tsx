@@ -24,6 +24,8 @@ import { RenderQueue } from "@/features/director/RenderQueue";
 import { startComfyEvents } from "@/features/director/comfy-store";
 import { SceneReaderCard } from "@/features/director/SceneReaderCard";
 import { AuditionCard } from "@/features/director/AuditionCard";
+import { useDevMode } from "@/features/modes/dev-mode";
+import { shownText } from "@/lib/plain-words";
 import "@/features/director/director.css";
 
 /**
@@ -42,6 +44,8 @@ function DirectorStudio() {
   const loading = useDirector((s) => s.loading);
   const error = useDirector((s) => s.error);
   const manifest = useDirector((s) => s.manifest);
+  // Plain words on screen; the exact lines and errors only in Dev mode.
+  const dev = useDevMode();
   const comparing = useDirector((s) => compareRenders(s) !== null);
 
   useEffect(() => {
@@ -66,12 +70,13 @@ function DirectorStudio() {
   }, []);
 
   return (
-    <div className="director-suite mx-auto h-full w-full max-w-[1600px] space-y-4 overflow-y-auto px-4 pb-32 md:px-6 md:pb-8">
+    <div className="director-suite mx-auto h-full w-full max-w-[1600px] space-y-4 overflow-y-auto px-4 pb-8 md:px-6">
       <StudioBar />
       {!slug ? (
         <EmptyStateView
           onQuickStart={(q, title) => createProject(title, q)}
           onPreset={(id, title) => startFromPreset(id, title)}
+          dev={dev}
           board={
             <>
               <SceneReaderCard />
@@ -86,7 +91,7 @@ function DirectorStudio() {
         </div>
       ) : !manifest ? (
         <div className="glass r-20 p-5" role="alert">
-          <p className="text-sm text-alert">Couldn't open this project{error ? `: ${error}` : "."}</p>
+          <p className="text-sm text-alert">Couldn't open this project{error && shownText(error, dev) ? `: ${shownText(error, dev)}` : "."}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => void openProject(slug)} className="pill-primary !h-9 !px-3 text-xs">
               Retry

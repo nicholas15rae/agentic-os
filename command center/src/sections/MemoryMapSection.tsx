@@ -43,7 +43,7 @@ export function MemoryMapSection() {
       <div className="flex shrink-0 items-center gap-3 px-3 pt-3 md:px-4">
         <SysMapSwitcher className="min-w-0" />
       </div>
-      <div className="min-h-0 flex-1">{page === 1 ? <BlueprintPage /> : <div className="h-full px-3 pb-32 pt-3 md:px-4 md:pb-4"><SysMapCanvasPage page={page} /></div>}</div>
+      <div className="min-h-0 flex-1">{page === 1 ? <BlueprintPage /> : <div className="h-full px-3 pb-3 pt-3 md:px-4 md:pb-4"><SysMapCanvasPage page={page} /></div>}</div>
     </div>
   );
 }

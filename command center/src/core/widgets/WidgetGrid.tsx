@@ -101,7 +101,7 @@ function PageBoard({ drag }: { drag: TouchDrag }) {
     const ordered = columnOrder(instances, (i) => getWidget(i.widgetId)?.compactOrder ?? i.row);
     const icons = ordered.filter((i) => i.display === "icon");
     return (
-      <div ref={setBoard} data-slots="column" data-arranging={editing ? "" : undefined} className="relative flex flex-col gap-3 px-4 pb-40 pt-2" {...holdProps}>
+      <div ref={setBoard} data-slots="column" data-arranging={editing ? "" : undefined} className="relative flex flex-col gap-3 px-4 pb-24 pt-2" {...holdProps}>
         {/* Where the lifted widget will land (positioned by use-touch-drag while a widget is lifted). */}
         <div data-drop-slot hidden aria-hidden className="pointer-events-none absolute r-20 border-2 border-dashed border-teal/60 bg-teal/[0.08]" />
         {/* Always in the tree (hidden when empty), so the cards after it keep their nodes when an icon arrives mid-drag. */}

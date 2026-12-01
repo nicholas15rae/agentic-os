@@ -86,6 +86,11 @@
     --cc-controls-bg: rgba(11, 13, 17, 0.78);
     /* Dark fill under a coloured tint (Language Hub Speak / Listen) so text reads over bright wallpaper. */
     --cc-tint-backing: color-mix(in srgb, var(--color-canvas) 88%, transparent);
+    /* The phone's bottom tab bar (phone fix pass 12-01): solid, so no wallpaper shows through. */
+    --cc-nav-bg: color-mix(in srgb, var(--color-canvas) 97%, transparent);
+    --cc-nav-edge: color-mix(in srgb, var(--color-ink) 9%, transparent);
+    /* Room the bottom tab bar takes; shell/bottom-bar.ts sets the measured value on <html>. */
+    --bottom-bar-h: 0px;
     --cc-glass-blur: 20px;
     --cc-border-w: 1px;
     --cc-edge: 0.16;
@@ -544,6 +549,30 @@ html:is([data-motion="calm"], [data-motion="off"])
 }
 .phone-lite .glass-thin {
   background: rgba(11, 13, 17, 0.8);
+}
+/*
+ * The phone's bottom tab bar ([data-bottom-bar], shell/Navigation.tsx): a solid theme-token fill
+ * with a subtle top edge, never glass. Unlayered, so no glass / phone-lite rule can thin it.
+ */
+.bottom-bar-solid {
+  background: var(--cc-nav-bg);
+  border-top: var(--cc-border-w, 1px) solid var(--cc-nav-edge);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* First paint on phones, before shell/bottom-bar.ts measures the bar: its tabs (3.5rem) + the inset. */
+@media (width < 48rem) {
+  :root { --bottom-bar-h: calc(3.5rem + env(safe-area-inset-bottom)); }
+}
+/* Phones: Tony's status word letter-spaces a little tighter so "JUST LISTENING" fits whole beside
+   the kill switch at 360 px (shell/top-bar-fit.test.ts). Unlayered, so it wins over label-caps. */
+@media (width < 40rem) {
+  [data-pill-label] { letter-spacing: 0.04em; }
+}
+/* <main> stops above the bar, so every page's last card scrolls fully above it (App.tsx). */
+.above-bottom-bar { padding-bottom: var(--bottom-bar-h, 0px); }
+@media (width >= 48rem) {
+  .above-bottom-bar { padding-bottom: 0; }
 }
 /* No blur on the phone: the controls bar goes nearly solid so the labels still read. */
 .phone-lite .glass-controls {

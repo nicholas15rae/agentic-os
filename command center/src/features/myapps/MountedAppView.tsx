@@ -23,7 +23,7 @@ export function MountedAppView() {
   const [reload, setReload] = useState(0);
   if (!app) return <Gone title="This page isn't in My Apps any more" body="It was unpinned. Pin it again from its Play Place card." />;
   return (
-    <div className="relative h-full w-full px-2 pb-24 md:px-3 md:pb-3">
+    <div className="relative h-full w-full px-2 pb-2 md:px-3 md:pb-3">
       <div className="h-full overflow-hidden r-14 border border-white/[0.08] bg-white">
         <SandboxBoundary key={`${app.id}:${reload}`} label={app.label} onReset={() => setReload((n) => n + 1)}>
           {app.kind === "build" ? <BuildApp app={app} reload={reload} /> : <CardApp app={app} reload={reload} />}

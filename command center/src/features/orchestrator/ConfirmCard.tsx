@@ -7,6 +7,8 @@ import { approve, parkPending, reject } from "@/features/voice/voice-controller"
 import { Waveform } from "@/features/voice/Waveform";
 import { cardWhen } from "@/features/orchestrator/calendar-add";
 import { safety } from "@/lib/safety";
+import { useDevMode } from "@/features/modes/dev-mode";
+import { idWords, plainIds } from "@/lib/plain-words";
 
 const TOOL_LABEL: Record<string, string> = {
   "gmail.create_draft": "Gmail · draft (not sent)",
@@ -25,6 +27,10 @@ export function ConfirmCard() {
   const state = useVoice((s) => s.state);
   const cardRef = useRef<HTMLDivElement>(null);
   const [showPayload, setShowPayload] = useState(false);
+  // Plain words on the card (tool / workflow ids renamed, nothing dropped); raw ids in Dev mode.
+  // The payload stays behind its own toggle, and Nic's own words are never rewritten.
+  const dev = useDevMode();
+  const ids = (s: string) => (dev ? s : plainIds(s));
 
   useEffect(() => {
     if (!pending) return;
@@ -79,7 +85,7 @@ export function ConfirmCard() {
           </div>
 
           <div id="confirm-summary">
-            <p className="mt-3 fs-22 font-semibold leading-snug text-white sm:text-2xl">{plan.summary}</p>
+            <p className="mt-3 fs-22 font-semibold leading-snug text-white sm:text-2xl">{ids(plan.summary)}</p>
             {when && (
               <p className="mt-2 text-sm text-ink">
                 <span className="label-caps mr-1.5 text-teal">When</span>
@@ -102,7 +108,7 @@ export function ConfirmCard() {
             <span className="flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1">
               {plan.target.kind === "n8n" ? (
                 <>
-                  <Workflow size={12} className="text-amber-soft" /> n8n · {plan.target.workflow}
+                  <Workflow size={12} className="text-amber-soft" /> n8n · {ids(plan.target.workflow)}
                 </>
               ) : plan.target.kind === "tool" ? (
                 <>
@@ -113,7 +119,7 @@ export function ConfirmCard() {
                   ) : (
                     <Mail size={12} className="text-amber-soft" />
                   )}{" "}
-                  {TOOL_LABEL[plan.target.tool] ?? plan.target.tool}
+                  {TOOL_LABEL[plan.target.tool] ?? (dev ? plan.target.tool : idWords(plan.target.tool))}
                 </>
               ) : plan.target.kind === "bridge" ? (
                 <>
@@ -127,13 +133,13 @@ export function ConfirmCard() {
 
           {plan.missing.length > 0 && (
             <p className="mt-3 r-12 border border-amber/30 bg-amber/10 px-3 py-2 text-sm text-amber-light">
-              Not specified: {plan.missing.join(", ")}
+              Not specified: {ids(plan.missing.join(", "))}
             </p>
           )}
           {v.status === "flagged" && (
             <ul className="mt-3 space-y-1 r-12 border border-alert/40 bg-alert/10 px-3 py-2 text-sm text-[#ffb4ab]">
               {v.notes.map((n, i) => (
-                <li key={i}>• {n}</li>
+                <li key={i}>• {ids(n)}</li>
               ))}
             </ul>
           )}

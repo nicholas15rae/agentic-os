@@ -187,7 +187,9 @@ function MainApp() {
         <SideRail />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar />
-          <main key={epoch} className="min-h-0 flex-1">
+          {/* Phones: <main> ends above the fixed bottom tab bar (--bottom-bar-h, measured), so every
+              section's last card scrolls fully above it without a per-page bottom padding. */}
+          <main key={epoch} className="above-bottom-bar min-h-0 flex-1">
             <Suspense fallback={<div className="grid h-full place-items-center font-mono text-xs text-ink-3">loading…</div>}>
               <View />
             </Suspense>

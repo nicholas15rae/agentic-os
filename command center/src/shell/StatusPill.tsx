@@ -161,10 +161,13 @@ export function StatusPillView({ callsign, subtitle, label, mic, dotClass, name,
       aria-label={`${label}. ${off ? "Tap to unlock the mic" : `Tap to talk to ${name} or stop`}. Double-tap to lock the mic. Hold for voice settings.`}
       title={`${label} · ${off ? "tap to unlock the mic" : "tap to talk or stop"} · double-tap to lock · hold for voice settings`}
       style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none", touchAction: "manipulation" }}
-      className="glass-thin flex h-11 min-h-11 min-w-0 shrink items-center overflow-hidden gap-3 rounded-full px-4 text-left transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] max-sm:gap-1 max-sm:px-2"
+      // Phones (below sm): the callsign steps aside and the pill never shrinks, so the state word
+      // always shows whole ("MIC OFF", "JUST LISTENING"); the clock gives way instead (TopBar,
+      // TopBarClock). shell/top-bar-fit.test.ts checks every word against the 360 px header.
+      className="glass-thin flex h-11 min-h-11 min-w-0 shrink items-center overflow-hidden gap-3 rounded-full px-4 text-left transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] max-sm:shrink-0 max-sm:gap-1 max-sm:px-2"
     >
       {off ? <MicLockBadgeView kind={mic} variant="dot" /> : <span aria-hidden className={`size-2 shrink-0 rounded-full ${dotClass}`} />}
-      <span data-callsign className="min-w-0 truncate font-mono fs-13 font-semibold tracking-wider text-ink">
+      <span data-callsign className="min-w-0 truncate font-mono fs-13 font-semibold tracking-wider text-ink max-sm:hidden">
         {callsign}
       </span>
       {subtitle && (

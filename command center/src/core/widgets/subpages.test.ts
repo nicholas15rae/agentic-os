@@ -3,7 +3,7 @@ import { Shield, Square } from "lucide-react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createLayoutStore } from "./layout-store";
 import { registerWidget } from "./registry";
-import { drawerExclude, neighbourPage, showTabs, swipeStep } from "./subpages";
+import { SWIPE_IGNORE, backPage, drawerExclude, neighbourPage, showTabs, swipeStep } from "./subpages";
 import type { LayoutPage } from "./pages";
 import type { WidgetDefinition, WidgetInstance } from "./types";
 
@@ -94,5 +94,24 @@ describe("UI fixes 1: a section's own pages on the shared store", () => {
     store.getState().addPage("Business");
     store.getState().resetAll();
     expect(store.getState().pages).toHaveLength(1);
+  });
+});
+
+describe("Android back on sub-pages and the swipe guard (UI redesign Phase 1)", () => {
+  const pg = (id: string): LayoutPage => ({ id, name: id, items: [] });
+  it("backPage: the startup page from any other page, null on it", () => {
+    const pages = [pg("a"), pg("b"), pg("c")];
+    expect(backPage({ pages, activePage: "c" })).toBe("a");
+    expect(backPage({ pages, activePage: "a" })).toBeNull();
+    expect(backPage({ pages, activePage: "a", startupPage: "b" })).toBe("b");
+    expect(backPage({ pages, activePage: "b", startupPage: "b" })).toBeNull();
+    // A chosen startup page that's gone falls back to the first.
+    expect(backPage({ pages, activePage: "c", startupPage: "gone" })).toBe("a");
+    expect(backPage({ pages: [pg("a")], activePage: "a" })).toBeNull();
+    expect(backPage({ pages, activePage: "unknown" })).toBeNull();
+  });
+
+  it("a drag on Tony's bubble never turns the page", () => {
+    expect(SWIPE_IGNORE.split(",")).toContain("[data-voice-bubble]");
   });
 });

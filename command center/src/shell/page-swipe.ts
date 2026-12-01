@@ -38,7 +38,8 @@ export function swipeAllowedFrom(el: Element | null): boolean {
   for (let n: Element | null = el; n; n = n.parentElement) {
     const tag = n.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (n as HTMLElement).isContentEditable) return false;
-    if (n.hasAttribute?.("data-no-swipe") || n.getAttribute?.("role") === "dialog" || n.hasAttribute?.("data-widget-window")) return false;
+    // Tony's floating bubble too: dragging it to an edge never turns the page.
+    if (n.hasAttribute?.("data-no-swipe") || n.hasAttribute?.("data-voice-bubble") || n.getAttribute?.("role") === "dialog" || n.hasAttribute?.("data-widget-window")) return false;
     if (n.tagName === "CANVAS") return false;
   }
   return true;

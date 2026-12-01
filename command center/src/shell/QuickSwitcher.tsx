@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { LayoutGrid } from "lucide-react";
 import { SECTIONS, useNav } from "@/stores/nav";
 import { orderedSections, useNavPrefs } from "@/stores/nav-prefs";
+import { useOverlay } from "@/stores/overlays";
 import { useLayout } from "@/core/widgets/layout-store";
 import { haptic } from "@/lib/haptics";
 import { HOLD_MS, MOVE_CANCEL_PX, WHEEL_ROW, anchorFor, buildTargets, currentIndex, edgeSpeed, posIndex, scrubPos, wheelTop, type SwitchTarget } from "./quick-switch";
@@ -299,6 +300,9 @@ export function useQuickSwitch() {
     const bar = document.querySelector<HTMLElement>("[data-quick-switch-bar]");
     open("tap", bar ? bar.getBoundingClientRect().top : window.innerHeight - 64);
   }, [open]);
+
+  // Android back closes the tap list (a hold ends with the finger anyway).
+  useOverlay(mode === "tap", close, "quick-switch");
 
   const overlay =
     mode && bounds

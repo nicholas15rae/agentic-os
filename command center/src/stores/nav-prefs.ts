@@ -19,9 +19,14 @@ export interface NavPrefs {
   hold: boolean;
   /** Haptic ticks while sliding and a firmer one on landing (the phone's own setting also applies). */
   haptics: boolean;
+  /** Android back on the home page: "twice" = press again within 2 s to leave the app; "never" = back does nothing there. */
+  backExit: BackExit;
 }
 
-export const DEFAULT_NAV_PREFS: NavPrefs = { order: [], hidden: [], pages: true, hold: true, haptics: true };
+export type BackExit = "twice" | "never";
+export const BACK_EXITS: readonly BackExit[] = ["twice", "never"];
+
+export const DEFAULT_NAV_PREFS: NavPrefs = { order: [], hidden: [], pages: true, hold: true, haptics: true, backExit: "twice" };
 
 type Sec = (typeof SECTIONS)[number];
 
@@ -62,6 +67,7 @@ interface NavPrefsStore extends NavPrefs {
   setPages: (on: boolean) => void;
   setHold: (on: boolean) => void;
   setHaptics: (on: boolean) => void;
+  setBackExit: (v: BackExit) => void;
   reset: () => void;
 }
 
@@ -75,8 +81,17 @@ export const useNavPrefs = create<NavPrefsStore>()(
       setPages: (pages) => set({ pages }),
       setHold: (hold) => set({ hold }),
       setHaptics: (haptics) => set({ haptics }),
+      setBackExit: (backExit) => set(BACK_EXITS.includes(backExit) ? { backExit } : {}),
       reset: () => set({ ...DEFAULT_NAV_PREFS }),
     }),
-    { name: "cc.nav-prefs", partialize: ({ order, hidden, pages, hold, haptics }) => ({ order, hidden, pages, hold, haptics }) },
+    {
+      name: "cc.nav-prefs",
+      partialize: ({ order, hidden, pages, hold, haptics, backExit }) => ({ order, hidden, pages, hold, haptics, backExit }),
+      // Saved before backExit existed, or holding a bad value: the default.
+      merge: (saved, current) => {
+        const s = (saved ?? {}) as Partial<NavPrefs>;
+        return { ...current, ...s, backExit: BACK_EXITS.includes(s.backExit as BackExit) ? (s.backExit as BackExit) : current.backExit };
+      },
+    },
   ),
 );

@@ -31,12 +31,13 @@ export function CodeBlock({ code, label = "code", className = "" }: { code: stri
       >
         <code>{code}</code>
       </pre>
+      {/* 28 px to look at, ~44 px to hit with a thumb (the ::after pad). */}
       <button
         type="button"
         onClick={() => void copy()}
         title={name}
         aria-label={name}
-        className={`pill-glass absolute right-1 top-1 !h-7 !w-7 !p-0 ${state === "copied" ? "text-teal" : state === "failed" ? "text-alert" : ""}`}
+        className={`pill-glass absolute right-1 top-1 !h-7 !w-7 !p-0 after:absolute after:-inset-2 after:content-[''] ${state === "copied" ? "text-teal" : state === "failed" ? "text-alert" : ""}`}
       >
         {state === "copied" ? <Check size={12} /> : state === "failed" ? <X size={12} /> : <Copy size={12} />}
       </button>

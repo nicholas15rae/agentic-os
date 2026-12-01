@@ -3,6 +3,7 @@ import { hasCachedData, syncLiveCollections } from "@/lib/cc-api";
 import { GatewayPopover } from "./GatewayPopover";
 import { connectionQuietOnPhone, connectionView } from "./health";
 import { reconnectGateway, startHealth, useHealth } from "./health-store";
+import { useTokenKeeper } from "./token-keeper";
 import { isDesktopApp, needsPairing, useSettings } from "@/stores/settings";
 import { requestSettingsTab } from "@/sections/settings/settings-tab";
 
@@ -21,8 +22,9 @@ export function ConnectionPill({ className = "", quietOnPhone = false }: { class
   const webview = useHealth((s) => s.webview);
   const browserOnline = useHealth((s) => s.browserOnline);
   const unpaired = useSettings((s) => !isDesktopApp() && needsPairing(s.gatewayUrl));
+  const rejected = useTokenKeeper((s) => s.rejected) && !isDesktopApp();
   // The desktop app's gateway is loopback: its own network being down is not an outage.
-  const v = connectionView(health, { hasCachedData: hasCachedData(), browserOnline: browserOnline || isDesktopApp(), webview, needsPairing: unpaired });
+  const v = connectionView(health, { hasCachedData: hasCachedData(), browserOnline: browserOnline || isDesktopApp(), webview, needsPairing: unpaired, tokenRejected: rejected });
   const [open, setOpen] = useState(false);
   const [trying, setTrying] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);

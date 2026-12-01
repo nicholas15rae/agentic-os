@@ -22,13 +22,19 @@ export interface UiFile {
   layouts?: Record<string, unknown>;
 }
 
+/** Where a surface's layout is saved: `cc.layout.<surface>`, except home, which keeps `cc.layout` (layout-store.ts useLayout). Pure. */
+export const layoutStorageKey = (surface: string): string => (surface === "home" ? "cc.layout" : `cc.layout.${surface}`);
+
+/** The surface a layout storage key belongs to ("" when it isn't one). Pure. */
+export const surfaceOfKey = (key: string): string => (key === "cc.layout" ? "home" : key.startsWith("cc.layout.") ? key.slice("cc.layout.".length) : "");
+
 /** Layouts saved by pages not opened this session (their store isn't made yet). */
 function savedLayouts(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i) ?? "";
-      const surface = k.startsWith("cc.layout.") ? k.slice("cc.layout.".length) : "";
+      const surface = surfaceOfKey(k);
       if (!SURFACE_ID.test(surface)) continue;
       const state = (JSON.parse(localStorage.getItem(k) ?? "null") as { state?: unknown } | null)?.state;
       if (state && typeof state === "object") out[surface] = state;
@@ -78,11 +84,15 @@ export interface ImportChoice {
   layouts: boolean;
 }
 
-/** Apply a parsed file (what `choice` allows), after backing up the current state. Returns what changed. */
-export function applyUiFile(file: UiFile, choice: ImportChoice = { themes: true, layouts: true }, backup = true, keepView = false): string[] {
+/**
+ * Apply a parsed file (what `choice` allows), after backing up the current state. Returns what
+ * changed. `backup`: true = the import backup (`cc.ui.backup`), a string = that backup key (the
+ * phone's desktop-copy backup), false = none.
+ */
+export function applyUiFile(file: UiFile, choice: ImportChoice = { themes: true, layouts: true }, backup: boolean | string = true, keepView = false): string[] {
   // Nothing to apply: keep the existing backup (it may be the only way back from an earlier import).
   if (!((choice.themes && file.appearance) || (choice.layouts && file.layouts))) return [];
-  if (backup) saveBackup();
+  if (backup) saveBackup(typeof backup === "string" ? backup : BACKUP_KEY);
   const done: string[] = [];
   if (choice.themes && file.appearance) {
     useAppearance.setState({ ...sanitizeAppearance(file.appearance), lastReset: null });
@@ -94,7 +104,7 @@ export function applyUiFile(file: UiFile, choice: ImportChoice = { themes: true,
       const st = stores.get(surface);
       if (st) st.getState().importLayout(raw, { keepView });
       // A page not opened yet this session: saved for it; its store validates it when it loads.
-      else writeStorage(`cc.layout.${surface}`, JSON.stringify({ state: raw, version: 1 }));
+      else writeStorage(layoutStorageKey(surface), JSON.stringify({ state: raw, version: 1 }));
       done.push(surface);
     }
   }
@@ -109,14 +119,14 @@ function writeStorage(key: string, value: string) {
   }
 }
 
-function saveBackup() {
-  writeStorage(BACKUP_KEY, JSON.stringify(buildUiFile()));
+function saveBackup(key: string) {
+  writeStorage(key, JSON.stringify(buildUiFile()));
 }
 
-/** The state before the last import, if any. */
-export function readBackup(): UiFile | null {
+/** The state before the last import (or, with the phone's key, the last desktop copy), if any. */
+export function readBackup(key: string = BACKUP_KEY): UiFile | null {
   try {
-    const t = localStorage.getItem(BACKUP_KEY);
+    const t = localStorage.getItem(key);
     return t ? parseUiFile(t) : null;
   } catch {
     return null;
@@ -124,10 +134,10 @@ export function readBackup(): UiFile | null {
 }
 
 /** Undo the last import: put the backup back (the state it replaces becomes the new backup). */
-export function restoreBackup(): boolean {
-  const b = readBackup();
+export function restoreBackup(key: string = BACKUP_KEY, choice: ImportChoice = { themes: true, layouts: true }): boolean {
+  const b = readBackup(key);
   if (!b) return false;
-  applyUiFile(b, { themes: true, layouts: true }, true);
+  applyUiFile(b, choice, key);
   return true;
 }
 

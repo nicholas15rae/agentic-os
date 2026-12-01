@@ -3,7 +3,7 @@ import { FlaskConical, Hammer, Layers, Lightbulb } from "lucide-react";
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
-import { isTauri, type Platform } from "@/lib/platform";
+import { isDesktopApp, type UiPlatform } from "@/lib/platform";
 
 /**
  * Play Place on the shared layout system (AGENTS.md, "Everything Is Customizable"): its four
@@ -16,7 +16,7 @@ export const PLAYPLACE = "playplace";
 
 type Body = React.ComponentType<WidgetProps>;
 
-const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<Body>, size: { w: number; h: number }, compactOrder: number, platforms?: Platform[]): WidgetDefinition => ({
+const panel = (id: string, title: string, description: string, icon: WidgetDefinition["icon"], load: () => Promise<Body>, size: { w: number; h: number }, compactOrder: number, platforms?: UiPlatform[]): WidgetDefinition => ({
   id,
   title,
   description,
@@ -87,6 +87,6 @@ export const PLAYPLACE_DEFAULT_WEB: WidgetInstance[] = [
   { instanceId: "play-cards", widgetId: "pp-play-cards", col: 5, row: 1, w: 5, h: 8, config: {} },
   { instanceId: "ideas-ledger", widgetId: "pp-ideas-ledger", col: 10, row: 1, w: 3, h: 8, config: {} },
 ];
-export const PLAYPLACE_DEFAULT = isTauri() ? PLAYPLACE_DEFAULT_DESKTOP : PLAYPLACE_DEFAULT_WEB;
+export const PLAYPLACE_DEFAULT = isDesktopApp() ? PLAYPLACE_DEFAULT_DESKTOP : PLAYPLACE_DEFAULT_WEB;
 
 export const usePlayPlaceLayout = surfaceStore({ surface: PLAYPLACE, defaults: PLAYPLACE_DEFAULT });

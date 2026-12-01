@@ -1,6 +1,6 @@
 import type { ComponentType, LazyExoticComponent } from "react";
 import type { LucideIcon } from "lucide-react";
-import type { Platform } from "@/lib/platform";
+import type { UiPlatform } from "@/lib/platform-detect";
 import type { DisplayMode, WidgetLook } from "./look";
 
 /**
@@ -30,8 +30,12 @@ export interface WidgetDefinition<C = Record<string, unknown>> {
   defaultSize: { w: number; h: number };
   minSize?: { w: number; h: number };
   maxSize?: { w: number; h: number };
-  /** Omit to allow everywhere. */
-  platforms?: Platform[];
+  /**
+   * The UI platforms it can be placed on ("desktop" app, "mobile" = Android app and browser).
+   * Omit to allow everywhere. A locked widget (safety control) must never set it: the registry
+   * ignores it for locked widgets and a test enforces it.
+   */
+  platforms?: UiPlatform[];
   /** Extra words a "Generate" prompt can name to add this widget directly (id and title always count). */
   keywords?: string[];
   defaultConfig: C;

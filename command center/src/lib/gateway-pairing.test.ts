@@ -20,7 +20,7 @@ describe("gateway() before the phone is paired", () => {
   });
 
   it("a paired address is used as before", async () => {
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
     useSettings.getState().set({ gatewayUrl: "https://10.0.0.5:8443/" });
     await expect(gateway("/api/status")).resolves.toEqual({ ok: true });

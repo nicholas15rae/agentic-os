@@ -563,13 +563,20 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:30 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:48 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 35 | `259d971` 2026-12-01 Merge branch 'mobile/mic-orb' into claude/gabagoul-section-pass-e3ade8 | 2 files |
+| `fix/duplicate-operations-mode` | 38 | `8332342` 2026-12-01 fix(modes): stop duplicating the Operations preset; remove the blan... | clean |
+| `fix/tony-trading-watch` | 40 | `e2d3a8e` 2026-12-01 docs(status): trading watch (fix pass item 4) on fix/tony-trading-w... | clean |
+| `fix/chart-drawings-review` | 42 | `3406a17` 2026-12-01 docs(status): chart drawings review fixes on fix/chart-drawings-review | clean |
+| `fix/trading-no-orders` | 39 | `106d4ca` 2026-12-01 docs(trading): zero-orders report for 12-01 + STATUS | clean |
+| `fix/chart-drawings` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
+| `fix/coins` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | 3 files |
+| `fix/coins-audit` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
 | `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |
 | `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
 | `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |

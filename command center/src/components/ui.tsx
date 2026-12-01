@@ -1,4 +1,5 @@
-import type { ReactNode, SelectHTMLAttributes, InputHTMLAttributes } from "react";
+import { useEffect, useRef, type ReactNode, type SelectHTMLAttributes, type InputHTMLAttributes } from "react";
+import { pillScrollLeft } from "./pill-scroll";
 
 /** Small shared form/data primitives so new tabs and widgets look like one system. */
 
@@ -71,8 +72,22 @@ export function Stat({ label, value, sub, tone = "ink" }: { label: string; value
  * data-no-swipe). On the phone every tab is a 44 px touch target. `label` names the tab list.
  */
 export function SubTabs<T extends string>({ tabs, value, onChange, scroll = false, label }: { tabs: { id: T; label: string }[]; value: T; onChange: (t: T) => void; scroll?: boolean; label?: string }) {
+  const row = useRef<HTMLDivElement>(null);
+  // A sideways row keeps the active pill in view (a Settings swipe or a deep link changed it).
+  // Only the row scrolls, never the page (no scrollIntoView).
+  useEffect(() => {
+    const el = row.current;
+    if (!scroll || !el) return;
+    const pill = el.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!pill) return;
+    const left = pillScrollLeft({ scrollLeft: el.scrollLeft, width: el.clientWidth, scrollWidth: el.scrollWidth }, { left: pill.offsetLeft, width: pill.offsetWidth });
+    if (left === el.scrollLeft) return;
+    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior: reduce ? "auto" : "smooth" });
+    else el.scrollLeft = left;
+  }, [value, scroll]);
   return (
-    <div role="tablist" aria-label={label} data-no-swipe={scroll ? "" : undefined} className={`well flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full p-1 [scrollbar-width:none] ${scroll ? "flex-nowrap overscroll-x-contain" : ""}`}>
+    <div ref={row} role="tablist" aria-label={label} data-no-swipe={scroll ? "" : undefined} className={`well relative flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full p-1 [scrollbar-width:none] ${scroll ? "flex-nowrap overscroll-x-contain" : ""}`}>
       {tabs.map((t) => (
         <button
           key={t.id}

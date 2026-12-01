@@ -44,6 +44,32 @@ export function subOf(subs: Readonly<Record<string, string>>, tab: string): stri
   return isSubOf(tab, subs[tab]) ? subs[tab] : list[0].id;
 }
 
+/** The tab ids in tab-bar order (SettingsSection's TABS follows this). */
+export const SETTINGS_TAB_ORDER: readonly string[] = TAB_IDS;
+
+/** One place a Settings swipe can land: a tab, and its sub-tab when it has them. */
+export interface SettingsStop {
+  tab: string;
+  sub: string | null;
+}
+
+/** Every stop in swipe order: tab list order, a tab's sub-tabs inside it. Pure. */
+export function settingsStops(order: readonly string[] = TAB_IDS): SettingsStop[] {
+  return order.flatMap((tab): SettingsStop[] => (SUBTABS[tab]?.length ? SUBTABS[tab].map((s) => ({ tab, sub: s.id })) : [{ tab, sub: null }]));
+}
+
+/**
+ * The stop a swipe moves to from the open tab (and its shown sub-tab), or null at either end (no
+ * wrap-around). Going back into a tab with sub-tabs lands on its last one. Pure.
+ */
+export function stepSettings(tab: string, subs: Readonly<Record<string, string>>, dir: "next" | "prev", order: readonly string[] = TAB_IDS): SettingsStop | null {
+  const stops = settingsStops(order);
+  const cur = subOf(subs, tab);
+  const i = stops.findIndex((s) => s.tab === tab && s.sub === cur);
+  if (i < 0) return null;
+  return stops[i + (dir === "next" ? 1 : -1)] ?? null;
+}
+
 function stored(): string {
   try {
     const t = sessionStorage.getItem(SETTINGS_TAB_KEY);

@@ -1,24 +1,29 @@
 //! Sensitive data rule (section pass, "The bottle"): secrets are shown on screen, never spoken.
 //! Speaking one would send it to ElevenLabs (cloud) or Kokoro, so every line bound for a TTS engine
 //! goes through `speech_safe` first (`elevenlabs::synthesize_as` and `voice::synth_local`, next to
-//! `honesty::speech_clean`). The on-screen text is never touched.
+//! `honesty::speech_clean`). The on-screen text is never touched. The webview's `speech-guard.ts`
+//! and the gateway's `speech_guard.py` apply the same rules; all three are tested against one case
+//! list, `tests/fixtures/speech_guard_cases.json`.
 //!
 //! What is replaced, and with what:
 //!   * card numbers: a Luhn-valid 13-19 digit run, contiguous or grouped like a card (4-4-4-4,
-//!     4-4-4-4-3, 4-6-5, 4-6-4) -> "the card ending in 1111". Not after "invoice", "order",
-//!     "tracking", "booking" and the like (those numbers are not secrets).
+//!     4-4-4-4-3, 4-6-5, 4-6-4) -> "the card ending in 1111". Not when "invoice", "order",
+//!     "tracking", "booking" ... is attached to it ("Invoice 4111...", "order number 4111...").
 //!   * PINs / codes: the token after "PIN", "passcode", "CVV", "security code", "door code",
-//!     "code" ... when it has a digit -> "on your screen" ("Your PIN is on your screen").
-//!     "zip code", "promo code", "error code", "booking code" ... are left alone.
-//!   * passwords: the token after "password" / "passphrase" -> "on your screen". After "is" / ":"
-//!     any non-everyday word counts ("is swordfish"); without one it must look like a secret.
+//!     "code" ... when it has a digit -> "on your screen" ("Your PIN is on your screen"), also
+//!     after up to six words and an "is" ("Your PIN for the front door is 4821").
+//!     "zip code", "promo code", "error code", "the code on line 42", dates ... are left alone.
+//!   * passwords: the token after "password" / "passphrase" / "pw" -> "on your screen". After
+//!     "is" / ":" any non-everyday word counts ("is swordfish"); otherwise it must look like a secret.
 //!   * ID numbers: the token after "passport", "licence", "health card", "OHIP", "SIN", "SSN",
-//!     "social insurance", "ID number" ... (4+ digits) -> "on your screen"; a bare SSN
-//!     (123-45-6789), a Luhn-valid SIN written 123 456 782, or an Ontario licence
-//!     (A1234-56789-01234) -> "the number on your screen".
+//!     "social insurance", "employee ID" ... (4+ digits) -> "on your screen". A bare "ID" only
+//!     with "is" / ":" / "number" ("Task ID 1234 is done" stays). A bare SSN (123-45-6789), a
+//!     Luhn-valid SIN written 123 456 782, or an Ontario licence -> "the number on your screen".
 //!   * account numbers: 5+ digits (or an IBAN) after "account", "acct", "chequing", "savings",
 //!     "routing", "IBAN", "card number" -> "the one ending in 6789".
 //!
+//! Markdown around a trigger or value ("**PIN:** `4821`") never hides it: matching runs on a copy
+//! without emphasis / code markers, whatever the honesty `tts_clean` switch says.
 //! Phone numbers (Nic says them aloud normally), times, dates, prices, invoice / order / booking
 //! numbers are never redacted. This is a safety rule: no setting turns it off. Only the KINDS of
 //! what was taken out are ever logged, never the values.
@@ -27,12 +32,19 @@ use regex::Regex;
 use std::sync::OnceLock;
 
 /// The text with every secret replaced, and the kinds taken out (for a debug line: never values).
+/// Nothing sensitive: the text comes back exactly as given. Something sensitive: it comes back
+/// without emphasis / code markers, so markdown can never wrap a value past the rule.
 pub fn speech_redact(text: &str) -> (String, Vec<&'static str>) {
     let mut kinds = Vec::new();
-    let s = redact_cards(text, &mut kinds);
+    let s = strip_emphasis(text);
+    let s = redact_cards(&s, &mut kinds);
     let s = redact_keywords(&s, &mut kinds);
     let s = redact_bare_ids(&s, &mut kinds);
-    (s, kinds)
+    if kinds.is_empty() {
+        (text.to_string(), kinds)
+    } else {
+        (s, kinds)
+    }
 }
 
 /// `speech_redact` for a TTS call: the safe text, with a kinds-only log line when anything went.
@@ -102,19 +114,26 @@ fn alnum_before(s: &str, i: usize) -> bool {
     s[..i].chars().next_back().is_some_and(char::is_alphanumeric)
 }
 
+/// Emphasis and code markers out: `*`, `` ` ``, `~` always, `_` at a word's edge (snake_case stays).
+fn strip_emphasis(s: &str) -> String {
+    let cs: Vec<char> = s.chars().collect();
+    let alnum = |i: Option<usize>| i.and_then(|i| cs.get(i)).is_some_and(|c| c.is_alphanumeric());
+    cs.iter()
+        .enumerate()
+        .filter(|&(i, &c)| !(matches!(c, '*' | '`' | '~') || (c == '_' && (!alnum(i.checked_sub(1)) || !alnum(Some(i + 1))))))
+        .map(|(_, c)| *c)
+        .collect()
+}
+
 // ── Cards ───────────────────────────────────────────────────────────────────
 
 const CARD_SHAPES: [&[usize]; 4] = [&[4, 4, 4, 4, 3], &[4, 4, 4, 4], &[4, 6, 5], &[4, 6, 4]];
 
-/// The number right before `at` belongs to an invoice / order / booking ... (not a card).
+/// An invoice / order / booking ... number: the keyword is attached to it ("Invoice 4111...",
+/// "order number 4111...", "Order #4111...", "ref: 4111..."). A keyword further back never counts.
 fn not_a_card(s: &str, at: usize) -> bool {
     static KW: OnceLock<Regex> = OnceLock::new();
-    let kw = re(&KW, r"(?i)\b(invoice|order|tracking|reference|ref|confirmation|conf|receipt|ticket|booking|shipment|parcel|waybill|serial|isbn|upc|po|card|visa|mastercard|amex|credit|debit|account)\b");
-    let window = tail(s, at, 48);
-    let Some(m) = kw.find_iter(window).last() else { return false };
-    let between = window[m.end()..].replace("no.", "no");
-    let exempt = !matches!(m.as_str().to_ascii_lowercase().as_str(), "card" | "visa" | "mastercard" | "amex" | "credit" | "debit" | "account");
-    exempt && !between.contains(['!', '?', '\n']) && !between.contains(". ")
+    re(&KW, r"(?i)\b(?:invoice|order|tracking|reference|ref|confirmation|conf|receipt|ticket|booking|shipment|parcel|waybill|serial|isbn|upc|po)(?:\s+(?:number|num|no\.?)|\s*#)?\s*[:#]?\s*$").is_match(tail(s, at, 40))
 }
 
 fn redact_cards(s: &str, kinds: &mut Vec<&'static str>) -> String {
@@ -165,33 +184,78 @@ enum Kw {
     Secret,
     Password,
     Id,
+    Sin,
+    IdBare,
     Account,
 }
 
-/// After the trigger word: "number", "for the alarm", "is" / "was" / ":" / "=" / "'s" ...
-/// `ex` is set when the value is introduced explicitly ("is", ":", "=").
-const FILLER: &str = r"(?:\s+(?:number|num|no\.?)|\s*#)?(?:\s+(?:for|to|on)\s+(?:the\s+|your\s+|my\s+|our\s+)?[A-Za-z][\w'’.-]*)?(?:\s*,)?(?P<ex>\s*(?:'s|’s)\b|\s+(?:is|was|will\s+be|would\s+be|should\s+be|reads)\b\s*:?|\s*[:=]|\s+-\s)?\s*(?:(?:still|now|just|currently)\s+)?(?:#\s*)?";
+const WORD: &str = r"[A-Za-z][A-Za-z0-9_'’-]*";
+/// "number" / "no." / "#" / "ending in" right after the trigger (`num` set).
+const NUM: &str = r"(?P<num>\s+(?:number|num|no\.?|ending(?:\s+in)?)|\s*#)?";
+/// "for the alarm", "to the gate": one word, the value may follow straight on.
+const ONE: &str = r"\s+(?:for|to|on)\s+(?:the\s+|your\s+|my\s+|our\s+)?(?P<fw>[A-Za-z][A-Za-z0-9_'’.-]*)";
+const REST: &str = r"(?:\s*,)?(?P<ex>\s*(?:'s|’s)\b|\s+(?:is|was|will\s+be|would\s+be|should\s+be|reads)\b\s*:?|\s*[:=]|\s*[-—–]\s|\s*[—–(])?-?\s*(?:(?:still|now|just|currently)\s+)?(?:#\s*)?";
+
+/// After the trigger word. `many`: also up to six words, then an explicit "is" / ":" ("PIN for
+/// the front door is", "PIN, which you set last week, is"): PINs / codes, passwords and SINs only.
+fn filler(many: bool) -> String {
+    if many {
+        format!(r"{NUM}(?:(?P<mw>(?:[\s,]+{WORD}){{1,6}}?(?:\s*,)?(?:\s+(?:is|was|will\s+be)\b\s*:?|\s*[:=]))|{ONE})?{REST}")
+    } else {
+        format!("{NUM}(?:{ONE})?{REST}")
+    }
+}
 
 fn triggers() -> &'static [(Kw, Regex)] {
     static T: OnceLock<Vec<(Kw, Regex)>> = OnceLock::new();
     T.get_or_init(|| {
         [
-            (Kw::Account, r"(?i)\b(?:bank\s+account|account|acct|chequing|checking|savings|routing|iban|card\s+number)\b"),
-            (Kw::Id, r"(?i)\b(?:passport|driver'?s\s+licen[cs]e|licen[cs]e|health\s+card|health\s+number|ohip|social\s+insurance|social\s+security|ssn|(?-i:SIN)|(?:government|national|personal|member|student|employee|tax)\s+id|(?-i:ID))\b"),
-            (Kw::Password, r"(?i)\b(?:wi-?fi\s+password|password|passphrase|passwd|pwd)\b"),
-            (Kw::Secret, r"(?i)\b(?:pin|passcode|cvv|cvc|cvv2|otp|code)\b"),
+            (Kw::Account, r"(?i)\b(?:bank\s+account|account|acct|chequing|checking|savings|routing|iban|card\s+number)\b", false),
+            (Kw::Id, r"(?i)\b(?:passport|driver'?s\s+licen[cs]e|licen[cs]e|health\s+card|health\s+number|ohip|social\s+insurance|social\s+security|ssn|(?:government|national|personal|member|student|employee|tax)\s+id)\b", false),
+            (Kw::Sin, r"(?i)\bsin\b", true),
+            // A bare "ID" (case-sensitive): only with "is" / ":" / "number" ("Task ID 1234 is done" stays).
+            (Kw::IdBare, r"\bID\b", false),
+            (Kw::Password, r"(?i)\b(?:wi-?fi\s+passwords?|passwords?|passphrases?|passwd|pwd|pw)\b", true),
+            (Kw::Secret, r"(?i)\b(?:pins?|passcodes?|cvv2|cvv|cvc|otp|codes?)\b", true),
         ]
         .into_iter()
-        .map(|(k, p)| (k, Regex::new(&format!("{p}{FILLER}")).unwrap()))
+        .map(|(k, p, many)| (k, Regex::new(&format!("{p}{}", filler(many))).unwrap()))
         .collect()
     })
 }
 
-/// "zip code", "promo code", "error 404 code", "booking ID" ...: not secrets.
+/// "zip code", "promo code", "error 404 code", "booking ID" ...: not secrets. For IDs also dev
+/// and agent talk ("Task ID 1234", "Process ID 12345"); a card PIN is still a PIN.
 fn exempt_before(kind: Kw, s: &str, at: usize) -> bool {
     static CODE: OnceLock<Regex> = OnceLock::new();
-    let r = re(&CODE, r"(?i)\b(postal|zip|caller|area|country|error|status|http|exit|return|source|promo|discount|coupon|dress|qr|bar|morse|colou?r|tax|product|course|class|airport|station|language|booking|confirmation|reference|ref|tracking|order|flight|fare|seat|invoice|ticket|reservation|record|locator|transaction|shipment|parcel|session|request|job|item|sku|model|style)[\s-]*$");
-    matches!(kind, Kw::Secret | Kw::Id) && r.is_match(tail(s, at, 24))
+    static ID: OnceLock<Regex> = OnceLock::new();
+    let before = tail(s, at, 24);
+    let code = re(&CODE, r"(?i)\b(?:postal|zip|caller|area|country|error|status|http|exit|return|source|promo|discount|coupon|dress|qr|bar|morse|colou?r|tax|product|course|class|airport|station|language|booking|confirmation|reference|ref|tracking|order|flight|fare|seat|invoice|ticket|reservation|record|locator|transaction|shipment|parcel|session|request|job|item|sku|model|style)[\s-]*$");
+    let id = re(&ID, r"(?i)\b(?:task|process|issue|pr|pull\s+request|commit|build|run|thread|message|chat|kanban|card)[\s-]*$");
+    (!matches!(kind, Kw::Password | Kw::Account) && code.is_match(before)) || (matches!(kind, Kw::Id | Kw::IdBare) && id.is_match(before))
+}
+
+/// "the code on line 420", "the code to branch 1234": not a value for the code.
+const NOT_A_PLACE: &[&str] = &["line", "lines", "branch", "file", "files", "commit", "page", "step", "task", "issue", "ticket", "pr", "row", "column", "port", "version", "chapter", "slide", "item", "level"];
+
+/// A date or time is never a PIN or an ID ("The code is 2026-11-30").
+fn date_at(rest: &str) -> bool {
+    static D: OnceLock<Regex> = OnceLock::new();
+    re(&D, r"^(?:[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4}|[0-9]{1,2}:[0-9]{2})")
+        .find(rest)
+        .is_some_and(|m| !rest[m.end()..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// A count, not a secret ("code 1000 lines", "account 12345 users").
+fn unit_after(after: &str) -> bool {
+    static U: OnceLock<Regex> = OnceLock::new();
+    re(&U, r"(?i)^\s+(?:lines?|users?|items?|files?|times?|errors?|tests?|percent|ms|seconds?|minutes?|hours?|days?|weeks?|months?|years?|bytes?|kb|mb|gb|views?|people|dollars?|bucks)\b").is_match(after)
+}
+
+/// "PINs: 4821 and 1234", "codes 1111, 2222": the separator's byte length.
+fn list_next(after: &str) -> Option<usize> {
+    static L: OnceLock<Regex> = OnceLock::new();
+    re(&L, r"^(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+)").find(after).map(|m| m.end())
 }
 
 const STOP: &[&str] = &[
@@ -222,22 +286,37 @@ fn quoted(rest: &str) -> Option<usize> {
     (end > 0).then(|| q.len_utf8() + end + body[end..].chars().next().unwrap().len_utf8())
 }
 
+/// How the value was introduced: "is" / ":" (`explicit`), any of those or "number" / "#" / a
+/// multi-word "... is" (`introduced`), and a literal upper-case "SIN" trigger (`upper`).
+#[derive(Clone, Copy)]
+struct How {
+    explicit: bool,
+    introduced: bool,
+    upper: bool,
+}
+
 /// One value after a trigger: (byte length, replacement), or None (nothing secret there).
-fn token(kind: Kw, rest: &str, explicit: bool) -> Option<(usize, String)> {
+fn token(kind: Kw, rest: &str, how: How) -> Option<(usize, String)> {
     static SECRET: OnceLock<Regex> = OnceLock::new();
     static ID: OnceLock<Regex> = OnceLock::new();
+    static SIN: OnceLock<Regex> = OnceLock::new();
     static ACCT: OnceLock<Regex> = OnceLock::new();
     static IBAN: OnceLock<Regex> = OnceLock::new();
+    static LOWER_WORD: OnceLock<Regex> = OnceLock::new();
     let screen = || "on your screen".to_string();
+    let counted = |n: usize| unit_after(&rest[n..]);
     match kind {
         Kw::Secret => {
             if let Some(n) = quoted(rest).filter(|n| digit_count(&rest[..*n]) > 0) {
                 return Some((n, screen()));
             }
+            if date_at(rest) {
+                return None;
+            }
             let m = re(&SECRET, r"^(?:[0-9]+(?:[ -][0-9]{1,6})*|[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)").find(rest)?;
             let t = m.as_str();
             let alnum = t.chars().filter(char::is_ascii_alphanumeric).count();
-            (alnum >= 3 && digit_count(t) > 0 && !alnum_at(rest, m.end())).then(|| (m.end(), screen()))
+            (alnum >= 3 && digit_count(t) > 0 && !alnum_at(rest, m.end()) && !counted(m.end())).then(|| (m.end(), screen()))
         }
         Kw::Password => {
             if let Some(n) = quoted(rest) {
@@ -248,10 +327,22 @@ fn token(kind: Kw, rest: &str, explicit: bool) -> Option<(usize, String)> {
             if tok.is_empty() || tok.chars().all(|c| !c.is_alphanumeric()) {
                 return None;
             }
-            let secret = if explicit { !common_word(tok) } else { looks_secret(tok) && !common_word(tok) };
+            let secret = if how.explicit { !common_word(tok) } else { looks_secret(tok) && !common_word(tok) };
             secret.then(|| (tok.len(), screen()))
         }
-        Kw::Id => {
+        Kw::Sin => {
+            if !how.introduced && !how.upper {
+                return None;
+            }
+            let m = re(&SIN, r"^[0-9]{3}[ -]?[0-9]{3}[ -]?[0-9]{3}").find(rest)?;
+            let after = &rest[m.end()..];
+            let joined = after.starts_with([' ', '-']) && after[1..].starts_with(|c: char| c.is_ascii_digit());
+            (!alnum_at(rest, m.end()) && !joined).then(|| (m.end(), screen()))
+        }
+        Kw::Id | Kw::IdBare => {
+            if (kind == Kw::IdBare && !how.introduced) || date_at(rest) {
+                return None;
+            }
             let m = re(&ID, r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?: [0-9]+)*(?: [A-Z]{1,2}\b)?").find(rest)?;
             let mut t = m.as_str();
             // A trailing letter code only rides along after digits ("1234 567 890 AB").
@@ -259,14 +350,21 @@ fn token(kind: Kw, rest: &str, explicit: bool) -> Option<(usize, String)> {
                 t = t.rsplit_once(' ').unwrap().0;
             }
             let first = t.split([' ', '-']).next().unwrap_or("");
-            (digit_count(t) >= 4 && digit_count(first) > 0).then(|| (t.len(), screen()))
+            (digit_count(t) >= 4 && digit_count(first) > 0 && !counted(t.len())).then(|| (t.len(), screen()))
         }
         Kw::Account => {
             if let Some(m) = re(&IBAN, r"^[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{1,4}){3,8}\b").find(rest) {
                 return Some((m.end(), format!("the one ending in {}", last4(m.as_str()))));
             }
             let m = re(&ACCT, r"^[0-9]+(?:[ -][0-9]+)*").find(rest)?;
-            (digit_count(m.as_str()) >= 5 && !alnum_at(rest, m.end())).then(|| (m.end(), format!("the one ending in {}", last4(m.as_str()))))
+            if digit_count(m.as_str()) < 5 || alnum_at(rest, m.end()) || counted(m.end()) {
+                return None;
+            }
+            // "account 12345 users": without "is" / ":" / "number", a word straight after means a count.
+            if !how.introduced && re(&LOWER_WORD, r"^\s+[a-z]").is_match(&rest[m.end()..]) {
+                return None;
+            }
+            Some((m.end(), format!("the one ending in {}", last4(m.as_str()))))
         }
     }
 }
@@ -281,17 +379,24 @@ fn redact_keywords(s: &str, kinds: &mut Vec<&'static str>) -> String {
             if m.start() < last_end || exempt_before(*kind, &s, m.start()) {
                 continue;
             }
+            if c.name("fw").is_some_and(|w| NOT_A_PLACE.contains(&w.as_str().to_ascii_lowercase().as_str())) {
+                continue;
+            }
             let explicit = c.name("ex").is_some();
-            if let Some((len, with)) = token(*kind, &s[m.end()..], explicit) {
-                let (a, b) = (m.end(), m.end() + len);
-                hits.push((a, b, with));
-                last_end = b;
+            let how = How { explicit, introduced: explicit || c.name("mw").is_some() || c.name("num").is_some(), upper: m.as_str().starts_with("SIN") };
+            let mut end = m.end();
+            while let Some((len, with)) = token(*kind, &s[end..], how) {
+                hits.push((end, end + len, with));
+                last_end = end + len;
                 kinds.push(match kind {
                     Kw::Secret => "pin/code",
                     Kw::Password => "password",
-                    Kw::Id => "id",
+                    Kw::Id | Kw::Sin | Kw::IdBare => "id",
                     Kw::Account => "account",
                 });
+                // "PINs: 4821 and 1234": the next value in a list goes too (not for passwords).
+                let Some(sep) = (*kind != Kw::Password).then(|| list_next(&s[last_end..])).flatten() else { break };
+                end = last_end + sep;
             }
         }
         s = splice(&s, hits);
@@ -336,8 +441,9 @@ fn redact_bare_ids(s: &str, kinds: &mut Vec<&'static str>) -> String {
 mod tests {
     use super::{luhn, speech_redact, speech_safe};
 
-    fn safe(s: &str) -> String {
-        speech_safe(s)
+    /// The case list shared with the webview (vitest) and the gateway (pytest).
+    fn cases() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../tests/fixtures/speech_guard_cases.json")).unwrap()
     }
 
     #[test]
@@ -349,133 +455,35 @@ mod tests {
     }
 
     #[test]
-    fn card_numbers_become_the_last_four() {
-        assert_eq!(safe("Your Visa is 4111 1111 1111 1111."), "Your Visa is the card ending in 1111.");
-        assert_eq!(safe("Card: 4111-1111-1111-1111, exp 12/27"), "Card: the card ending in 1111, exp 12/27");
-        assert_eq!(safe("number 4111111111111111 on file"), "number the card ending in 1111 on file");
-        assert_eq!(safe("Amex 3782 822463 10005 works"), "Amex the card ending in 0005 works");
-        assert_eq!(safe("**5555 5555 5555 4444**"), "**the card ending in 4444**");
-        // Card with the expiry run straight on: the card-shaped part still goes.
-        assert_eq!(safe("4111 1111 1111 1111 12 27"), "the card ending in 1111 12 27");
-    }
-
-    #[test]
-    fn not_luhn_or_not_a_card_stays() {
-        // Fails Luhn.
-        assert_eq!(safe("ref 4111 1111 1111 1112 ok"), "ref 4111 1111 1111 1112 ok");
-        // Luhn-valid but an invoice / order / tracking number.
-        for t in ["Invoice 4111111111111111 is paid", "order number 4111 1111 1111 1111 shipped", "tracking no. 4111111111111111"] {
-            assert_eq!(safe(t), t, "{t}");
-        }
-        // "card" after "order" wins back.
-        assert_eq!(safe("order paid with card 4111111111111111"), "order paid with card the card ending in 1111");
-    }
-
-    #[test]
-    fn pins_and_codes() {
-        assert_eq!(safe("Your PIN is 4821."), "Your PIN is on your screen.");
-        assert_eq!(safe("PIN: 4821"), "PIN: on your screen");
-        assert_eq!(safe("the pin's 0000 for now"), "the pin's on your screen for now");
-        assert_eq!(safe("The door code is 1234#"), "The door code is on your screen#");
-        assert_eq!(safe("alarm code for the studio is 7788"), "alarm code for the studio is on your screen");
-        assert_eq!(safe("Your verification code is 123 456."), "Your verification code is on your screen.");
-        assert_eq!(safe("CVV 123"), "CVV on your screen");
-        assert_eq!(safe("security code: \"A7X9\""), "security code: on your screen");
-        assert_eq!(safe("gate code is AB12CD, thanks"), "gate code is on your screen, thanks");
-    }
-
-    #[test]
-    fn codes_that_are_not_secrets_stay() {
-        for t in [
-            "Your postal code is M5V 2T6.",
-            "zip code 90210",
-            "Use promo code SAVE20 at checkout.",
-            "error code 404",
-            "Booking code AC1234 is confirmed",
-            "The code is ready for review.",
-            "I'll pin it to the top.",
-            "pin 3 notes",
-            "the code at line 42 is wrong",
-            "a 6-digit code was sent",
-            "Your PIN is on your screen.",
-        ] {
-            assert_eq!(safe(t), t, "{t}");
+    fn every_shared_must_redact_case() {
+        let c = cases();
+        let list = c["redact"].as_array().unwrap();
+        assert!(list.len() > 40);
+        for pair in list {
+            let (input, out) = (pair[0].as_str().unwrap(), pair[1].as_str().unwrap());
+            assert_eq!(speech_safe(input), out, "{input}");
+            assert_eq!(speech_safe(out), out, "idempotent: {out}");
         }
     }
 
     #[test]
-    fn passwords() {
-        assert_eq!(safe("The Wi-Fi password is hunter22."), "The Wi-Fi password is on your screen.");
-        assert_eq!(safe("password: swordfish"), "password: on your screen");
-        assert_eq!(safe("Your Netflix password is Tr0ub4dor&3"), "Your Netflix password is on your screen");
-        assert_eq!(safe("password for Netflix is 'correct horse'"), "password for Netflix is on your screen");
-        assert_eq!(safe("the password is swordfish"), "the password is on your screen");
-        assert_eq!(safe("password Xy9!pass"), "password on your screen");
-        for t in [
-            "Your password expires soon.",
-            "The password is wrong.",
-            "your password is expired",
-            "Use the password manager.",
-            "password reset sent",
-            "a password expires soon",
-            "Your password is on your screen.",
-        ] {
-            assert_eq!(safe(t), t, "{t}");
-        }
-    }
-
-    #[test]
-    fn ids() {
-        assert_eq!(safe("Your passport number is AB1234567."), "Your passport number is on your screen.");
-        assert_eq!(safe("licence: A1234-56789-01234"), "licence: on your screen");
-        assert_eq!(safe("Health card 1234 567 890 AB, version ok"), "Health card on your screen, version ok");
-        assert_eq!(safe("My SIN is 046 454 286"), "My SIN is on your screen");
-        assert_eq!(safe("SSN: 123-45-6789"), "SSN: on your screen");
-        // Bare shapes, no keyword.
-        assert_eq!(safe("It's 123-45-6789."), "It's the number on your screen.");
-        assert_eq!(safe("use 046 454 286 there"), "use the number on your screen there");
-        assert_eq!(safe("the licence A1234 56789 01234"), "the licence on your screen");
-        assert_eq!(safe("number A1234-56789-01234 ok"), "number the number on your screen ok");
-        // Not ID numbers.
-        for t in ["Your passport expires in 2027.", "licence class G2", "a sin to waste it", "Booking ID 55821 is set", "123 456 789 is not valid Luhn"] {
-            assert_eq!(safe(t), t, "{t}");
-        }
-    }
-
-    #[test]
-    fn accounts() {
-        assert_eq!(safe("Your chequing account number is 1234567."), "Your chequing account number is the one ending in 4567.");
-        assert_eq!(safe("acct #00123-456789"), "acct #the one ending in 6789");
-        assert_eq!(safe("IBAN GB82 WEST 1234 5698 7654 32"), "IBAN the one ending in 5432");
-        assert_eq!(safe("account 3 of 5 is done"), "account 3 of 5 is done");
-        assert_eq!(safe("Your savings are $12,345.67."), "Your savings are $12,345.67.");
-        assert_eq!(safe("account balance is 12345"), "account balance is 12345");
-    }
-
-    #[test]
-    fn everyday_numbers_are_spoken_as_is() {
-        for t in [
-            "Call me at 416-555-1234 or (647) 555-9876.",
-            "My number is +1 416 555 1234.",
-            "Toll free 1-800-555-0199.",
-            "Two numbers: 416 555 1234 416 555 9876",
-            "The shoot is at 10:30 AM on 2026-11-30.",
-            "Friday, November 27 at 3 pm",
-            "It costs $1,299.99, or 1299 dollars.",
-            "Invoice INV-2026-00042 for $850 is due 12/15/2026.",
-            "Invoice 2026000123 was sent.",
-            "Flight AC 123 leaves from gate C32.",
-            "Order #1234567890123 shipped.",
-            "We have 1234 5678 views.",
-        ] {
-            assert_eq!(safe(t), t, "{t}");
+    fn every_shared_must_keep_case() {
+        let c = cases();
+        let list = c["keep"].as_array().unwrap();
+        assert!(list.len() > 40);
+        for t in list {
+            let t = t.as_str().unwrap();
+            assert_eq!(speech_safe(t), t, "{t}");
         }
     }
 
     #[test]
     fn idempotent_and_kinds_only() {
-        let once = safe("PIN 4821, card 4111 1111 1111 1111, SSN 123-45-6789, password: hunter2, account 9876543");
-        assert_eq!(safe(&once), once);
+        let once = speech_safe("PIN 4821, card 4111 1111 1111 1111, SSN 123-45-6789, password: hunter2, account 9876543");
+        assert_eq!(speech_safe(&once), once);
+        for secret in ["4821", "4111 1111", "6789", "hunter2", "9876543"] {
+            assert!(!once.contains(secret), "{secret} in {once}");
+        }
         let (_, kinds) = speech_redact("PIN 4821 and 4111111111111111");
         assert_eq!(kinds, vec!["card", "pin/code"]);
         assert!(speech_redact("hello Nic").1.is_empty());

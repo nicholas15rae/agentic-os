@@ -365,6 +365,18 @@ pub async fn synthesize(state: &DispatchState, p: &Provider, text: &str, voice_i
     Ok(bytes)
 }
 
+/// What ElevenLabs may hear of a line and its stitching context. Honesty fix 6 (`tts_clean`): no
+/// emoji or markdown. Then the sensitive data rule, always on whatever `tts_clean` says: card /
+/// ID / account numbers, PINs and passwords never reach ElevenLabs (it reads past markdown itself).
+fn spoken_texts(tts_clean: bool, text: &str, previous_text: Option<&str>) -> (String, Option<String>) {
+    let (text, previous_text) = if tts_clean {
+        (super::honesty::speech_clean(text), previous_text.map(super::honesty::speech_clean).filter(|t| !t.is_empty()))
+    } else {
+        (text.to_string(), previous_text.map(String::from))
+    };
+    (super::speech_guard::speech_safe(&text), previous_text.map(|t| super::speech_guard::speech_safe(&t)))
+}
+
 /// Streams one sentence in `format`: `on_chunk` gets each piece as ElevenLabs sends it (return
 /// false to stop reading). Same lane, key, voice check, request and errors as `synthesize`; an
 /// error before the first chunk carries the status, so the caller's breaker sees it. Returns the
@@ -380,15 +392,7 @@ pub async fn synthesize_as(state: &DispatchState, p: &Provider, text: &str, voic
     let (key, _) = api_key(state, p);
     let key = key.ok_or_else(|| ElevenError::local(format!("no ElevenLabs key — set {ENV_KEY} or run the ElevenLabs onboarding")))?;
     let model = model_override.filter(|m| !m.is_empty()).unwrap_or_else(|| if p.model.is_empty() || p.model == "-" { "eleven_v4" } else { p.model.as_str() });
-    // Honesty fix 6: no emoji or markdown ever reaches ElevenLabs (the stitching context too).
-    let (text, previous_text) = if super::honesty::current(state).tts_clean {
-        (super::honesty::speech_clean(text), previous_text.map(super::honesty::speech_clean).filter(|t| !t.is_empty()))
-    } else {
-        (text.to_string(), previous_text.map(String::from))
-    };
-    // Sensitive data rule (always on, no switch): card / ID / account numbers, PINs and
-    // passwords never reach ElevenLabs, the stitching context included.
-    let (text, previous_text) = (super::speech_guard::speech_safe(&text), previous_text.map(|t| super::speech_guard::speech_safe(&t)));
+    let (text, previous_text) = spoken_texts(super::honesty::current(state).tts_clean, text, previous_text);
     if text.trim().is_empty() {
         return Err(ElevenError::local("nothing to say once emoji and markdown were removed"));
     }
@@ -442,6 +446,30 @@ mod format_tests {
             assert_eq!(mb, pb, "{model}: same body");
             assert_eq!(mq.replace(MP3_FORMAT, PCM_FORMAT), pq, "{model}");
             assert!(pq.starts_with("output_format=pcm_24000"));
+        }
+    }
+
+    /// Sensitive data rule: the JSON body `synthesize_as` sends (tts_synthesize's MP3 and
+    /// tts_stream's PCM alike) never carries a card number or PIN, in the line or in
+    /// previous_text, with the honesty `tts_clean` switch on or off.
+    #[test]
+    fn the_body_never_carries_a_secret() {
+        let line = "Your **PIN:** `4821` and the Visa is 4111 1111 1111 1111. Call 416-555-1234.";
+        let before = "I paid the invoice with 5555 5555 5555 4444, PIN for the front door is 7788.";
+        for tts_clean in [true, false] {
+            let (text, prev) = spoken_texts(tts_clean, line, Some(before));
+            assert_eq!(prev.as_deref(), Some("I paid the invoice with the card ending in 4444, PIN for the front door is on your screen."));
+            let model = ["eleven_turbo_v2_5", "eleven_flash_v2_5", "eleven_v4_turbo"].into_iter().find(|m| supports_stitching(m)).expect("a stitching model");
+            for format in [MP3_FORMAT, PCM_FORMAT] {
+                let (_, body) = tts_request_as(format, model, &text, Some("en"), prev.as_deref(), None);
+                assert!(body["previous_text"].is_string(), "previous_text is sent: {body}");
+                let sent = body.to_string();
+                for secret in ["4821", "4111 1111", "5555 5555", "7788"] {
+                    assert!(!sent.contains(secret), "tts_clean={tts_clean} {format}: {secret} in {sent}");
+                }
+                assert!(sent.contains("the card ending in 1111") && sent.contains("the card ending in 4444"), "{sent}");
+                assert!(sent.contains("416-555-1234"), "phone numbers are spoken: {sent}");
+            }
         }
     }
 }

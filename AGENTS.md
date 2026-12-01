@@ -384,6 +384,11 @@ When you (an AI agent) are dropped into this directory for the first time:
 7. **Route tasks** according to the Agent Responsibilities table above
 8. **After each task**: update `learnings.md`, append to `audit/audit.log`, update cost tracking
 
+### Upstream is off limits (every agent)
+- `origin` (and `fork`) = Nic's fork, `nicholas15rae/agentic-os`. That's the only place you push or open PRs. `gh repo set-default` points at it.
+- `upstream` = `modimihir07/agentic-os`, someone else's repo. Its push URL is set to `no-push`. **Never push to it, open or comment on a PR or issue there, or change its remote settings without Nic's OK in chat**, for that one action. Fetching from it is fine.
+- Before any `gh pr create`, check the target is `nicholas15rae/agentic-os` (`--repo nicholas15rae/agentic-os`).
+
 ### STATUS.md (every agent, every commit or merge)
 - `STATUS.md` in the repo root is the one status page across all sessions and branches.
 - After each commit or merge, update its Done / In progress / Waiting on you / Not started / Test results sections in your worktree. Short and plain. Commit it with your work.

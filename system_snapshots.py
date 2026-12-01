@@ -562,7 +562,9 @@ def connector_states(services: list[dict], providers: dict, droplet: dict, netbi
     out["ibkr"] = (ibkr.get("state", "unknown"), ibkr.get("detail", ""))
     out["netbird"] = (netbird.get("state", "unknown"), netbird.get("detail", ""))
     eng = models.get("engine") or {}
-    llm = [s for s in services if s["kind"] in ("llm", "lmstudio", "openai") or s["id"] in ("lmstudio", "bionic")]
+    # Tony's local model server: providers.json policy.primaryLocal (Rust `policy.primary_local`), else every local chat server.
+    primary = str((providers.get("policy") or {}).get("primaryLocal") or "lmstudio")
+    llm = [s for s in services if s["id"] == primary] or [s for s in services if s["kind"] == "local"]
     if eng.get("enabled"):
         h = eng.get("health")
         out["engine"] = ("up" if h == "ok" else "partial" if h == "loading" else "down", f"built-in engine {h or 'unknown'}" + (f", {eng['model']}" if eng.get("model") else ""))

@@ -20,11 +20,11 @@ import system_snapshots as ss  # noqa: E402
 SECRET = "sk_live_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6"
 PROVIDERS = {
     "providers": [
-        {"id": "lmstudio", "label": "Bionic", "kind": "llm", "baseUrl": "http://127.0.0.1:1234/v1"},
+        {"id": "lmstudio", "label": "Bionic", "kind": "local", "baseUrl": "http://127.0.0.1:1234/v1"},
         {"id": "whisper", "label": "Whisper", "kind": "stt", "engine": "whispercpp", "baseUrl": "http://127.0.0.1:8178/inference"},
         {"id": "n8n", "label": "n8n", "kind": "n8n", "baseUrl": "http://127.0.0.1:5678"},
         {"id": "eleven", "label": "ElevenLabs", "kind": "tts", "engine": "elevenlabs", "baseUrl": "https://api.elevenlabs.io/v1", "needsKey": True},
-        {"id": "droplet", "label": "Droplet", "kind": "llm", "baseUrl": "http://100.84.1.2:8000/v1"},
+        {"id": "droplet", "label": "Droplet", "kind": "cloud", "baseUrl": "http://100.84.1.2:8000/v1"},
     ]
 }
 OS_ON = {"droplet": {"enabled": True, "modelUrl": "http://100.84.1.2:8000/v1"}, "privacy": {"killSwitch": False}}

@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Ear, Loader2, Trash2 } from "lucide-react";
 import { Chip } from "@/components/ui";
-import { requestMicEnabled } from "@/features/voice/mic-gate";
+import { requestMicEnabled, useMic } from "@/features/voice/mic-gate";
 import { langApi } from "./api";
 import { speak } from "./audio";
 import { useRecorder } from "./audio";
@@ -61,6 +61,11 @@ export function TranslateView({ compact = false }: { compact?: boolean }) {
   const [text, setText] = useState("");
   const [heard, setHeard] = useState<string | null>(null);
   const [micLocked, setMicLocked] = useState(false);
+  // Unlocked anywhere (the Mic pill, the Mic switch, this card's button): the warning goes.
+  const micOn = useMic((s) => s.enabled);
+  useEffect(() => {
+    if (micOn) setMicLocked(false);
+  }, [micOn]);
   const busy = phase !== null;
   const targetName = langName(target);
   const unsaved = feed.filter((f) => !f.savedId).length;

@@ -7,7 +7,8 @@ import { pillLabel, pillSubtitle, pressIsStop, type PillLabel } from "@/features
 import { JUST_LISTENING_LABEL } from "@/features/voice/just-listen";
 import { useModes } from "@/features/modes/modes-store";
 import { statusWithMode } from "@/widgets/mantra/mantra-lines";
-import { pillTap } from "@/features/voice/voice-launch";
+import { lockMicFromPill, pillSingleTap, pillTap } from "@/features/voice/voice-launch";
+import { createPillTaps, type PillTaps } from "@/features/voice/pill-taps";
 import { MicLockBadgeView, useMicIndicator } from "@/features/voice/MicLockBadge";
 import { isMicOff, type MicIndicator } from "@/features/voice/mic-indicator";
 import { DRAG_THRESHOLD, isDragNotTap } from "@/features/voice/bubble";
@@ -18,8 +19,10 @@ import { safety } from "@/lib/safety";
 /**
  * The top-left status pill (UI Phase 1 item 3), on every page of the main app.
  *
- *   Tap         exactly an orb tap (talk / finish / stop Tony), after bringing a closed bubble back.
- *               A locked mic still needs the normal unlock: the tap only toasts, unless it stops Tony.
+ *   Tap         Tony busy: the stop, at once (never delayed). Tony resting: after the ~250 ms
+ *               double-tap window, a locked mic unlocks (the Mic switch's own path, no listen
+ *               yet); an unlocked one is an orb tap (talk), after bringing a closed bubble back.
+ *   Double-tap  locks the mic off, from any state (a busy first tap has already stopped Tony).
  *   Long-press  ~500 ms: Settings → Voice & Triggers. It never touches the mic, and the click that
  *               follows it is swallowed. Moving the finger cancels it. Only while Tony rests
  *               (idle / error): while he is busy a press of any length is the tap (the stop).
@@ -30,12 +33,14 @@ import { safety } from "@/lib/safety";
 
 export const LONG_PRESS_MS = 500;
 
-export type PressResult = "tap" | "long" | "none";
+/** "late": a stop press released after Tony went to rest. Nothing to stop and never a talk, but
+ * it can still be the second tap of a double-tap (the lock). */
+export type PressResult = "tap" | "long" | "late" | "none";
 
 export interface LongPress {
   down: (x: number, y: number) => void;
   move: (x: number, y: number) => void;
-  /** The gesture ended: a tap, a long-press that already fired, or nothing (moved / cancelled). */
+  /** The gesture ended: a tap, a long-press that already fired, a late stop press, or nothing (moved / cancelled). */
   up: () => PressResult;
   cancel: () => void;
   /** Is the press in progress armed for a long-press (Tony at rest)? A stop press is not. */
@@ -47,7 +52,8 @@ export interface LongPress {
  * `canArm` is read on each press, and again on each move and at the timer: when it says no (Tony
  * busy, the press is a stop), the press never arms (or disarms), is not cancelled by movement, and a
  * press of any length is a tap on release. A press that was a stop but finds Tony at rest again on
- * release is nothing: there is no longer anything to stop, and it must never open the mic.
+ * release is "late": there is no longer anything to stop, and it must never open the mic (it may
+ * only complete a double-tap).
  */
 export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = DRAG_THRESHOLD, canArm = () => true }: { onLongPress: () => void; ms?: number; tolerance?: number; canArm?: () => boolean }): LongPress {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -94,7 +100,7 @@ export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = D
       clear();
       let r: PressResult = fired ? "long" : start ? "tap" : "none";
       // A stop press released with Tony at rest again: nothing to stop, and never a talk.
-      if (r === "tap" && stopPress && canArm()) r = "none";
+      if (r === "tap" && stopPress && canArm()) r = "late";
       start = null;
       fired = false;
       armed = false;
@@ -117,6 +123,11 @@ export function createLongPress({ onLongPress, ms = LONG_PRESS_MS, tolerance = D
  * while he is busy any press is the tap (the stop). StatusPill uses exactly this (and so do the tests).
  */
 export const createPillPress = (): LongPress => createLongPress({ onLongPress: openVoiceSettings, canArm: () => !pressIsStop(useVoice.getState().state) });
+
+/** The pill's tap sequencer: a busy tap stops at once, a resting one waits for a double-tap.
+ * StatusPill uses exactly this (and so do the tests). */
+export const createPillTapper = (): PillTaps =>
+  createPillTaps({ isBusy: () => pressIsStop(useVoice.getState().state), onStop: pillTap, onSingle: pillSingleTap, onDouble: lockMicFromPill });
 
 /** The long-press: open Settings on the Voice & Triggers tab. */
 export function openVoiceSettings(): void {
@@ -144,8 +155,8 @@ export function StatusPillView({ callsign, subtitle, label, mic, dotClass, name,
       {...handlers}
       type="button"
       data-status-pill
-      aria-label={`${label}. Tap to talk to ${name} or stop. Hold for voice settings.`}
-      title={`${label} · tap to talk or stop · hold for voice settings`}
+      aria-label={`${label}. ${off ? "Tap to unlock the mic" : `Tap to talk to ${name} or stop`}. Double-tap to lock the mic. Hold for voice settings.`}
+      title={`${label} · ${off ? "tap to unlock the mic" : "tap to talk or stop"} · double-tap to lock · hold for voice settings`}
       style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none", touchAction: "manipulation" }}
       className="glass-thin flex h-11 min-h-11 min-w-0 shrink items-center overflow-hidden gap-3 rounded-full px-4 text-left transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] max-sm:gap-1 max-sm:px-2"
     >
@@ -179,10 +190,18 @@ export function StatusPill() {
   const press = useRef<LongPress | null>(null);
   // While Tony is busy the pill is a stop: no long-press arms, any press is the tap on release.
   press.current ??= createPillPress();
+  const taps = useRef<PillTaps | null>(null);
+  taps.current ??= createPillTapper();
 
   // While this pill is on screen, a closed bubble may unmount (the pill is then Tony's stop).
   useEffect(() => useBubble.getState().pillMounted(), []);
-  useEffect(() => () => press.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      press.current?.cancel();
+      taps.current?.cancel();
+    },
+    [],
+  );
 
   // Android's long-press text selection and callout: a non-passive touchstart (React's own is passive).
   useEffect(() => {
@@ -205,21 +224,33 @@ export function StatusPill() {
         /* not capturable (synthetic pointer): the press still works */
       }
       press.current?.down(e.clientX, e.clientY);
+      taps.current?.press();
     },
     onPointerMove: (e) => press.current?.move(e.clientX, e.clientY),
     onPointerUp: () => {
-      if (press.current?.up() === "tap") pillTap();
+      const r = press.current?.up();
+      if (r === "tap") taps.current?.tap();
+      else if (r === "late") taps.current?.lateTap();
+      // A long-press opened Settings: a single tap still waiting must not follow it.
+      else if (r === "long") taps.current?.cancel();
+      else taps.current?.drop();
     },
-    onPointerCancel: () => press.current?.cancel(),
+    onPointerCancel: () => {
+      press.current?.cancel();
+      taps.current?.drop();
+    },
     // Leaving cancels only an armed long-press; a stop press is never dropped.
     onPointerLeave: () => {
       if (press.current?.isArmed()) press.current.cancel();
     },
     onContextMenu: (e) => e.preventDefault(),
     // Pointer taps are handled on pointerup (touch never sends a click here); a keyboard
-    // Enter / Space click (detail 0) is a tap. A click after a long-press is swallowed.
+    // Enter / Space click (detail 0) is a tap, with no double-tap wait: the stop while Tony is
+    // busy, else the single tap (unlock / talk). A click after a long-press is swallowed.
     onClick: (e) => {
-      if (e.detail === 0) pillTap();
+      if (e.detail !== 0) return;
+      if (pressIsStop(useVoice.getState().state)) pillTap();
+      else pillSingleTap();
     },
   };
 

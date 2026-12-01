@@ -73,3 +73,11 @@ export function sanitizeFloats(s: PagesState, isLocked: IsLocked): PagesState {
 export function frontWindow<T extends { z: number }>(ws: T[]): T | null {
   return ws.reduce<T | null>((a, b) => (!a || b.z > a.z ? b : a), null);
 }
+
+/**
+ * A desktop widget window's z-index: 71 and up by stacking order, capped at 84 so a window never
+ * reaches the ConfirmCard (z-90) or the Toasts (z-95), however many are open (lib/layers.test.ts). Pure.
+ */
+export const WINDOW_Z_BASE = 70;
+export const WINDOW_Z_MAX = 84;
+export const windowZ = (z: number): number => WINDOW_Z_BASE + Math.min(WINDOW_Z_MAX - WINDOW_Z_BASE, Math.max(1, Math.floor(Number.isFinite(z) ? z : 1)));

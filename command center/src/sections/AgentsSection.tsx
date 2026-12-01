@@ -2,9 +2,11 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { panelShown, revealPanel } from "@/core/widgets/reveal";
 import { createPortal } from "react-dom";
 import { LayoutSurface } from "@/core/widgets/LayoutSurface";
+import { ScrollZone } from "@/core/widgets/ScrollZone";
 import { AGENTS_SURFACE, useAgentsLayout } from "./agents/panels";
 import { ChevronDown, ChevronRight, Library, Loader2, Snowflake, Trash2, X } from "lucide-react";
-import { isTauri } from "@/lib/platform";
+import { isDesktopApp } from "@/lib/platform";
+import { useOverlay } from "@/stores/overlays";
 import { SUB_AGENTS, type AgentRole } from "@/features/dispatcher/agents";
 import { THREADS, useVoice, type ThreadId } from "@/features/voice/voice-store";
 import { CommandInput, MicButton, Transcript } from "@/features/voice/VoiceParts";
@@ -57,6 +59,8 @@ export function AgentsSection() {
 /** The thread tabs (frozen ones grouped), the routing switches, the library and Clear. */
 export function AgentThreadsBar() {
   const [drawer, setDrawer] = useState(false);
+  // Android back closes the library drawer.
+  useOverlay(drawer, () => setDrawer(false), "agents-library");
   const { thread, n, name, label } = useThreads();
   const setThread = useVoice((s) => s.setActiveThread);
   const clear = useVoice((s) => s.clear);
@@ -121,7 +125,7 @@ export function AgentThreadsBar() {
           <AgentConversationToggle />
           <HelpDeskButton thread={thread} />
         </div>
-        {isTauri() && (
+        {isDesktopApp() && (
           <button onClick={() => setDrawer(true)} className="flex h-9 items-center gap-1.5 rounded-full border border-white/10 px-3 fs-13 text-ink-2 hover:text-ink" title="Skills & MCP library">
             <Library size={13} /> Skills & MCP
           </button>
@@ -160,7 +164,8 @@ export function AgentChat() {
   const hasReports = thread !== "auto" && !reportsPanel && inbox.some((m) => m.agent === thread);
   return (
     <div className="glass-chat flex h-full min-h-0 flex-col r-20">
-      <div className="min-h-0 flex-1 overflow-y-auto p-5" data-no-hold>
+      {/* Phone: the log scrolls only after a tap, so a thumb drag over it scrolls the page (ScrollZone). */}
+      <ScrollZone className="min-h-0 flex-1 p-5" data-no-hold label="Conversation">
         {hasReports && (
           <div className="mb-4">
             <AgentInbox agent={thread} compact />
@@ -182,7 +187,7 @@ export function AgentChat() {
             <Loader2 size={13} className="animate-spin" /> {state === "transcribing" ? "transcribing…" : "dispatching…"}
           </p>
         )}
-      </div>
+      </ScrollZone>
       <div className="flex items-center gap-2 border-t border-white/5 p-3">
         <MicButton size={40} />
         <div className="flex-1">

@@ -28,6 +28,8 @@ describe("Comms on the shared layout", () => {
     const desktopOnly = COMMS_PANELS.filter((p) => p.platforms?.length === 1 && p.platforms[0] === "desktop").map((p) => p.id);
     expect(desktopOnly.sort()).toEqual(["cm-agents", "cm-whatsapp"]);
     expect(COMMS_DEFAULT_WEB.some((i) => desktopOnly.includes(i.widgetId))).toBe(false);
+    // The Android app neither: WhatsApp is the desktop's MCP bridge.
+    expect(COMMS_DEFAULT_ANDROID.some((i) => desktopOnly.includes(i.widgetId))).toBe(false);
     // Every panel is in the desktop template.
     expect(COMMS_PANELS.every((p) => COMMS_DEFAULT_DESKTOP.some((i) => i.widgetId === p.id))).toBe(true);
   });

@@ -325,7 +325,7 @@ export function TopBarClock() {
       {alarms.open &&
         alarms.pos &&
         createPortal(
-          <div ref={alarms.popRef} className="fixed z-40" style={{ top: alarms.pos.top, left: alarms.pos.left, width: alarms.width }}>
+          <div ref={alarms.popRef} className="fixed z-[45]" style={{ top: alarms.pos.top, left: alarms.pos.left, width: alarms.width }}>
             <div role="dialog" aria-label="Alarms & key dates" className={`${POPOVER_CARD} px-3 pt-3`}>
               <Suspense fallback={<p className="p-3 font-mono text-xs text-ink-3">loading…</p>}>
                 <RemindersPanel variant="popover" onDone={() => alarms.setOpen(false)} />
@@ -337,7 +337,7 @@ export function TopBarClock() {
       {fx.open &&
         fx.pos &&
         createPortal(
-          <div ref={fx.popRef} className="fixed z-40" style={{ top: fx.pos.top, left: fx.pos.left, width: fx.width }}>
+          <div ref={fx.popRef} className="fixed z-[45]" style={{ top: fx.pos.top, left: fx.pos.left, width: fx.width }}>
             <div role="dialog" aria-label="Weather effects" className={POPOVER_CARD}>
               <EffectsPopoverView
                 effects={effects}

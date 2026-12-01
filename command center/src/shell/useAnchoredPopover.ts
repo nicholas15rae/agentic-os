@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVoice } from "@/features/voice/voice-store";
+import { useOverlay } from "@/stores/overlays";
 import type { AnchoredPopover } from "./TopBarClock.contract";
 
 // Contract: ./TopBarClock.contract.ts (LOCKED 2026-11-26) — AnchoredPopover / UseAnchoredPopover / PopoverPosition.
 // Extracted from features/modes/ModePill.tsx (its behaviour is unchanged): a trigger-anchored popover,
-// portaled by the caller to <body> at z-40 (under the VoiceHUD z-50, the modals z-75…z-85, the ConfirmCard
+// portaled by the caller to <body> at z-45 (over the phone's bottom bar z-40; under the VoiceHUD z-50, the modals z-75…z-85, the ConfirmCard
 // z-90 and the Toasts z-95), position:fixed under the trigger.
 
 /** ModePill's width, and popoverPosition's default (mode-pill.test.ts pins it). */
@@ -39,6 +40,8 @@ export function useAnchoredPopover(width: number): AnchoredPopover {
   const [w, setW] = useState(() => (typeof window === "undefined" ? width : clampPopoverWidth(width, window.innerWidth)));
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  // Android back closes it (lib/android-back.ts); a pending confirmation card still comes first.
+  useOverlay(open, () => setOpen(false), "popover");
 
   useLayoutEffect(() => {
     if (!open) return;

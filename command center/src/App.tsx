@@ -42,6 +42,7 @@ import { useVoice } from "@/features/voice/voice-store";
 import { isOverLock, startQuickWatch, useQuick } from "@/features/quick/quick-store";
 import { QuickMode } from "@/features/quick/QuickMode";
 import { useQuickLaunch } from "@/features/quick/useQuickLaunch";
+import { installAppBack } from "@/lib/android-back-live";
 
 // Heavier tabs load on demand.
 const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.Element> | (() => React.JSX.Element)> = {
@@ -69,11 +70,15 @@ const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.E
 /**
  * Layer stack (back → front):
  *   WallpaperSlideshow (-z-10) → WeatherCanvas (-z-5) → shell + section →
- *   VoiceHUD / orb (z-50) → live characters (z-60, corners only, never on a
- *   safety control) → drawers and modals (z-75…z-85: Agents drawer,
- *   Intake / settings modals z-80, Play Place full screen z-85) →
+ *   page dots / phone bottom bar / More sheet (z-30…z-40) → top-bar popovers
+ *   (clock alarms, effects, mode pill) and the page list (z-45) →
+ *   VoiceHUD / orb (z-50) → live characters and the quick switcher (z-60,
+ *   corners only, never on a safety control) → widget windows (z-71…z-84) →
+ *   drawers and modals (z-75…z-85: Agents drawer, Intake / settings modals
+ *   z-80, Play Place full screen and the Gateway quick look z-85) →
  *   ConfirmCard (z-90) → Toasts (z-95)
- * The ConfirmCard sits above every modal because a modal can raise one (the
+ * Only the ConfirmCard and the Toasts may sit at z-90 or above. The ConfirmCard
+ * sits above every modal and popover because a modal can raise one (the
  * Brainstorm intake's "Dispatch to Play Place" does): a card under its own
  * modal can't be clicked and times out. src/lib/layers.test.ts pins this.
  * The HUD, scheduler and confirmation gate live outside the section switch,
@@ -127,6 +132,9 @@ function MainApp() {
   useEffect(() => (isDesktopApp() ? installUiPush() : installUiPull()), []);
   useKillSwitchHotkey(); // Ctrl+Shift+X: trading E-stop from any section
   useQuickLaunch(); // lock-screen quick launch: settings to Android, the lock-screen token, a waiting private ask
+  // Android back stays in the app (overlay → sub-page → previous section → "press back again" on home).
+  // MainApp is unmounted while the quick screen is over the lock screen, so back is never handled behind it.
+  useEffect(installAppBack, []);
   useEffect(installSpotifyReauthNotice, []); // toast when Rust opens a Spotify consent tab by itself
   useEffect(bootOps, []); // business registry + review-digest badge
   useEffect(installPageLinks, []); // page presets: a page ↔ Tony's mode, a page's own wallpaper

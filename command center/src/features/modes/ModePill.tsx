@@ -14,7 +14,7 @@ import { POPOVER_CARD, POPOVER_W, useAnchoredPopover } from "@/shell/useAnchored
  * Mode Panel in a popover, (b) the one-tap novelty switch (it replaces the old standalone
  * GabagoolPill in the top bar and still never changes the work mode).
  *
- * The popover is portaled to <body> at z-40 (below the VoiceHUD z-50, the modals z-75…z-85, the ConfirmCard z-90 and the Toasts z-95),
+ * The popover is portaled to <body> at z-45 (over the phone's bottom bar z-40, below the VoiceHUD z-50, the modals z-75…z-85, the ConfirmCard z-90 and the Toasts z-95),
  * position:fixed under the trigger, with an opaque panel and no backdrop filter: it sits over
  * the System Map's WebGL canvas, where a backdrop filter breaks compositing.
  * Open/position/dismiss live in the shared shell/useAnchoredPopover hook (same behaviour).
@@ -100,7 +100,7 @@ export function ModePill() {
       {open &&
         pos &&
         createPortal(
-          <div ref={pop} className="fixed z-40" style={{ top: pos.top, left: pos.left, width }}>
+          <div ref={pop} className="fixed z-[45]" style={{ top: pos.top, left: pos.left, width }}>
             <div role="dialog" aria-label="Tony mode" className={POPOVER_CARD}>
               <ModePanel size={{ w: 3, h: 4 }} onDone={() => setOpen(false)} />
             </div>

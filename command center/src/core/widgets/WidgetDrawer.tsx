@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FlaskConical, Plus, Search, X } from "lucide-react";
 import { availableWidgets } from "./registry";
 import { categoryOf, groupItems, type DrawerItem } from "./drawer";
+import { useOverlay } from "@/stores/overlays";
 
 export interface PromotedItem {
   buildId: string;
@@ -16,6 +17,8 @@ export interface PromotedItem {
 export function WidgetDrawer({ promoted, onAdd, onClose, surface = "home", exclude = [] }: { promoted: readonly PromotedItem[]; onAdd: (widgetId: string, title: string, config?: Record<string, unknown>) => void; onClose: () => void; surface?: string; exclude?: readonly string[] }) {
   const [q, setQ] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  // Android back closes the drawer.
+  useOverlay(true, onClose, "widget-drawer");
   useEffect(() => input.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();

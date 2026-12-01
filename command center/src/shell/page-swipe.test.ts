@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifySwipe, stepPage } from "./page-swipe";
+import { classifySwipe, stepPage, swipeAllowedFrom } from "./page-swipe";
 
 const at = (x: number, y = 400, t = 0) => ({ x, y, t });
 
@@ -17,6 +17,15 @@ describe("phone page swipes", () => {
 
   it("a swipe in from the right edge opens the page list", () => {
     expect(classifySwipe(at(370), at(250, 400, 150), 375)).toBe("edge");
+  });
+
+  it("a touch on Tony's bubble (or inside it) is never a page swipe", () => {
+    const el = (attrs: Record<string, string>, parent: Element | null = null) =>
+      ({ tagName: "DIV", isContentEditable: false, parentElement: parent, hasAttribute: (a: string) => a in attrs, getAttribute: (a: string) => attrs[a] ?? null }) as unknown as Element;
+    const bubble = el({ "data-voice-bubble": "" });
+    expect(swipeAllowedFrom(bubble)).toBe(false);
+    expect(swipeAllowedFrom(el({}, bubble))).toBe(false);
+    expect(swipeAllowedFrom(el({}))).toBe(true);
   });
 
   it("steps without wrapping", () => {

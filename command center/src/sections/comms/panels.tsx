@@ -3,8 +3,11 @@ import { BookUser, Cable, Grid3x3, Inbox, MessageSquare, MessagesSquare, PhoneIn
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
-import { isTauri, type UiPlatform } from "@/lib/platform";
+import { type UiPlatform } from "@/lib/platform";
 import { isDesktopApp } from "@/stores/settings";
+
+/** The chat panel's height in the phone column (the same as Agents and the System Map trace). */
+const CHAT_COMPACT_HEIGHT = "max(320px, 55dvh)";
 
 /**
  * Comms on the shared layout system (AGENTS.md, "Everything Is Customizable"): the old tabs
@@ -33,7 +36,8 @@ const mod = () => import("@/sections/CommsSection");
 
 export const COMMS_PANELS: WidgetDefinition[] = [
   panel("cm-threads", "Conversations", "Texts and WhatsApp threads: search, unread counts; pick one to open it.", MessageSquare, async () => (await mod()).CommsThreads, { w: 4, h: 5 }, 1),
-  { ...panel("cm-chat", "Conversation", "The open conversation: messages, reply box, Instant Send, call, add to the phone book.", MessagesSquare, async () => (await mod()).CommsChat, { w: 5, h: 5 }, 2), compactHeight: "calc(100dvh - 15rem)" },
+  // Phone: tall enough to read, short enough that the page still scrolls past it (UI redesign Phase 1).
+  { ...panel("cm-chat", "Conversation", "The open conversation: messages, reply box, Instant Send, call, add to the phone book.", MessagesSquare, async () => (await mod()).CommsChat, { w: 5, h: 5 }, 2), compactHeight: CHAT_COMPACT_HEIGHT },
   panel("cm-agents", "Agent reports", "Reports from your agents when a background job finishes, unread first.", Inbox, async () => {
     const [{ CommsAgentReports }, { unreadCount, useAgentInbox }] = await Promise.all([mod(), import("@/features/comms/agent-inbox")]);
     return function AgentReportsPanel({ display, setBadge }: WidgetProps) {
@@ -72,8 +76,11 @@ export const COMMS_DEFAULT_WEB: WidgetInstance[] = [
   { instanceId: "phonebook", widgetId: "cm-phonebook", col: 7, row: 6, w: 3, h: 3, config: {} },
   { instanceId: "bridge", widgetId: "cm-bridge", col: 10, row: 6, w: 3, h: 3, config: {} },
 ];
-/** The Android app: WhatsApp yes (the old page showed it), agent reports no (desktop-only). */
-export const COMMS_DEFAULT_ANDROID: WidgetInstance[] = COMMS_DEFAULT_DESKTOP.filter((i) => i.widgetId !== "cm-agents").map((i) => (i.widgetId === "cm-bridge" ? { ...i, row: 1, h: 5 } : i));
-export const COMMS_DEFAULT = isDesktopApp() ? COMMS_DEFAULT_DESKTOP : isTauri() ? COMMS_DEFAULT_ANDROID : COMMS_DEFAULT_WEB;
+/**
+ * The Android app: the same as the browser. WhatsApp runs on the desktop's local MCP bridge and
+ * agent reports live there too, so neither is on the phone (UI redesign Phase 1 sweep).
+ */
+export const COMMS_DEFAULT_ANDROID: WidgetInstance[] = COMMS_DEFAULT_WEB;
+export const COMMS_DEFAULT = isDesktopApp() ? COMMS_DEFAULT_DESKTOP : COMMS_DEFAULT_WEB;
 
 export const useCommsLayout = surfaceStore({ surface: COMMS_SURFACE, defaults: COMMS_DEFAULT });

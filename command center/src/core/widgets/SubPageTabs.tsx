@@ -4,6 +4,7 @@ import { useSurface } from "./surface-context";
 import { isLockedWidget } from "./registry";
 import { canRemovePage } from "./locks";
 import { neighbourPage, showTabs } from "./subpages";
+import { useOverlay } from "@/stores/overlays";
 
 /**
  * UI fixes 1: a section's own pages (Comms "Calls", Comms "Business messages"…). Each page has its
@@ -19,6 +20,8 @@ export function SubPageTabs({ label }: { label?: string }) {
   const editing = useL((s) => s.editing);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
+  // Android back ends a rename (the name typed so far is dropped, like Esc).
+  useOverlay(!!renaming, () => setRenaming(null), "subpage-rename");
 
   useEffect(() => {
     if (!armed) return;

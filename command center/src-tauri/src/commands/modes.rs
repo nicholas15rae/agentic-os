@@ -108,6 +108,21 @@ pub struct ModesFile {
     pub version: u32,
     pub active_mode_id: String,
     pub modes: Vec<TonyMode>,
+    /// Blank duplicates the load-time cleanup removed (`ModesFile::dedupe_blank`), kept whole as
+    /// the backup. Never shown as modes; an older build ignores (and drops) the field, so a
+    /// `modes.json.bak-dedupe-*` copy of the file is written beside it too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_duplicates: Vec<RemovedMode>,
+}
+
+/// One mode `dedupe_blank` removed, and the same-named mode it was merged into.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RemovedMode {
+    pub mode: TonyMode,
+    pub merged_into: String,
+    /// Unix seconds.
+    #[serde(default)]
+    pub removed_at: u64,
 }
 
 /// A file with no `version` is a v1 file.
@@ -121,14 +136,27 @@ pub const MODES_FILE_VERSION: u32 = 3;
 
 impl Default for ModesFile {
     fn default() -> Self {
-        Self { version: MODES_FILE_VERSION, active_mode_id: DEFAULT_MODE_ID.into(), modes: presets() }
+        Self { version: MODES_FILE_VERSION, active_mode_id: DEFAULT_MODE_ID.into(), modes: presets(), removed_duplicates: vec![] }
     }
 }
 
 /// The presets, in switcher order. Read-only (D12); `is_preset` is derived from this list.
 pub const BUILTIN_IDS: [&str; 9] = ["surface", "brainstorm", "builder", "operations", "executive", "coach", "development", "learning", "gabagool"];
-/// Preset ids added after v1: an older file's custom mode with one of these ids is renamed, not lost.
-pub const NEW_BUILTIN_IDS: [&str; 2] = ["operations", "development"];
+/// Preset ids added after v1, with the file version that introduced each: a file older than that
+/// version may hold a custom mode under the id, which is renamed, not lost. A file at or past it
+/// holds the preset itself under the id (re-seeded, never renamed).
+pub const NEW_BUILTIN_IDS: [(&str, u32); 2] = [("operations", 2), ("development", 3)];
+
+/// The file version that made `id` a preset (None: not a post-v1 preset).
+fn introduced_in(id: &str) -> Option<u32> {
+    NEW_BUILTIN_IDS.iter().find(|(x, _)| *x == id).map(|(_, v)| *v)
+}
+
+/// `m` is a copy of the preset with its id (same name and icon), not a custom mode: what a build
+/// that already knew the preset wrote, even when an older build later dropped the file's version.
+fn is_preset_row(m: &TonyMode) -> bool {
+    presets().iter().any(|p| p.id == m.id && p.icon == m.icon && p.name.eq_ignore_ascii_case(m.name.trim()))
+}
 /// The first-launch mode: `ask_before_dispatch` is today's Tier-3 behaviour (D11).
 pub const DEFAULT_MODE_ID: &str = "brainstorm";
 /// The novelty overlay (D19): toggled by the cue system, never the active work mode.
@@ -704,14 +732,21 @@ impl ModesFile {
     /// Re-seed the presets from code (D12), keep valid custom modes, repair the active id. A
     /// custom mode of an older file whose id became a preset (`NEW_BUILTIN_IDS`) is renamed to a
     /// free id and kept (the active id follows it), never silently dropped.
+    ///
+    /// Only a file older than the version that introduced the id can hold such a custom mode, and
+    /// a row shaped like the preset (its name and icon) is the preset itself. Before this rule the
+    /// v2 → v3 upgrade renamed the Operations PRESET row to `operations-3`, and a file an older
+    /// build had rewritten (version dropped) had its Operations preset renamed to `operations-2`:
+    /// the duplicate "Operations" modes (fix pass 2026-12-01 item 3).
     pub fn normalize(mut self) -> ModesFile {
-        let older = self.version < MODES_FILE_VERSION;
+        let version = self.version;
+        let removed_duplicates = std::mem::take(&mut self.removed_duplicates);
         let rows: Vec<TonyMode> = self.modes.drain(..).filter(|m| !m.is_novelty && validate_mode(m).is_ok()).collect();
         let mut modes = presets();
         let mut collided = vec![];
         for m in rows {
             if is_builtin(&m.id) {
-                if older && NEW_BUILTIN_IDS.contains(&m.id.as_str()) {
+                if introduced_in(&m.id).is_some_and(|v| version < v) && !is_preset_row(&m) {
                     collided.push(m);
                 }
             } else if !modes.iter().any(|x| x.id == m.id) {
@@ -720,14 +755,67 @@ impl ModesFile {
         }
         let mut active = self.active_mode_id;
         for m in collided {
-            let id = ModesFile { version: MODES_FILE_VERSION, active_mode_id: String::new(), modes: modes.clone() }.unique_id(&m.name);
+            let id = ModesFile { modes: modes.clone(), ..ModesFile::empty() }.unique_id(&m.name);
             if active == m.id {
                 active = id.clone();
             }
             modes.push(TonyMode { id, ..m });
         }
         let active_ok = modes.iter().any(|m| m.id == active && !m.is_novelty);
-        ModesFile { version: MODES_FILE_VERSION, active_mode_id: if active_ok { active } else { DEFAULT_MODE_ID.into() }, modes }
+        ModesFile { version: MODES_FILE_VERSION, active_mode_id: if active_ok { active } else { DEFAULT_MODE_ID.into() }, modes, removed_duplicates }
+    }
+
+    /// No modes, no active id (a scratch value for `unique_id`).
+    fn empty() -> ModesFile {
+        ModesFile { version: MODES_FILE_VERSION, active_mode_id: String::new(), modes: vec![], removed_duplicates: vec![] }
+    }
+
+    /// Load-time cleanup (fix pass 2026-12-01 item 3): drop a CUSTOM mode that is a blank
+    /// duplicate, i.e. all of:
+    ///   - another mode has the same name (trimmed, case-insensitive);
+    ///   - it has no tools or agents of its own (no switchboard overlay, or an empty one) and no
+    ///     behaviour notes;
+    ///   - nothing points to its id: not the active mode, and not in `pointed` (the ids os.json
+    ///     keys per-mode settings on, e.g. `tonyModeTools`).
+    /// The mode it duplicates (`merged_into`: the preset of that name, else the first same-named
+    /// mode with tools, else the first one) is kept. Each removed entry is kept whole in
+    /// `removed_duplicates` (the backup, in the same file), and the returned `(removed, kept)` pairs
+    /// let the webview repoint its own links (page ↔ mode, per-mode layouts, mantras). Presets are
+    /// never removed. Idempotent: a second run removes nothing.
+    pub fn dedupe_blank(&mut self, pointed: &[String]) -> Vec<(String, String)> {
+        let key = |m: &TonyMode| m.name.trim().to_lowercase();
+        let blank = |m: &TonyMode| m.prompt_modifier.trim().is_empty() && m.switchboard.as_ref().map_or(true, |b| b.agents.is_empty() && b.tools.is_empty());
+        let mut out = vec![];
+        let mut i = 0;
+        while i < self.modes.len() {
+            let m = &self.modes[i];
+            let removable = !is_builtin(&m.id) && !m.is_novelty && blank(m) && m.id != self.active_mode_id && !pointed.iter().any(|p| p == &m.id);
+            let target = if removable {
+                let same: Vec<(usize, &TonyMode)> = self.modes.iter().enumerate().filter(|(_, o)| o.id != m.id && key(o) == key(m)).collect();
+                same.iter()
+                    .find(|(_, o)| is_builtin(&o.id))
+                    .or_else(|| same.iter().find(|(_, o)| !blank(o)))
+                    // Two blank customs of one name: the first one stays, a later one goes.
+                    .or_else(|| same.iter().find(|(j, _)| *j < i))
+                    .map(|(_, o)| o.id.clone())
+            } else {
+                None
+            };
+            match target {
+                Some(kept) => {
+                    let gone = self.modes.remove(i);
+                    out.push((gone.id.clone(), kept.clone()));
+                    self.removed_duplicates.push(RemovedMode { mode: gone, merged_into: kept, removed_at: super::os_core::now_secs() });
+                }
+                None => i += 1,
+            }
+        }
+        out
+    }
+
+    /// `removed id → kept id` for every blank duplicate ever removed (the webview's repoint map).
+    pub fn merged_ids(&self) -> std::collections::BTreeMap<String, String> {
+        self.removed_duplicates.iter().filter(|r| self.find(&r.mode.id).is_none()).map(|r| (r.mode.id.clone(), r.merged_into.clone())).collect()
     }
 }
 
@@ -794,9 +882,35 @@ pub struct OverridePatch {
 
 impl ModeStore {
     /// Load `dir/modes.json` (seeding it when missing). Returns how it went.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn load_or_init(&self, dir: &Path) -> LoadOutcome {
+        self.load_or_init_with(dir, &[])
+    }
+
+    /// `load_or_init`, then the blank-duplicate cleanup (`ModesFile::dedupe_blank`). `pointed`:
+    /// mode ids other settings point to (os.json's per-mode keys); such a mode is never removed.
+    /// Before the file is rewritten without a removed mode, the file as it was is copied to
+    /// `modes.json.bak-dedupe-<unix secs>`; if that copy fails nothing is removed this run.
+    pub fn load_or_init_with(&self, dir: &Path, pointed: &[String]) -> LoadOutcome {
         let path = dir.join("modes.json");
-        let (f, outcome, write) = load_file(&path);
+        let (mut f, outcome, mut write) = load_file(&path);
+        if outcome == LoadOutcome::Loaded {
+            let mut next = f.clone();
+            let removed = next.dedupe_blank(pointed);
+            if !removed.is_empty() {
+                let bak = dir.join(format!("modes.json.bak-dedupe-{}", super::os_core::now_secs()));
+                match std::fs::copy(&path, &bak) {
+                    Ok(_) => {
+                        for (gone, kept) in &removed {
+                            eprintln!("[modes] removed blank duplicate mode \"{gone}\" (same name as \"{kept}\"); backup: {}", bak.display());
+                        }
+                        f = next;
+                        write = true;
+                    }
+                    Err(e) => eprintln!("[modes] couldn't back up modes.json ({e}); blank duplicates kept"),
+                }
+            }
+        }
         if write {
             if let Err(e) = write_file(&path, &f) {
                 eprintln!("[modes] couldn't write modes.json: {e}");
@@ -892,6 +1006,9 @@ impl ModeStore {
             "effective": self.effective(),
             "overrides": self.overrides(),
             "builtin_ids": BUILTIN_IDS,
+            // Removed blank duplicates → the mode each was merged into (the webview repoints its
+            // page links, per-mode layouts and mantras).
+            "merged_ids": f.merged_ids(),
         })
     }
 
@@ -913,6 +1030,7 @@ impl ModeStore {
             "overridden": e.overridden,
             "list": list,
             "nightTraining": e.night_training,
+            "mergedIds": self.file().merged_ids(),
             "promptTail": mode_block(&e),
             "switchboard": {
                 "agents": e.switchboard.as_ref().map(|b| b.agents.clone()),

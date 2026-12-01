@@ -315,6 +315,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
+| Duplicate Operations mode (fix/duplicate-operations-mode, from 78e4ac9) | Fix pass 12-01 item 3: upgrades no longer rename the Operations preset into a copy; load-time cleanup removes the blank `operations-2` (backup kept) | Committed on the branch, not merged or pushed; the cleanup runs on the next app start after a rebuild. `operations-3` (full copy of the preset) is kept: Nic's call |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
@@ -467,6 +468,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| fix/duplicate-operations-mode | tsc clean; vitest 1,364/1,364 (modes, hud, settings, widgets, voice; 103 files) + core/widgets; cargo lib 1,829 pass, 0 fail, 41 ignored (4 new modes tests) | worktree, 12-01 |
 | mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
 | claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |

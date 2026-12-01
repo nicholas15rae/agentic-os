@@ -686,7 +686,7 @@ fn a_v1_file_is_upgraded_and_a_custom_operations_mode_is_renamed_not_lost() {
     tampered.modes.iter_mut().find(|m| m.id == "operations").unwrap().switchboard = None;
     assert_eq!(tampered.normalize().modes.iter().find(|m| m.id == "operations").unwrap(), &presets()[3]);
     // A v1 file without that id upgrades with nothing renamed.
-    let plain = ModesFile { version: 1, active_mode_id: "builder".into(), modes: vec![custom("deep-focus")] }.normalize();
+    let plain = ModesFile { version: 1, active_mode_id: "builder".into(), modes: vec![custom("deep-focus")], removed_duplicates: vec![] }.normalize();
     assert_eq!((plain.version, plain.modes.len(), plain.active_mode_id.as_str()), (MODES_FILE_VERSION, 10, "builder"));
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -731,7 +731,7 @@ fn the_worker_holds_queued_builds_while_a_pipeline_agent_is_frozen() {
 #[test]
 fn a_v2_file_with_a_custom_development_mode_keeps_it_under_a_new_id() {
     let mine = TonyMode { id: "development".into(), name: "My Dev".into(), ..custom("development") };
-    let v2 = ModesFile { version: 2, active_mode_id: "development".into(), modes: vec![mine] }.normalize();
+    let v2 = ModesFile { version: 2, active_mode_id: "development".into(), modes: vec![mine], removed_duplicates: vec![] }.normalize();
     assert_eq!(v2.version, MODES_FILE_VERSION);
     let kept = v2.modes.iter().find(|m| m.name == "My Dev").expect("kept");
     assert_ne!(kept.id, "development");
@@ -743,4 +743,116 @@ fn a_v2_file_with_a_custom_development_mode_keeps_it_under_a_new_id() {
     assert!(text.contains("\"debug_info\":true"), "{text}");
     assert!(serde_json::from_str::<TonyMode>(&text).unwrap().debug_info);
     assert!(!serde_json::to_string(&custom("x")).unwrap().contains("debug_info"), "off is not written");
+}
+
+// ── Duplicate "Operations" modes (fix pass 2026-12-01 item 3) ──────────────
+
+/// The Operations preset as an older build wrote it: no switchboard (the field didn't exist).
+fn ops_without_board(id: &str) -> TonyMode {
+    TonyMode { id: id.into(), switchboard: None, ..presets()[3].clone() }
+}
+
+/// The live modes.json of 2026-12-01: the presets, then `operations-2` (blank: no tools, no
+/// agents, no notes) and `operations-3` (a full copy of the preset), all three named Operations.
+fn live_file() -> Value {
+    let mut modes: Vec<Value> = presets().iter().map(|m| serde_json::to_value(m).unwrap()).collect();
+    modes.push(serde_json::to_value(ops_without_board("operations-2")).unwrap());
+    modes.push(serde_json::to_value(TonyMode { id: "operations-3".into(), ..presets()[3].clone() }).unwrap());
+    json!({ "version": 3, "active_mode_id": "learning", "modes": modes })
+}
+
+#[test]
+fn upgrades_no_longer_rename_the_operations_preset_into_a_duplicate() {
+    // v2 → v3: the v2 file's "operations" row IS the preset (v2 introduced it): no operations-N.
+    let v2 = ModesFile { version: 2, active_mode_id: "operations".into(), modes: presets().into_iter().filter(|m| m.id != DEVELOPMENT_ID).collect(), removed_duplicates: vec![] }.normalize();
+    assert_eq!(v2.modes.len(), presets().len(), "{:?}", v2.modes.iter().map(|m| &m.id).collect::<Vec<_>>());
+    assert_eq!(v2.active_mode_id, "operations");
+    // A file an older build rewrote (version dropped, switchboard dropped) still holds the preset
+    // under "operations": it is re-seeded, not renamed to operations-2.
+    let text = serde_json::to_string(&json!({ "active_mode_id": "builder", "modes": [presets()[0], ops_without_board("operations")] })).unwrap();
+    let f: ModesFile = serde_json::from_str(&text).unwrap();
+    assert_eq!(f.version, 1);
+    let n = f.normalize();
+    assert!(n.modes.iter().all(|m| !m.id.starts_with("operations-")), "{:?}", n.modes.iter().map(|m| &m.id).collect::<Vec<_>>());
+    assert_eq!(n.modes.iter().find(|m| m.id == "operations").unwrap(), &presets()[3]);
+    // Normalizing again changes nothing.
+    assert_eq!(n.clone().normalize(), n);
+}
+
+#[test]
+fn the_blank_duplicate_operations_mode_is_removed_on_load_with_a_backup() {
+    let d = tmp_dir("dedupe-live");
+    let before = live_file().to_string();
+    std::fs::write(d.join("modes.json"), &before).unwrap();
+    // os.json's tonyModeTools keys (live: builder, executive, operations).
+    let pointed: Vec<String> = ["builder", "executive", "operations"].iter().map(|s| s.to_string()).collect();
+    let s = ModeStore::default();
+    assert_eq!(s.load_or_init_with(&d, &pointed), LoadOutcome::Loaded);
+    let f = s.file();
+    let ids: Vec<&str> = f.modes.iter().map(|m| m.id.as_str()).collect();
+    assert!(!ids.contains(&"operations-2"), "the blank duplicate is gone: {ids:?}");
+    assert!(ids.contains(&"operations") && ids.contains(&"operations-3"), "the preset and the full copy stay: {ids:?}");
+    assert_eq!(f.active_mode_id, "learning");
+    // The removed entry is kept whole in the same file, merged into the preset.
+    assert_eq!(f.removed_duplicates.len(), 1);
+    assert_eq!(f.removed_duplicates[0].mode, ops_without_board("operations-2"));
+    assert_eq!(f.removed_duplicates[0].merged_into, "operations");
+    let on_disk: ModesFile = serde_json::from_str(&std::fs::read_to_string(d.join("modes.json")).unwrap()).unwrap();
+    assert_eq!(on_disk, f);
+    // …and the file as it was sits beside it.
+    let is_bak = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().starts_with("modes.json.bak-dedupe-");
+    let baks: Vec<PathBuf> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(is_bak).collect();
+    assert_eq!(baks.len(), 1);
+    assert_eq!(std::fs::read_to_string(&baks[0]).unwrap(), before);
+    // The webview's repoint map.
+    assert_eq!(s.view()["merged_ids"], json!({ "operations-2": "operations" }));
+    // Idempotent: the next start removes nothing and writes no second backup.
+    let again = ModeStore::default();
+    again.load_or_init_with(&d, &pointed);
+    assert_eq!(again.file(), f);
+    assert_eq!(std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(is_bak).count(), 1);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_blank_duplicate_is_kept_while_anything_points_to_it_or_it_has_content() {
+    let base = || -> ModesFile { serde_json::from_value::<ModesFile>(live_file()).unwrap().normalize() };
+    let with = |edit: &dyn Fn(&mut TonyMode)| -> ModesFile {
+        let mut f = base();
+        edit(f.modes.iter_mut().find(|m| m.id == "operations-2").unwrap());
+        f
+    };
+    // Active.
+    let mut f = ModesFile { active_mode_id: "operations-2".into(), ..base() };
+    assert!(f.dedupe_blank(&[]).is_empty());
+    // os.json points to it.
+    assert!(base().dedupe_blank(&["operations-2".to_string()]).is_empty());
+    // Its own notes, its own tools or agents, or a name of its own.
+    assert!(with(&|m| m.prompt_modifier = "Only invoices.".into()).dedupe_blank(&[]).is_empty());
+    assert!(with(&|m| m.switchboard = board(&[], &["gmail"])).dedupe_blank(&[]).is_empty());
+    assert!(with(&|m| m.switchboard = board(&["bizops"], &[])).dedupe_blank(&[]).is_empty());
+    assert!(with(&|m| m.name = "Ops Lite".into()).dedupe_blank(&[]).is_empty());
+    // An empty overlay counts as blank (no tools, no agents), like no overlay.
+    assert_eq!(with(&|m| m.switchboard = board(&[], &[])).dedupe_blank(&[]).len(), 1);
+    // Presets are never removed: a blank custom copy of Surface goes, Surface stays.
+    let mut f = ModesFile::default();
+    f.modes.push(TonyMode { id: "surface-2".into(), ..presets()[0].clone() });
+    assert_eq!(f.dedupe_blank(&[]), vec![("surface-2".to_string(), "surface".to_string())]);
+    assert_eq!(f.modes, presets());
+}
+
+#[test]
+fn of_two_blank_customs_with_one_name_the_first_stays() {
+    let blank = |id: &str| TonyMode { id: id.into(), name: "Focus".into(), prompt_modifier: String::new(), ..custom(id) };
+    let mut f = ModesFile::default();
+    f.modes.push(blank("focus"));
+    f.modes.push(blank("focus-2"));
+    assert_eq!(f.dedupe_blank(&[]), vec![("focus-2".to_string(), "focus".to_string())]);
+    assert!(f.modes.iter().any(|m| m.id == "focus"));
+    assert!(f.dedupe_blank(&[]).is_empty());
+    // A blank custom next to a same-named custom with content: the blank one goes.
+    let mut f = ModesFile::default();
+    f.modes.push(blank("focus"));
+    f.modes.push(TonyMode { id: "focus-2".into(), name: "focus".into(), ..custom("focus-2") });
+    assert_eq!(f.dedupe_blank(&[]), vec![("focus".to_string(), "focus-2".to_string())]);
 }

@@ -316,6 +316,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Session | Working on | Current step |
 |---|---|---|
 | Chart drawings (fix/chart-drawings, from 78e4ac9) | Fix pass 12-01 item 2: select / delete / clear-all drawings on the Drawing chart | Committed b67bfcd: tap/click or long-press selects (teal + handles), Delete pill, Delete/Backspace, Esc, Clear all per ticker with inline confirm + Undo. Not merged, not pushed, not tried in the running app |
+| Chart drawings review (fix/chart-drawings-review, from fa44f6d) | Independent review of item 2 | Fixed: phone long-press on a drawing also started the widget's 500 ms Edit-layout hold (plot now data-no-hold); right-click added a level; chip select now focuses the chart for Delete/Esc; Esc deselect no longer closes a pop-out window. Not merged, not pushed, not tried in the running app |
 | Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
@@ -469,6 +470,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Suite | Latest | Where / when |
 |---|---|---|
 | fix/chart-drawings | tsc clean; vitest features/trading + sections/trading 128/128 (15 files, 15 new drawing-edit tests) | worktree, 12-01 |
+| fix/chart-drawings-review | tsc clean; vitest features/trading + core/widgets 271/271 (27 files) | worktree, 12-01 |
 | mobile/killswitch-review | tsc clean; vitest 511/511 (os, lifecycle, hud, shell, safety, mantra; 28 files); pytest test_os_lockdown + test_os_inbox + test_desktop_config 80/80; cargo lockdown + phone_kill_switch (see commit) | worktree, 12-01 |
 | mobile/killswitch | pytest test_os_lockdown 10/10 + inbox/lockscreen/action 84/84; cargo lockdown/phone_kill_switch 3/3, pipeline 53/53, security:: 42/42; vitest 45 + 525 related; tsc clean | worktree, 12-01 |
 | claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |
@@ -563,18 +565,20 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 12:39 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 12:43 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/chart-drawings` | 38 | `b67bfcd` 2026-12-01 feat(trading): select, delete and clear-all drawings on the Drawing... | 1 files |
+| `fix/chart-drawings-review` | 41 | `3823d8c` 2026-12-01 fix(widgets): Esc used by a panel (Drawing chart deselect) does not... | 1 files |
+| `fix/trading-no-orders` | 39 | `106d4ca` 2026-12-01 docs(trading): zero-orders report for 12-01 + STATUS | clean |
+| `fix/tony-trading-watch` | 38 | `7314b5a` 2026-12-01 feat(trading-watch): read-only gateway watcher for fills, stop-outs... | 7 files |
+| `fix/chart-drawings` | 39 | `fa44f6d` 2026-12-01 docs(status): chart drawings select/delete/clear-all on fix/chart-d... | clean |
+| `fix/coins` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
+| `fix/coins-audit` | 38 | `4b10d68` 2026-12-01 docs(coins): audit of Section 28 coins vs the 12-01 fix list (item ... | clean |
 | `claude/gabagoul-section-pass-e3ade8` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 1 files |
-| `fix/coins-audit` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 2 files |
-| `fix/duplicate-operations-mode` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | clean |
-| `fix/tony-trading-watch` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | clean |
-| `fix/trading-no-orders` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 4 files |
+| `fix/duplicate-operations-mode` | 37 | `78e4ac9` 2026-12-01 docs: fix pass list (12-01) | 7 files |
 | `mobile/mic-orb` | 7 | `c7f9e92` 2026-12-01 docs(status): refresh branch block for mobile/mic-orb | clean |
 | `mobile/widget-dragdrop-review` | 3 | `9203f0a` 2026-12-01 fix(widgets): review of phone drag and drop (mobile pass item 2) | clean |
 | `mobile/killswitch-review` | 3 | `982cef9` 2026-12-01 fix(killswitch): phone shows unknown on stale PC state; 360 px stat... | clean |

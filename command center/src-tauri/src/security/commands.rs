@@ -925,6 +925,39 @@ pub fn security_companion_pair_qr(app: AppHandle) -> Result<PairingQr, String> {
     Ok(PairingQr { payload, expires_at })
 }
 
+/// Companion phone, right after storing a QR key: the proof it holds that key, for the desktop
+/// that showed the QR (`companion::pair_confirm_sign`). Unlocks nothing, so no fingerprint; it
+/// needs this phone's live session.
+#[tauri::command]
+pub fn security_companion_pair_proof(desktop: String) -> Result<CompanionSignature, String> {
+    if rt().is_hard() || !rt().sessions().is_live() {
+        return Err(Refusal::NoSession.message());
+    }
+    let desktop: String = desktop.trim().chars().take(80).collect();
+    let dir = super::dir();
+    let device_id = super::device_id(&dir);
+    let sig = companion::pair_confirm_sign(&dir, &desktop, &device_id)?;
+    Ok(CompanionSignature { sig, device_id })
+}
+
+/// Desktop, while its pairing QR is on screen: did the phone confirm it? Promotes the pending
+/// key when the confirmation checks out (pairing never expires: no approval needed any more).
+#[tauri::command]
+pub async fn security_companion_pair_check(app: AppHandle) -> Result<bool, String> {
+    if cfg!(any(target_os = "android", target_os = "ios")) || rt().is_hard() {
+        return Ok(false);
+    }
+    let cfg = config::get();
+    let Some((device, sig)) = companion::fetch_pair_confirm(&cfg.companion.gateway_url).await? else { return Ok(false) };
+    let dir = super::dir();
+    let paired = companion::confirm_pairing(&dir, &super::device_id(&dir), &device, &sig)?;
+    if paired {
+        audit::log("companion_paired", Severity::Warn, Outcome::Success, Some("settings"), "desktop-ui", json!({ "via": "qr-confirm", "companion": device }));
+        emit(&app);
+    }
+    Ok(paired)
+}
+
 /// Settings → Security: the idle lock (5–120 min) and hard re-auth (30–720 min) timers, written to
 /// `security.config.json` (hot-reloaded). Needs a settings step-up; the values are clamped here.
 #[tauri::command]

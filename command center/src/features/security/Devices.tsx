@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ClipboardCopy, Laptop, Loader2, LogOut, Monitor, Plus, Smartphone, Users } from "lucide-react";
 import { gateway } from "@/lib/gateway";
+import { cmd } from "@/lib/platform";
 import { Input, Select } from "@/components/ui";
 
 /** One row of the gateway's device registry (device_registry.py `public`). */
@@ -13,6 +14,8 @@ export interface DeviceRow {
   lastIp: string | null;
   userAgent: string | null;
   revokedAt: number | null;
+  /** "lockscreen": a phone's narrow lock-screen token (lockscreen.py). */
+  scope?: string | null;
 }
 
 /** "just now" / "5 min ago" / "3 h ago" / "2 days ago" / "never". Pure. */
@@ -27,6 +30,25 @@ export function seenAgo(ts: number | null, now = Date.now() / 1000): string {
 
 /** Can this row be signed out on its own? (Not this PC, not shared-token rows, not already out.) Pure. */
 export const canSignOut = (d: Pick<DeviceRow, "kind" | "revokedAt">) => !d.revokedAt && d.kind !== "local" && d.kind !== "shared";
+
+/** Pairing never expires, so this button is the kill switch: a phone stays paired until it is
+ *  pressed. Phones say "Unpair this phone"; other devices "Sign out". Pure. */
+const isPairedPhone = (d: Pick<DeviceRow, "kind" | "scope">) => (d.kind === "phone" || d.kind === "tablet") && !d.scope;
+
+export const unpairLabel = (d: Pick<DeviceRow, "kind" | "scope">) => (isPairedPhone(d) ? "Unpair this phone" : "Sign out");
+
+export const unpairPrompt = (d: Pick<DeviceRow, "kind" | "name" | "scope">) =>
+  isPairedPhone(d)
+    ? `Unpair “${d.name}”? Its token stops working right away and the phone shows "Pair this phone" until you pair it again. Nothing else ever unpairs it.`
+    : `Sign out “${d.name}”? Its token stops working right away; it needs a new one to connect again.`;
+
+/** A phone on the old SHARED token (Nic's S22 today): it can't be revoked on its own, so its kill
+ *  switch is a new shared token (`gateway_token_rotate`, settings step-up). The gateway remembers
+ *  the old one as retired, so that phone gets TOKEN_REVOKED and shows "Pair this phone". Pure. */
+export const canUnpairShared = (d: Pick<DeviceRow, "kind" | "revokedAt">) => d.kind === "shared" && !d.revokedAt;
+
+export const unpairSharedPrompt = (d: Pick<DeviceRow, "lastIp">) =>
+  `Unpair the phone on the shared token${d.lastIp ? ` (${d.lastIp})` : ""}? This makes a new shared token (shown once). Every device still on the old one is unpaired and shows "Pair this phone" until you type the new token in.`;
 
 const ICON = { phone: Smartphone, tablet: Smartphone, laptop: Laptop, desktop: Monitor, local: Monitor, shared: Users, other: Monitor } as const;
 
@@ -65,10 +87,24 @@ export function DevicesCard() {
     }
   };
   const signOut = async (d: DeviceRow) => {
-    if (!confirm(`Sign out “${d.name}”? Its token stops working right away; it needs a new one to connect again.`)) return;
+    if (!confirm(unpairPrompt(d))) return;
     setBusy(d.id);
     try {
       await gateway(`/api/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" });
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const unpairShared = async (d: DeviceRow) => {
+    if (!confirm(unpairSharedPrompt(d))) return;
+    setBusy(d.id);
+    try {
+      const token = await cmd("gateway_token_rotate");
+      setIssued({ name: "the shared phone token", token });
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -94,11 +130,16 @@ export function DevicesCard() {
                 <span className="text-ink-3">
                   {d.revokedAt ? "signed out" : `seen ${seenAgo(d.lastSeen)}`}
                   {d.lastIp && !d.revokedAt ? ` · ${d.lastIp}` : ""}
-                  {d.kind === "shared" ? " · uses the shared token (sign out = New phone token in Settings → OS)" : ""}
+                  {d.kind === "shared" ? " · uses the shared token" : ""}
                 </span>
                 {canSignOut(d) && (
                   <button className="pill-glass ml-auto !h-7 !px-2.5 fs-11 hover:!border-alert/50 hover:!text-alert" disabled={busy === d.id} onClick={() => void signOut(d)}>
-                    {busy === d.id ? <Loader2 size={11} className="animate-spin" /> : <LogOut size={11} />} Sign out
+                    {busy === d.id ? <Loader2 size={11} className="animate-spin" /> : <LogOut size={11} />} {unpairLabel(d)}
+                  </button>
+                )}
+                {canUnpairShared(d) && (
+                  <button className="pill-glass ml-auto !h-7 !px-2.5 fs-11 hover:!border-alert/50 hover:!text-alert" disabled={busy === d.id} onClick={() => void unpairShared(d)}>
+                    {busy === d.id ? <Loader2 size={11} className="animate-spin" /> : <LogOut size={11} />} Unpair this phone
                   </button>
                 )}
               </li>

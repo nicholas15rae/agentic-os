@@ -13,6 +13,9 @@ use std::time::SystemTime;
 
 pub const FILE: &str = "security.config.json";
 
+/// The phone app (Android / iOS build).
+pub const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
 /// Migration id: `unknown_device` (Section 24) appended once to an explicit `alerts.events`
 /// list. Mirrored by `security_api.alert_events` (Python reads the same file).
 pub const MIGRATE_UNKNOWN_DEVICE_ALERT: &str = "alerts-unknown-device";
@@ -64,8 +67,11 @@ pub struct SessionCfg {
     /// comes back signed in only within a day of the last activity, desktop or phone
     /// (`Policy::restore_windows`). Step-ups (Trading / Finance / Settings), the
     /// ID vault and the Finance vault keep their own short timers and always need their own PIN /
-    /// fingerprint. Desktop only: the phone app keeps its idle lock. Off: the timers above apply,
-    /// and activity from a signed-in remote device (the phone through the gateway) counts as input.
+    /// fingerprint. Off: the timers above apply, and activity from a signed-in remote device (the
+    /// phone through the gateway) counts as input. The phone app (urgent fix pass, "pairing never
+    /// expires") always stays signed in and always comes back after a restart, whatever this says:
+    /// its base session used to lock after 15 min idle / 60 min and at every cold start, which
+    /// Nic saw as the phone asking him to log in again. Its step-ups and vaults are unchanged.
     pub stay_signed_in_while_away: bool,
 }
 
@@ -388,14 +394,17 @@ fn clampf(v: f64, lo: f64, hi: f64, dflt: f64) -> f64 {
 }
 
 impl SecurityConfig {
-    /// Sessions survive a restart: on in the config, the lock layer on, and a desktop build.
+    /// Sessions survive a restart: the lock layer on, and on in the config (desktop) or always
+    /// (the phone app: Android kills it in the background, and every cold start used to ask for the
+    /// fingerprint / PIN again).
     pub fn persist_enabled(&self) -> bool {
-        self.enabled && self.session.persist_across_restarts && !cfg!(any(target_os = "android", target_os = "ios"))
+        self.enabled && (self.session.persist_across_restarts || MOBILE)
     }
 
-    /// The base session ignores the idle / re-verify timers: on in the config and a desktop build.
+    /// The base session ignores the idle / re-verify timers: on in the config (desktop) or always
+    /// (the phone app). Step-ups keep their own timers either way.
     pub fn stay_signed_in(&self) -> bool {
-        self.session.stay_signed_in_while_away && !cfg!(any(target_os = "android", target_os = "ios"))
+        self.session.stay_signed_in_while_away || MOBILE
     }
 
     /// Bound every tunable to a sane range (pure).
@@ -616,6 +625,11 @@ mod tests {
         // The live file predates the setting: no key = on (what Nic asked for).
         let old: SecurityConfig = serde_json::from_str(r#"{"session":{"idleLockMinutes":15,"reauthMinutes":60}}"#).unwrap();
         assert!(old.clamped().session.stay_signed_in_while_away);
+        // The phone app always stays signed in and restores, whatever the file says.
+        let off_cfg: SecurityConfig = serde_json::from_str(r#"{"session":{"staySignedInWhileAway":false,"persistAcrossRestarts":false}}"#).unwrap();
+        let off_cfg = off_cfg.clamped();
+        assert_eq!(off_cfg.stay_signed_in(), MOBILE);
+        assert_eq!(off_cfg.persist_enabled(), MOBILE && off_cfg.enabled);
         let off: SecurityConfig = serde_json::from_str(r#"{"session":{"staySignedInWhileAway":false}}"#).unwrap();
         assert!(!off.clamped().stay_signed_in());
         // The timers form never touches it.

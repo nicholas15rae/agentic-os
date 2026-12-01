@@ -1,5 +1,5 @@
 import { engineApi } from "@/features/engine/engine-api";
-import { gateway, GatewayError } from "@/lib/gateway";
+import { gateway, GatewayError, isUnpairedError } from "@/lib/gateway";
 import { isDesktopApp } from "@/stores/settings";
 import type { VisionLookRequest, VisionLookResult, VisionStatus } from "./vision";
 
@@ -17,7 +17,8 @@ export function lookErrorMessage(e: unknown, desktop: boolean): string {
   if (status === 409 || status === 400 || status === 413) return msg.replace(/^\d{3}\s*/, "").trim() || "Tony couldn't look at that.";
   // 401 = no / bad pairing token (the gateway's network lock); 403 = paired but not allowed here
   // (screenshots and the engine routes are desktop-only).
-  if (status === 401) return desktop ? "The gateway refused the look." : "Mortadella doesn't know this phone: pair it again in Settings → Security.";
+  // Pairing never expires: "pair it again" only when the desktop really unpaired this phone.
+  if (status === 401) return desktop ? "The gateway refused the look." : isUnpairedError(e) ? "This phone was unpaired on the desktop: pair it again in Settings → Security." : "Mortadella didn't get this phone's token just now. Try again in a moment.";
   if (status === 403) return desktop ? "The gateway refused the look." : "That only works on the PC (screenshots are desktop-only).";
   if (/unreachable|timed out|timeout|failed to fetch|network|connect|refused|blocked|127\.0\.0\.1|localhost|http:\/\//i.test(msg) || !status)
     return desktop ? "Can't reach the gateway on this PC. Is it running?" : "Can't reach Mortadella. Check NetBird.";

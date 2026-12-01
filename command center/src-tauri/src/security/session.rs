@@ -7,7 +7,9 @@
 //!   epoch change does the same (`Manual`, `Revoked`). Resuming needs DOUBLE verification:
 //!   biometric-or-companion (fresh within 2 min) AND the PIN, with a PIN-only fallback when no
 //!   second factor is reachable (if the config allows it).
-//! - Remote readiness (`staySignedInWhileAway`, on by default, desktop only): the base session
+//! - The phone app's base session never locks on a timer and survives every restart (urgent fix
+//!   pass: "pairing never expires"); only its step-ups and vaults ask for the fingerprint / PIN.
+//! - Remote readiness (`staySignedInWhileAway`, on by default on the desktop): the base session
 //!   ignores the idle and re-verify windows, so it stays signed in while Nic uses the phone away
 //!   from the PC (Windows' own lock screen guards the desk). Manual lock, revocation, PIN lockout
 //!   and the hard lock still end it; step-ups keep their own timers either way.
@@ -83,6 +85,9 @@ pub struct Policy {
     pub companion_alone: bool,
     /// The base session never idles out or needs re-verification (`staySignedInWhileAway`).
     pub stay_signed_in: bool,
+    /// The phone app: a restart always brings the signed-in session back, however long ago the
+    /// last activity was (no `AWAY_RESTORE_S` bound). Pairing never expires.
+    pub restore_forever: bool,
 }
 
 impl Policy {
@@ -99,6 +104,7 @@ impl Policy {
             pin_fallback: c.resume.pin_fallback_when_offline,
             companion_alone: c.companion.enabled && c.companion.unlocks_alone,
             stay_signed_in: c.stay_signed_in(),
+            restore_forever: super::config::MOBILE,
         }
     }
 
@@ -118,7 +124,9 @@ impl Policy {
     /// input or the phone through the gateway) within `AWAY_RESTORE_S`. Without this, a snapshot
     /// left behind by quitting the app would sign it back in days or months later.
     pub fn restore_windows(&self) -> (f64, f64) {
-        if self.stay_signed_in {
+        if self.stay_signed_in && self.restore_forever {
+            (f64::INFINITY, f64::INFINITY)
+        } else if self.stay_signed_in {
             (AWAY_RESTORE_S, f64::INFINITY)
         } else {
             (self.idle_s, self.reauth_s)
@@ -732,7 +740,35 @@ mod tests {
     #[test]
     fn stay_signed_in_is_the_desktop_default() {
         let p = Policy::from_config(&SecurityConfig::default());
-        assert_eq!(p.stay_signed_in, !cfg!(any(target_os = "android", target_os = "ios")));
+        assert!(p.stay_signed_in);
+        assert_eq!(p.restore_forever, cfg!(any(target_os = "android", target_os = "ios")));
+    }
+
+    /// Pairing never expires: the phone app's base session (stay signed in + restore forever)
+    /// never idles out, never needs re-verifying and comes back after any restart, even days
+    /// later; step-ups still lapse and Lock now / revocation / the failsafe still end it.
+    #[test]
+    fn pairing_phone_base_session_never_locks_and_always_comes_back() {
+        use crate::security::persist::{refuse, Snapshot};
+        let phone = Policy { stay_signed_in: true, restore_forever: true, ..pol() };
+        let mut s = unlocked(0.0);
+        s.elevate("finance", true, &phone, 0.0).unwrap();
+        // 24 h+ simulated with no input at all, then three days.
+        for h in 1..=72 {
+            assert_eq!(s.tick(&phone, h as f64 * 3600.0), None, "hour {h}");
+        }
+        let v = s.view(&phone, 72.0 * 3600.0);
+        assert!(s.is_live() && !v.locked && v.idle_at.is_none() && v.reauth_at.is_none());
+        assert!(v.elevations.is_empty(), "step-ups keep their own timers");
+        assert_eq!(s.use_elevation("finance", &phone, 72.0 * 3600.0), None);
+        // Android killed the app; reopened a week later: same session, no PIN / fingerprint.
+        let (idle, reauth) = phone.restore_windows();
+        let snap = Snapshot { v: 1, id: "s".into(), verified: 0.0, activity: 3600.0, epoch: 5 };
+        assert_eq!(refuse(&snap, 8.0 * 24.0 * 3600.0, 5, idle, reauth), None);
+        assert_eq!(refuse(&snap, 365.0 * 24.0 * 3600.0, 5, idle, reauth), None);
+        // An explicit lock or revocation since still wins.
+        assert_eq!(refuse(&snap, 8.0 * 24.0 * 3600.0, 6, idle, reauth), Some("locked or revoked since"));
+        assert!(s.lock(LockReason::Manual));
     }
 
     #[test]

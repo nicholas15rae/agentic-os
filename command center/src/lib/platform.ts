@@ -27,6 +27,9 @@ export { isAndroidApp, isDesktopApp, isTauri, uiPlatform, UI_PLATFORMS, type UiP
  */
 export type Platform = "desktop" | "pwa";
 
+/** The Android Keystore store's allow-listed keys (commands/phone_secrets.rs `ALLOWED`). */
+export type PhoneSecretKey = "gateway-token" | "lockscreen-token" | "pairing-record";
+
 export const platform: Platform = isTauri() ? "desktop" : "pwa";
 
 /** Invoke a Rust command. Throws on the PWA — guard with `isTauri()` or use a hook with a fallback.
@@ -76,8 +79,8 @@ export interface NativeCommands {
   lang_release: { args: undefined; result: boolean };
   secret_set: { args: { provider: string; value: string; slot?: "api" }; result: void };
   /** Android only: Keystore-encrypted phone secrets (allow-listed keys). */
-  phone_secret_get: { args: { key: "gateway-token" | "lockscreen-token" }; result: string | null };
-  phone_secret_set: { args: { key: "gateway-token"; value: string }; result: void };
+  phone_secret_get: { args: { key: PhoneSecretKey }; result: string | null };
+  phone_secret_set: { args: { key: "gateway-token" | "pairing-record"; value: string }; result: void };
   secret_status: { args: { providers: string[] }; result: Record<string, boolean> };
   secret_delete: { args: { provider: string; slot?: "api" }; result: void };
   bridge_get: { args: undefined; result: BridgeView };

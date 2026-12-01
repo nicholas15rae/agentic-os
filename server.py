@@ -4,6 +4,7 @@ Agentic OS — FastAPI Backend
 Multi-agent orchestration server for opencode, agy, claude, gemini and llm CLIs
 """
 import argparse
+import asyncio
 import json
 import os
 import re
@@ -317,22 +318,40 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
             remote_presence.note("mesh", "mesh")
         if loopback or capability or request.method == "OPTIONS" or not path.startswith("/api") or not self.TOKEN_FILE.exists():
             return await call_next(request)
-        try:
-            token = self.TOKEN_FILE.read_text(encoding="utf-8").strip()
-        except OSError:
-            token = ""
+        # Pairing never expires: the token file is re-read per request, and a read that fails (the
+        # desktop rewriting it this instant) is retried, then answered 503, never a 401.
+        token: str | None = None
+        for attempt in range(3):
+            try:
+                token = self.TOKEN_FILE.read_text(encoding="utf-8").strip()
+            except OSError:
+                token = None
+            if token or attempt == 2:
+                break
+            await asyncio.sleep(0.03)
         sent = request.headers.get("authorization", "")
         sent = sent[7:].strip() if sent.lower().startswith("bearer ") else request.headers.get("x-gateway-token", "")
-        if token and sent and hmac.compare_digest(sent.encode(), token.encode()):
+
+        def _verdict(sent: str, token: str | None):
+            # Off the event loop: noting a rotated shared token reads and writes devices.json.
+            if token:
+                device_registry.note_shared_token(token)
+            return device_registry.authorize(sent, token)
+
+        verdict, dev = await run_in_threadpool(_verdict, sent, token)
+        if verdict == "shared":
             device_registry.note_shared(host, ua)
             remote_presence.note("shared", "shared")
             request.state.cc_device = {"id": "shared"}
             return await call_next(request)
+        if verdict == "busy":
+            return JSONResponse({"detail": "The gateway is busy for a moment; try again.", "code": "GATEWAY_BUSY"}, status_code=503, headers={"Retry-After": "2"})
         # Section pass: a per-device token (desktop Settings → Security → Where you're logged in).
-        dev = device_registry.match(sent)
         if dev is None:
             await run_in_threadpool(security_api.note_unknown_device, host, "on the mesh without a valid gateway token" if sent else "on the mesh with no gateway token", path)
-            return JSONResponse({"detail": "Gateway token required (network lock is on)."}, status_code=401)
+            # Only TOKEN_REVOKED (signed out / rotated on the desktop) makes the phone ask to pair.
+            code = {"missing": "TOKEN_MISSING", "revoked": "TOKEN_REVOKED"}.get(verdict, "TOKEN_UNKNOWN")
+            return JSONResponse({"detail": "Gateway token required (network lock is on).", "code": code}, status_code=401)
         device_registry.seen(dev["id"], host, ua)
         remote_presence.note(dev["id"], dev.get("kind"))
         # Lock-screen quick launch: that token reaches a few routes only (lockscreen.py).

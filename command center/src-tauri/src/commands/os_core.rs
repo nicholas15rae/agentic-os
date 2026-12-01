@@ -2262,25 +2262,91 @@ pub async fn network_audit() -> Result<Vec<ListenFinding>, String> {
 /// anything else (the phone over NetBird) must present this token. Written to
 /// `<repo>/data/command-center/gateway.token` for server.py (that folder is
 /// gitignored). Returns true if a token exists.
+///
+/// Pairing never expires (urgent fix pass): this runs at every app start and once found the
+/// keychain not ready yet at logon (`os_secret` reads any error as "none"), made a NEW token and
+/// wrote it over the file, which signed the phone out on a plain reboot. Now only a definite "no
+/// such entry" with no token file either makes a new one; a keychain error keeps the file as it
+/// is, and a file without a keychain entry is adopted back into the keychain.
 pub fn ensure_gateway_token(state: &DispatchState) -> bool {
-    let token = match os_secret("gateway-token") {
-        Some(t) => t,
-        None => {
+    let path = token_file(state);
+    let on_disk = std::fs::read_to_string(&path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    match token_bootstrap(os_secret_lookup("gateway-token"), on_disk) {
+        TokenBootstrap::Keep(t) => {
+            let _ = write_token_file(state, &t);
+            true
+        }
+        TokenBootstrap::Adopt(t) => {
+            let _ = os_secret_store("gateway-token", &t);
+            true
+        }
+        TokenBootstrap::LeaveFile => true,
+        TokenBootstrap::Fresh => {
             let t = random_token();
-            if os_entry("gateway-token").and_then(|e| e.set_password(&t).map_err(|e| e.to_string())).is_err() {
+            if os_secret_store("gateway-token", &t).is_err() {
                 return false;
             }
-            t
+            let _ = write_token_file(state, &t);
+            true
         }
-    };
-    write_token_file(state, &token);
-    true
+        TokenBootstrap::Unavailable => false,
+    }
 }
 
-fn write_token_file(state: &DispatchState, token: &str) {
-    let dir = PathBuf::from(state.snapshot().gateway.workdir).join("data").join("command-center");
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(dir.join("gateway.token"), token);
+/// What app start does with the shared gateway token (pure).
+#[derive(Debug, PartialEq)]
+pub(crate) enum TokenBootstrap {
+    /// The keychain has it: (re)write the file with it (a no-op when they match).
+    Keep(String),
+    /// No keychain entry, but the gateway's file has one: put it back in the keychain, keep the file.
+    Adopt(String),
+    /// The keychain can't be read right now, but the file is there: leave everything as it is.
+    LeaveFile,
+    /// Neither exists (first time the network lock is on): make one.
+    Fresh,
+    /// The keychain can't be read and there is no file: do nothing now (never invent a token).
+    Unavailable,
+}
+
+pub(crate) fn token_bootstrap(keychain: Result<Option<String>, String>, file: Option<String>) -> TokenBootstrap {
+    match (keychain, file) {
+        (Ok(Some(t)), _) if !t.trim().is_empty() => TokenBootstrap::Keep(t.trim().to_string()),
+        (Ok(_), Some(f)) => TokenBootstrap::Adopt(f),
+        (Ok(_), None) => TokenBootstrap::Fresh,
+        (Err(_), Some(_)) => TokenBootstrap::LeaveFile,
+        (Err(_), None) => TokenBootstrap::Unavailable,
+    }
+}
+
+fn token_file(state: &DispatchState) -> PathBuf {
+    PathBuf::from(state.snapshot().gateway.workdir).join("data").join("command-center").join("gateway.token")
+}
+
+fn write_token_file(state: &DispatchState, token: &str) -> std::io::Result<()> {
+    write_token_at(&token_file(state), token)
+}
+
+/// Write the gateway's token file atomically, retrying briefly. On Windows the rename over the file
+/// fails (access denied) while the gateway has it open for its per-request read, so one try could
+/// silently leave the OLD token in force after "New phone token" (the phone then got a token the
+/// gateway didn't know, and the old one kept working).
+pub(crate) fn write_token_at(path: &std::path::Path, token: &str) -> std::io::Result<()> {
+    if std::fs::read_to_string(path).is_ok_and(|s| s.trim() == token) {
+        return Ok(()); // unchanged: don't touch the file the gateway reads on every request
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let mut last = None;
+    for i in 0..8u64 {
+        // Atomic: the gateway must never read a half-written (empty) token.
+        match crate::security::shared::write_atomic(path, token.as_bytes()) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25 * (i + 1)));
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("token file write failed")))
 }
 
 fn random_token() -> String {
@@ -2294,8 +2360,17 @@ fn random_token() -> String {
 #[tauri::command]
 pub fn gateway_token_rotate(state: State<'_, DispatchState>) -> Result<String, String> {
     let t = random_token();
-    os_entry("gateway-token")?.set_password(&t).map_err(|e| e.to_string())?;
-    write_token_file(&state, &t);
+    // The gateway's file first: a token shown here must be the one the gateway enforces. If the
+    // keychain then refuses, the file goes back to the old token (nothing changed).
+    let path = token_file(&state);
+    let old = std::fs::read_to_string(&path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    write_token_at(&path, &t).map_err(|e| format!("couldn't write the gateway token file ({e}); nothing changed"))?;
+    if let Err(e) = os_entry("gateway-token").and_then(|en| en.set_password(&t).map_err(|e| e.to_string())) {
+        if let Some(o) = old {
+            let _ = write_token_at(&path, &o);
+        }
+        return Err(e);
+    }
     Ok(t)
 }
 
@@ -2419,6 +2494,38 @@ pub fn gpu_slot_view(os: State<'_, OsState>) -> super::scheduler::SlotView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The token file is replaced atomically and left alone when unchanged.
+    #[test]
+    fn pairing_token_file_write_is_atomic_and_idempotent() {
+        let dir = std::env::temp_dir().join(format!("cc-gwtok-{}", &random_token()[..8]));
+        let p = dir.join("data").join("command-center").join("gateway.token");
+        write_token_at(&p, "abc").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "abc");
+        let before = std::fs::metadata(&p).unwrap().modified().unwrap();
+        write_token_at(&p, "abc").unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(), before, "unchanged: not rewritten");
+        write_token_at(&p, "def").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "def");
+        assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 1, "no temp files left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Pairing never expires: app start / PC reboot never rotates the shared gateway token.
+    #[test]
+    fn pairing_gateway_token_is_never_rotated_by_a_restart_or_a_keychain_hiccup() {
+        let t = || "a".repeat(64);
+        // Normal restart: keychain has it, file gets the same token back.
+        assert_eq!(token_bootstrap(Ok(Some(t())), Some(t())), TokenBootstrap::Keep(t()));
+        // Reboot with the keychain not ready yet: the file stays, nothing new is made.
+        assert_eq!(token_bootstrap(Err("keychain read failed (platform failure)".into()), Some(t())), TokenBootstrap::LeaveFile);
+        assert_eq!(token_bootstrap(Err("no storage access".into()), None), TokenBootstrap::Unavailable);
+        // The keychain entry was lost but the gateway's file is there: adopt it, the phone keeps working.
+        assert_eq!(token_bootstrap(Ok(None), Some(t())), TokenBootstrap::Adopt(t()));
+        assert_eq!(token_bootstrap(Ok(Some("  ".into())), Some(t())), TokenBootstrap::Adopt(t()));
+        // Only the very first time (nothing anywhere) makes a token.
+        assert_eq!(token_bootstrap(Ok(None), None), TokenBootstrap::Fresh);
+    }
     use serde_json::json;
 
     #[test]

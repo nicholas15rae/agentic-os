@@ -15,6 +15,21 @@ import { formatPairCode, isShortPairCode, makePairCode, normPairCode } from "./p
 /** The desktop's pairing QR text (companion.rs `pair_payload`). */
 const isPairingCode = (t: string) => t.trim().startsWith("gbgpair1|");
 
+/** The desktop id inside a pairing QR (`gbgpair1|key|expires|desktop`). Pure. */
+const pairingDesktop = (payload: string): string => payload.trim().split("|").slice(3).join("|").slice(0, 80);
+
+/** Phone: tell the desktop it holds the QR key (companion.rs `pair_confirm_sign`). Best effort:
+ *  without it, the first approved request still finishes the pairing as before. */
+async function confirmPairing(payload: string): Promise<boolean> {
+  try {
+    const proof = await securityApi.companionPairProof(pairingDesktop(payload));
+    await gateway("/api/security/companion/pair-confirm", { method: "POST", body: JSON.stringify({ device: proof.deviceId, sig: proof.sig }) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const TONE: Record<AuditEntry["severity"], string> = { info: "text-ink-3", warn: "text-amber-soft", critical: "text-alert" };
 
 /** Security commands check their own step-up (the gate lets every `security_*` through), so a
@@ -62,7 +77,12 @@ export function SecurityCard() {
       }
       setStatus(await withStepUp(() => securityApi.companionStoreKey(payload)));
       setKey("");
-      setMsg("Paired: this device can now approve desktop unlocks.");
+      // Pairing never expires: confirm it with the desktop now, instead of waiting for an
+      // approval request within the QR's 2 minutes (which never came, so it never paired).
+      const confirmed = isPairingCode(payload) ? await confirmPairing(payload) : false;
+      // The confirmation is only left at the gateway here; the desktop picks it up while its code is
+      // still on screen, so don't claim it already has it.
+      setMsg(confirmed ? "Paired. Keep the code open on the desktop for a moment so it can finish; this phone can then approve desktop unlocks." : "Paired: this device can now approve desktop unlocks.");
     } catch (e) {
       setMsg(errText(e));
     } finally {
@@ -91,6 +111,7 @@ export function SecurityCard() {
       <TimeoutEditor
         current={{ idleLockMinutes: status.idleLockMinutes, reauthMinutes: status.reauthMinutes, elevationIdleMinutes: status.elevationIdleMinutes, elevationMaxMinutes: status.elevationMaxMinutes, persistAcrossRestarts: status.persistAcrossRestarts ?? false, ...(phone ? {} : { staySignedInWhileAway: status.staySignedInSetting ?? true }) }}
         onSaved={setStatus}
+        phone={phone}
       />
 
       {!phone && <PairingQr paired={status.companionPaired} />}
@@ -186,7 +207,10 @@ const TIMEOUT_FIELDS: { key: Exclude<keyof SessionTimeouts, "persistAcrossRestar
 
 /** The four timeouts plus restart persistence, editable (a Settings PIN step-up confirms the
  *  change; Rust clamps it). Idle lock 5–120 min and hard re-auth 30–720 min (Section 24). */
-function TimeoutEditor({ current, onSaved }: { current: SessionTimeouts; onSaved: (s: Awaited<ReturnType<typeof securityApi.setTimeouts>>) => void }) {
+function TimeoutEditor({ current, onSaved, phone = false }: { current: SessionTimeouts; onSaved: (s: Awaited<ReturnType<typeof securityApi.setTimeouts>>) => void; phone?: boolean }) {
+  // Pairing never expires: the phone app's base session has no idle lock, no re-verify and always
+  // survives a restart (security/config.rs `MOBILE`), so those controls would do nothing there.
+  const fields = phone ? TIMEOUT_FIELDS.filter((f) => f.key === "elevationIdleMinutes" || f.key === "elevationMaxMinutes") : TIMEOUT_FIELDS;
   const [draft, setDraft] = useState<SessionTimeouts>(current);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -213,7 +237,7 @@ function TimeoutEditor({ current, onSaved }: { current: SessionTimeouts; onSaved
     <div className="mt-3 r-12 border border-white/[0.06] p-3" aria-label="Session timeouts">
       <p className="label-caps mb-2 text-ink-3">Timeouts (minutes)</p>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        {TIMEOUT_FIELDS.map((f) => (
+        {fields.map((f) => (
           <label key={f.key} className="fs-11 text-ink-2" title={f.hint}>
             {f.label} ({f.min}–{f.max})
             <Input
@@ -228,10 +252,14 @@ function TimeoutEditor({ current, onSaved }: { current: SessionTimeouts; onSaved
           </label>
         ))}
       </div>
-      <label className="mt-2 flex items-center gap-2 fs-11 text-ink-2" title="An unlocked session comes back after the app restarts, if it is still inside the idle and re-verify windows and nothing locked it in between. Step-ups never carry over.">
-        <input type="checkbox" checked={!!draft.persistAcrossRestarts} onChange={(e) => setDraft({ ...draft, persistAcrossRestarts: e.target.checked })} />
-        Stay unlocked across app restarts
-      </label>
+      {phone ? (
+        <p className="mt-2 fs-11 text-ink-3">This phone stays signed in, also after a restart, until you lock it or unpair it on the desktop. Trading, Finance, Settings, the ID vault and the wallet still ask for your PIN or fingerprint every time.</p>
+      ) : (
+        <label className="mt-2 flex items-center gap-2 fs-11 text-ink-2" title="An unlocked session comes back after the app restarts, if it is still inside the idle and re-verify windows and nothing locked it in between. Step-ups never carry over.">
+          <input type="checkbox" checked={!!draft.persistAcrossRestarts} onChange={(e) => setDraft({ ...draft, persistAcrossRestarts: e.target.checked })} />
+          Stay unlocked across app restarts
+        </label>
+      )}
       {current.staySignedInWhileAway !== undefined && (
         <label
           className="mt-2 flex items-center gap-2 fs-11 text-ink-2"
@@ -280,9 +308,27 @@ function PairingQr({ paired }: { paired: boolean }) {
     const iv = setInterval(tick, 1000);
     return () => clearInterval(iv);
   }, [qr]);
+  // Pairing never expires: the phone confirms by itself once it has scanned the code; pick that
+  // up while the code is on screen (no approval needed any more).
+  useEffect(() => {
+    if (!qr) return;
+    let stop = false;
+    const check = async () => {
+      const paired = await securityApi.companionPairCheck().catch(() => false);
+      if (paired && !stop) {
+        setQr(null);
+        setNote("Paired with your phone. It stays paired until you pair another one.");
+      }
+    };
+    const iv = setInterval(() => void check(), 2000);
+    return () => {
+      stop = true;
+      clearInterval(iv);
+    };
+  }, [qr]);
   const svg = useMemo(() => (qr ? qrSvgPath(encodeQr(qr.payload)) : null), [qr]);
   const show = async () => {
-    if (paired && !confirm("Pair a phone with a QR code?\n\nThis makes a NEW pairing key. It replaces the current pairing once the new phone approves its first request within 2 minutes; if no phone uses it in time, the current pairing stays.")) return;
+    if (paired && !confirm("Pair a phone with a QR code?\n\nThis makes a NEW pairing key. It replaces the current pairing once a phone scans it within 2 minutes; if no phone uses it in time, the current pairing stays.")) return;
     setBusy(true);
     setNote(null);
     try {
@@ -309,7 +355,7 @@ function PairingQr({ paired }: { paired: boolean }) {
         <button className="pill-glass !h-8 fs-11" disabled={busy} onClick={() => void (qr ? (setQr(null), setNote(null)) : show())}>
           {busy ? <Loader2 size={12} className="animate-spin" /> : <QrCode size={12} />} {qr ? "Hide pairing code" : "Pair phone with QR"}
         </button>
-        <span className="text-ink-3">Scan it in the phone app (Settings → Security), then approve one request on the phone within 2 minutes to finish pairing. The code works for one phone only; unused, it expires and nothing changes.</span>
+        <span className="text-ink-3">Scan it in the phone app (Settings → Security) within 2 minutes; the phone confirms by itself and stays paired. The code works for one phone only; unused, it expires and nothing changes.</span>
       </div>
       {qr && svg && (
         <div className="mt-2 flex items-center gap-3">

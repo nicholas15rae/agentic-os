@@ -9,7 +9,7 @@
  * PIN. It fails safe and visible: if the PC can't be reached the phone says so, and it never shows
  * a phone-only "Lockdown".
  */
-import { gateway, GatewayError, gatewayErrorKind } from "@/lib/gateway";
+import { gateway, GatewayError, gatewayErrorKind, isUnpairedError } from "@/lib/gateway";
 import { isTauri } from "@/lib/platform";
 import { isAndroidApp } from "@/lib/platform-detect";
 import { securityApi } from "@/features/security/api";
@@ -44,7 +44,8 @@ export function lockdownFailureMessage(e: unknown): string {
     case 504:
       return PC_NO_ANSWER;
     case 401:
-      return "The gateway didn't accept this phone's token. Pair the phone again. The lockdown is NOT on.";
+      // Pairing never expires: "pair again" only when the desktop really unpaired this phone.
+      return isUnpairedError(e) ? "This phone was unpaired on the desktop. Pair it again. The lockdown is NOT on." : "The gateway didn't get this phone's token just now. Try again. The lockdown is NOT on.";
     case 404:
       return "The gateway is too old for the phone's kill switch. Update it on the PC. The lockdown is NOT on.";
   }

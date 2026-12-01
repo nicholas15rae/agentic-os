@@ -107,8 +107,8 @@ export interface ConnectionInputs {
   webview?: WebviewReach | null;
   /** This phone has no gateway address yet (`needsPairing`): nothing is probed. */
   needsPairing?: boolean;
-  /** The gateway answered 401 to the phone's silent token check (token-keeper.ts): the PC signed
-   *  this phone out or rotated the token. */
+  /** The gateway answered 401 TOKEN_REVOKED to the phone's silent token check (token-keeper.ts):
+   *  the desktop unpaired this phone or rotated the shared token. Nothing else sets it. */
   tokenRejected?: boolean;
 }
 
@@ -124,7 +124,7 @@ export function connectionView(h: HealthSnapshot, o: ConnectionInputs): Connecti
   const make = (kind: ConnectionKind, label: string, tone: ConnectionView["tone"], dot: string, title: string, down: boolean): ConnectionView => ({ kind, label, tone, dot, title, down });
   // Not paired yet: a calm hint, never a reconnect loop against an empty address.
   if (o.needsPairing) return make("pairing", "Pair this phone", "idle", "bg-ink-3", "No gateway address yet. Enter the desktop's gateway address and token in Settings.", false);
-  if (o.tokenRejected) return make("pairing", "Pair this phone", "warn", "bg-amber", "The PC no longer accepts this phone's gateway token (signed out or rotated on the desktop). Enter a new token in Settings.", false);
+  if (o.tokenRejected) return make("pairing", "Pair this phone", "warn", "bg-amber", "This phone was unpaired on the desktop (Unpair this phone, or a new phone token). Enter a new token in Settings.", false);
   const failing = h.state === "offline" || h.state === "timed_out";
   if (!o.browserOnline || (failing && h.consecutiveFailures >= RESET_AFTER)) {
     const why = !o.browserOnline ? "This device is offline" : "The PC's gateway isn't answering";

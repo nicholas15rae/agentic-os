@@ -164,7 +164,10 @@ class MiddlewareTests(unittest.TestCase):
             mock.patch.object(self.server, "_in_mesh", return_value=True),
             mock.patch.object(dr, "seen"),
             mock.patch.object(dr, "note_shared"),
-            mock.patch.object(dr, "match", side_effect=lambda t: {"id": "dev-ls", "scope": "lockscreen"} if t == "ls-token" else ({"id": "dev-1", "kind": "phone"} if t == "full" else None)),
+            mock.patch.object(dr, "match", side_effect=lambda t, *_: {"id": "dev-ls", "scope": "lockscreen"} if t == "ls-token" else ({"id": "dev-1", "kind": "phone"} if t == "full" else None)),
+            # Never the live data/command-center/devices.json from a test.
+            mock.patch.object(dr, "was_revoked", return_value=False),
+            mock.patch.object(dr, "note_shared_token"),
             # Never the live data/command-center/remote-presence.json from a test.
             mock.patch.object(self.server.remote_presence, "note"),
         ]
@@ -198,7 +201,26 @@ class MiddlewareTests(unittest.TestCase):
         self.assertEqual(self.seen[-1][1:], (False, {"id": "dev-1", "kind": "phone"}))
         self.assertEqual(self.call("GET", "/api/cc/finance/summary", "shared-secret").status_code, 200)
         self.assertEqual(self.seen[-1][2], {"id": "shared"})
-        self.assertEqual(self.call("GET", "/api/cc/finance/summary", "nope").status_code, 401)
+        r = self.call("GET", "/api/cc/finance/summary", "nope")
+        self.assertEqual((r.status_code, r.json()["code"]), (401, "TOKEN_UNKNOWN"))
+
+    def test_only_a_desktop_unpair_says_revoked_and_a_busy_moment_is_a_503(self):
+        with mock.patch.object(dr, "was_revoked", return_value=True):
+            r = self.call("GET", "/api/devices/me", "old-phone-token")
+        self.assertEqual((r.status_code, r.json()["code"]), (401, "TOKEN_REVOKED"))
+        r = self.c.get("/api/devices/me")
+        self.assertEqual((r.status_code, r.json()["code"]), (401, "TOKEN_MISSING"))
+        with mock.patch.object(dr, "match", side_effect=dr.RegistryUnavailable("mid-rewrite")):
+            r = self.call("GET", "/api/devices/me", "full")
+        self.assertEqual((r.status_code, r.json()["code"]), (503, "GATEWAY_BUSY"))
+        # gateway.token mid-rewrite (empty): the shared token is busy, never a 401.
+        self.patches[0].stop()
+        empty = Path(self.dir.name) / "empty-token"
+        empty.write_text("")
+        with mock.patch.object(self.server.ZeroTrustMiddleware, "TOKEN_FILE", empty):
+            r = self.call("GET", "/api/devices/me", "shared-secret")
+        self.patches[0].start()
+        self.assertEqual(r.status_code, 503)
 
     def test_remote_requests_mark_the_phone_present_refused_ones_do_not(self):
         self.call("GET", "/api/cc/finance/summary", "full")

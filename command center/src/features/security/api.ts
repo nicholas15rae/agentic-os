@@ -92,6 +92,10 @@ export const securityApi = {
   setTimeouts: (timeouts: SessionTimeouts) => native<SecurityStatus>("security_set_timeouts", { timeouts }),
   /** Desktop: a NEW pairing key as a one-time QR payload (replaces the current pairing). Settings step-up. */
   companionPairQr: () => native<{ payload: string; expiresAt: number }>("security_companion_pair_qr"),
+  /** Phone, right after storing a QR key: the proof it holds it, for the desktop that showed it. */
+  companionPairProof: (desktop: string) => native<{ sig: string; deviceId: string }>("security_companion_pair_proof", { desktop }),
+  /** Desktop, while its QR is shown: true once the phone's confirmation paired it. */
+  companionPairCheck: () => native<boolean>("security_companion_pair_check"),
   /** Idle lock (5–120 min) and hard re-auth (30–720 min) only → security.config.json. Settings step-up.
    *  (The Security card uses `setTimeouts`, which also covers the step-up windows and restart persistence.) */
   sessionSet: (idleLockMinutes: number, reauthMinutes: number) => native<SecurityStatus>("security_session_set", { idleLockMinutes, reauthMinutes }),

@@ -31,6 +31,9 @@ export const TIMEOUT_MESSAGE = "Gateway timed out";
 
 export class GatewayError extends Error {
   readonly kind: GatewayErrorKind;
+  /** The network lock's reason on a 401 / 503 (TOKEN_REVOKED, TOKEN_MISSING, TOKEN_UNKNOWN,
+   *  GATEWAY_BUSY), when the gateway gave one. */
+  code?: string;
   constructor(
     message: string,
     readonly status?: number,
@@ -62,6 +65,11 @@ function kindFromMessage(msg: string): GatewayErrorKind {
 }
 
 /** A failure that is only "can't reach the PC right now" (network or timeout): shown calmly. Pure. */
+/** Pairing never expires: the ONE refusal that means the desktop unpaired this device (its token was
+ *  revoked, or the shared token rotated). Any other 401 (no token sent yet, a token it can't place)
+ *  is never worded as "pair again". Pure. */
+export const isUnpairedError = (e: unknown): boolean => e instanceof GatewayError && e.status === 401 && e.code === "TOKEN_REVOKED";
+
 export const isOfflineError = (e: unknown): boolean => {
   const k = gatewayErrorKind(e);
   return k === "network" || k === "timeout";
@@ -95,7 +103,12 @@ export async function gateway<T>(path: string, init?: RequestInit & { timeoutMs?
       clearTimeout(timer);
       return await onLocked<T>(res, path, init, retried);
     }
-    if (!res.ok) throw new GatewayError(`${res.status} ${res.statusText}`, res.status, "http");
+    if (!res.ok) {
+      const err = new GatewayError(`${res.status} ${res.statusText}`, res.status, "http");
+      // The network lock says why it refused (server.py): only TOKEN_REVOKED means "signed out".
+      if (res.status === 401 || res.status === 503) err.code = await authCode(res);
+      throw err;
+    }
     return (await res.json()) as T;
   } catch (err) {
     if (err instanceof GatewayError) throw err;
@@ -138,6 +151,16 @@ async function onLocked<T>(res: Response, path: string, init: (RequestInit & { t
 }
 
 /** Network lock: the phone presents the gateway token (the desktop on loopback doesn't need it). */
+/** The `code` of a refusal body (`{"detail": ..., "code": "TOKEN_REVOKED"}`), or undefined. */
+export async function authCode(res: Response): Promise<string | undefined> {
+  try {
+    const body = (await res.json()) as { code?: unknown };
+    return typeof body?.code === "string" ? body.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const authHeader = (token: string): Record<string, string> => (token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {});
 
 // ── Typed endpoints (see server.py) ──────────────────────────────────────────

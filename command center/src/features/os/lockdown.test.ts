@@ -92,6 +92,9 @@ describe("lockdownFailureMessage", () => {
     expect(lockdownFailureMessage(new GatewayError("timed out", undefined, "timeout"))).toBe(PC_UNREACHABLE);
     for (const s of [401, 404, 502]) expect(lockdownFailureMessage(new GatewayError(String(s), s))).toMatch(/NOT on|Check the PC/);
     expect(lockdownFailureMessage(new Error("boom"))).toBe("boom. The lockdown is NOT on.");
+    // Pairing never expires: a plain 401 never says "pair again"; only TOKEN_REVOKED does.
+    expect(lockdownFailureMessage(new GatewayError("401", 401))).not.toMatch(/Pair/);
+    expect(lockdownFailureMessage(Object.assign(new GatewayError("401", 401), { code: "TOKEN_REVOKED" }))).toMatch(/unpaired on the desktop/);
   });
 });
 

@@ -746,6 +746,43 @@ async def companion_pair_claim(request: Request):
     return {"payload": payload}
 
 
+# Pairing never expires (urgent fix pass): the phone confirms a QR pairing by itself right after it
+# stores the key (an HMAC over "pairconfirm|desktop|phone" with the new key, which unlocks nothing),
+# instead of waiting for an approval request nobody sent within the QR's 2 minutes. The gateway is
+# only the mailbox: one slot, memory only, taken once by the desktop (loopback), gone after 5 min.
+PAIR_CONFIRM_TTL_S = 300.0
+_PAIR_CONFIRM: dict[str, Any] = {}
+
+
+def _hexish_sig(s: Any) -> bool:
+    return isinstance(s, str) and 32 <= len(s) <= 128 and all(c in "0123456789abcdef" for c in s.lower())
+
+
+@router.post("/companion/pair-confirm")
+async def companion_pair_confirm_put(request: Request):
+    """Phone: leave the pairing confirmation for the desktop."""
+    b = await request.json()
+    device, sig = str(b.get("device") or "")[:80], b.get("sig")
+    if not device or not _hexish_sig(sig):
+        raise HTTPException(400, "bad pairing confirmation")
+    with _PAIR_LOCK:
+        _PAIR_CONFIRM.clear()
+        _PAIR_CONFIRM.update(device=device, sig=str(sig).lower(), at=_now())
+    return {"ok": True}
+
+
+@router.get("/companion/pair-confirm")
+def companion_pair_confirm_take(request: Request):
+    """Desktop (loopback only): take the confirmation, once."""
+    _require_loopback(request)
+    with _PAIR_LOCK:
+        item = dict(_PAIR_CONFIRM)
+        _PAIR_CONFIRM.clear()
+    if not item or _now() - float(item.get("at", 0)) > PAIR_CONFIRM_TTL_S:
+        return {"device": None, "sig": None}
+    return {"device": item["device"], "sig": item["sig"]}
+
+
 # ── Section 29: the ID vault's phone relay ───────────────────────────────────────
 # The paired phone asks for its list or one image (signed with the pairing key after its own
 # fingerprint check); the desktop answers, sealed end to end with a key derived from the pairing key,

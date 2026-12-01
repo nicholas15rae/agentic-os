@@ -514,6 +514,8 @@ pub fn run() {
             security::commands::security_companion_store_key,
             security::commands::security_set_timeouts,
             security::commands::security_companion_pair_qr,
+            security::commands::security_companion_pair_proof,
+            security::commands::security_companion_pair_check,
             security::commands::security_session_set,
             security::commands::security_companion_check_alerts,
             security::commands::security_pin_setup,

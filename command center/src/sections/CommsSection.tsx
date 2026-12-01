@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookUser, Delete, Loader2, MessageSquare, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Search, Send, ShieldCheck, UserPlus, Zap } from "lucide-react";
 import { Card, Empty, Input, SubTabs } from "@/components/ui";
+import { CodeBlock } from "@/components/CodeBlock";
 import { gateway } from "@/lib/gateway";
 import { cmd, isTauri } from "@/lib/platform";
 import { useSettings } from "@/stores/settings";
@@ -544,22 +545,29 @@ export function WhatsAppPanel() {
 export function BridgeSetup() {
   const gw = useSettings((s) => s.gatewayUrl);
   const ex = `{"messages":[{"address":"%SMSRF","contact":"%SMSRN","body":"%SMSRB","ts":"%TIMEMS","direction":"in"}]}`;
+  // URLs wrap anywhere (a NetBird address has no natural break points); snippets get a CodeBlock
+  // that scrolls sideways and copies, so nothing is clipped at 360 px.
+  const url = "font-mono text-amber-light [overflow-wrap:anywhere]";
+  const mono = "font-mono [overflow-wrap:anywhere]";
   return (
     <Card title="Galaxy S22 → MORTADELLA bridge" hint="There's no official Android API for another device to read your texts, so the phone pushes them. Any automation app works (Tasker, MacroDroid, Automate, “SMS Gateway”). Use your NetBird address, and the gateway token as a Bearer header.">
-      <ol className="list-decimal space-y-2 pl-5 text-sm text-ink-2">
-        <li>
-          <b className="text-ink">Incoming / sent texts</b> → HTTP POST <code className="font-mono text-amber-light">{gw}/api/comms/sms</code> with JSON body
-          <pre className="well mt-1 overflow-x-auto r-8 p-2 font-mono fs-11">{ex}</pre>
+      <ol className="min-w-0 list-decimal space-y-3 pl-5 text-sm leading-relaxed text-ink-2">
+        <li className="min-w-0">
+          <b className="text-ink">Incoming / sent texts</b> → HTTP POST <code className={url}>{gw}/api/comms/sms</code> with JSON body
+          <CodeBlock className="mt-1" code={ex} label="SMS JSON body" />
           (Tasker variables shown; <code>direction</code> is <code>in</code> or <code>out</code>.)
         </li>
-        <li>
-          <b className="text-ink">Call log</b> → POST <code className="font-mono text-amber-light">{gw}/api/comms/call-log</code> with <code className="font-mono">{`{"address","contact","direction":"in|out|missed","ts","duration"}`}</code>.
+        <li className="min-w-0">
+          <b className="text-ink">Call log</b> → POST <code className={url}>{gw}/api/comms/call-log</code> with
+          <CodeBlock className="mt-1" code={`{"address","contact","direction":"in|out|missed","ts","duration"}`} label="call log JSON fields" />
         </li>
-        <li>
-          <b className="text-ink">Replies & calls from the OS</b> → poll GET <code className="font-mono text-amber-light">{gw}/api/comms/outbox</code> every ~10 s (or open the WebSocket <code className="font-mono">/api/comms/ws</code>), send the SMS / dial, then POST <code className="font-mono">/api/comms/outbox/&lt;id&gt;/ack</code> with <code className="font-mono">{`{"status":"sent"}`}</code>.
+        <li className="min-w-0">
+          <b className="text-ink">Replies & calls from the OS</b> → poll GET <code className={url}>{gw}/api/comms/outbox</code> every ~10 s (or open the WebSocket <code className={mono}>/api/comms/ws</code>), send the SMS / dial, then POST <code className={mono}>/api/comms/outbox/&lt;id&gt;/ack</code> with
+          <CodeBlock className="mt-1" code={`{"status":"sent"}`} label="ack JSON body" />
         </li>
-        <li>
-          Header on every request: <code className="font-mono">Authorization: Bearer &lt;gateway token&gt;</code> (desktop → Settings → Integrations → New phone token).
+        <li className="min-w-0">
+          Header on every request (desktop → Settings → Integrations → New phone token):
+          <CodeBlock className="mt-1" code="Authorization: Bearer <gateway token>" label="Authorization header" />
         </li>
       </ol>
       <p className="mt-3 text-xs text-ink-3">Everything lands in a local comms-history store on this desktop and is indexed for the Librarian, so “Hey Tony, what did Sam say about the shoot?” quotes it back with timestamps.</p>

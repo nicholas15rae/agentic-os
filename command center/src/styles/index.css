@@ -81,6 +81,8 @@
     --cc-accent2-light-rgb: 45, 212, 191;
     --cc-accent-end: #ff6b4a;
     --cc-card-bg: rgba(24, 28, 38, 0.62);
+    /* Dark fill under a coloured tint (Language Hub Speak / Listen) so text reads over bright wallpaper. */
+    --cc-tint-backing: color-mix(in srgb, var(--color-canvas) 88%, transparent);
     --cc-glass-blur: 20px;
     --cc-border-w: 1px;
     --cc-edge: 0.16;
@@ -192,6 +194,21 @@
   border: var(--cc-border-w) solid rgba(255, 255, 255, calc(var(--cc-edge) * 0.5));
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   backdrop-filter: blur(14px) saturate(140%);
+}
+
+/* Accent tint over a dark backing: keeps the amber / teal / alert colour coding while the text stays
+   legible over a busy wallpaper (Language Hub Speak / Listen). Tokens only. */
+@utility tint-backed-amber {
+  background: linear-gradient(rgba(var(--cc-accent-rgb), 0.2), rgba(var(--cc-accent-rgb), 0.2)), var(--cc-tint-backing);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+@utility tint-backed-teal {
+  background: linear-gradient(rgba(var(--cc-accent2-rgb), 0.16), rgba(var(--cc-accent2-rgb), 0.16)), var(--cc-tint-backing);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+@utility tint-backed-alert {
+  background: linear-gradient(color-mix(in srgb, var(--color-alert) 25%, transparent), color-mix(in srgb, var(--color-alert) 25%, transparent)), var(--cc-tint-backing);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 
 /* Recessed hardware tray. */

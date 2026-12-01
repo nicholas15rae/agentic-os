@@ -37,6 +37,25 @@ New-Svc 'anythingllm' 'AnythingLLM RAG' "127.0.0.1:$ANYTHINGLLM_PORT" 120 'x' `
 New-Svc 'kokoro' 'Kokoro TTS (Docker)' '127.0.0.1:8880' 240 'docker logs kokoro' `
 """
 
+CC_SCRIPT = """<#
+ Starts (only what isn't already running):
+   Quantgress :8000 -> Gateway server.py :8080
+   -> Whisper STT :8178
+
+ Output goes to logs.
+#>
+# ----------------------------------------------------------- service table ---
+New-Svc 'gateway' 'Gateway (server.py)' "127.0.0.1:$GATEWAY_PORT" 90 (& $L 'gateway') `
+# ------------------------------------------------------------------ run ---
+Say ''
+# Quantgress first, so the trading bridge finds it.
+# ---------------------------------------------------------------- summary ---
+# --------------------------------------------------------------- desktop app ---
+if ($x) {
+    # indented note
+}
+"""
+
 
 def make_lnk(target: str, args: str = "") -> bytes:
     """A minimal Shell Link: header + LinkInfo (local base path) + unicode arguments."""
@@ -113,6 +132,33 @@ class Tests(unittest.TestCase):
         self.assertEqual(sa.classify(sa.Item("svc", "AnythingLLM RAG"), R).tag, sa.UNKNOWN)
         self.assertEqual(sa.classify(sa.Item("run", "Spotify", "spotify.exe"), R).tag, sa.UNKNOWN)
         self.assertEqual(sa.classify(sa.Item("ps1", "register-startup-task.ps1"), R).tag, sa.UNKNOWN)
+
+    def test_classify_name_before_detail(self):
+        """A script summary that names another script must not decide the mark."""
+        R = sa.rules(True)
+        cfg = sa.Item("ai-startup\\*.ps1", "ai-stack.config.ps1",
+                      detail="AI STACK CONFIG; Edit THIS file only. start-ai-stack.ps1 / health-check.ps1 / stop-ai-stack.ps1 all read it")
+        self.assertEqual(sa.classify(cfg, R).tag, sa.TONY)
+        hc = sa.Item("ai-startup\\*.ps1", "health-check.ps1", detail="the gateway's embedder row ...")
+        self.assertEqual(sa.classify(hc, R).why, "a health check helper, run by hand")
+        stop = sa.Item("ai-startup\\*.ps1", "stop-ai-stack.ps1", detail="Stop the vault embedder")
+        self.assertEqual(sa.classify(stop, R).why, "a stop / restart helper, not a logon step")
+        # Nothing in the name: the detail still counts.
+        self.assertEqual(sa.classify(sa.Item("task", "\\Thing", "x.exe", detail="runs ollama"), R).tag, sa.LAB)
+
+    def test_cc_steps(self):
+        steps = dict(sa.cc_steps(CC_SCRIPT))
+        self.assertIn("launch order", steps)
+        self.assertIn("Quantgress :8000 -> Gateway server.py :8080", steps["launch order"])
+        self.assertEqual([s for s, _ in sa.cc_steps(CC_SCRIPT)], ["launch order", "service table", "run", "summary", "desktop app"])
+        self.assertIn("Quantgress first", steps["run"])
+        self.assertNotIn("indented", steps["desktop app"])
+
+    def test_names_keep_their_label(self):
+        edge = "MicrosoftEdgeAutoLaunch_" + "0123456789ABCDEF0123456789ABCDEF"
+        self.assertEqual(sa.redact_name(edge), edge)
+        self.assertEqual(sa.redact_name("Docker Desktop"), "Docker Desktop")
+        self.assertNotIn("sk-abcdefghijklmnopqrstuv", sa.redact_name("x sk-abcdefghijklmnopqrstuv"))
 
     def test_tony_on_engine(self):
         tmp = Path(tempfile.mkdtemp(prefix="sa-"))

@@ -7,7 +7,8 @@ Section pass, Efficiency pass -> Cutting the fat (docs/gabagoul-section-by-secti
   * scheduled tasks that start at logon or boot (`schtasks /query /fo csv /v`, a query only), and
     any task that runs something from G:\\ai-startup or the repo;
   * what G:\\ai-startup\\*.ps1 does, step by step (its "# === N. Step ===" headers);
-  * the services table in scripts/start-command-center.ps1.
+  * scripts/start-command-center.ps1: its launch order and "# ---- section ---" steps, then its
+    services table.
 
 Each item is marked "needed by Tony", "Model Lab only" or "unknown", with a short reason. The
 marks are a starting point for Nic, not a decision: nothing is switched off here.
@@ -85,10 +86,10 @@ def rules(on_engine: Optional[bool]) -> list[tuple[re.Pattern, str, str]]:
         bionic = (UNKNOWN, "engine.json unreadable here: Tony is on Bionic unless the built-in engine is switched on")
         inst2 = (UNKNOWN, "an older second host for Tony's model; check whether anything still calls :1236")
     R = [
-        (r"stop-ai-stack|restart-ai-stack", UNKNOWN, "a stop / restart helper, not a logon step"),
+        (r"ai-stack\.config", TONY, "settings (paths, ports) that start-ai-stack.ps1 reads"),
+        (r"^(?:stop|restart)-ai-stack|[\\/ ](?:stop|restart)-ai-stack", UNKNOWN, "a stop / restart helper, not a logon step"),
         (r"health-check", UNKNOWN, "a health check helper, run by hand"),
         (r"^register-|register-[a-z-]+\.ps1", UNKNOWN, "a one-time setup helper that registers a scheduled task; not run at logon"),
-        (r"ai-stack\.config", TONY, "settings (paths, ports) that start-ai-stack.ps1 reads"),
         (r"start-ai-stack|ai-startup|register-startup-task|agenticos-startup|ai stack", TONY, "the logon script that brings up Tony's stack"),
         (r"start-command-center|gabagool|gabagoul|command center|commandcenter|command-center", TONY, "the Command Center app / launcher Tony runs in"),
         (r"\bgateway\b|server\.py|:8080|port 8080|8443", TONY, "the gateway: phone turns, Gateway Tony, the shared store"),
@@ -113,11 +114,15 @@ def rules(on_engine: Optional[bool]) -> list[tuple[re.Pattern, str, str]]:
 
 
 def classify(item: Item, rule_list: list[tuple[re.Pattern, str, str]]) -> Item:
-    text = " ".join([item.name, item.command, item.detail]).lower()
-    for pat, tag, why in rule_list:
-        if pat.search(text):
-            item.tag, item.why = tag, why
-            return item
+    """Name + command first; the detail (a script's summary, which often names other scripts) only
+    when nothing matched those."""
+    for text in (" ".join([item.name, item.command]).lower(), item.detail.lower()):
+        if not text.strip():
+            continue
+        for pat, tag, why in rule_list:
+            if pat.search(text):
+                item.tag, item.why = tag, why
+                return item
     item.tag, item.why = UNKNOWN, "not part of the AI stack as far as this script can tell"
     return item
 
@@ -328,6 +333,39 @@ def cc_services(text: str) -> list[tuple[str, str, str]]:
     return [(m.group(1), m.group(2), m.group(3).strip('"')) for m in map(SVC.match, text.splitlines()) if m]
 
 
+SECTION = re.compile(r"^#\s*-{3,}\s*([A-Za-z][^-]*?)\s*-{3,}\s*$")
+
+
+def cc_steps(text: str) -> list[tuple[str, str]]:
+    """start-command-center.ps1's own steps: the launch order from its header ("Starts ..."), then
+    each "# ---- name ---" section with its first top-level comments as the summary."""
+    lines = text.splitlines()
+    out: list[tuple[str, str]] = []
+    order: list[str] = []
+    for i, ln in enumerate(lines):
+        if ln.strip().startswith("Starts"):
+            for nxt in lines[i + 1:]:
+                if not nxt.strip() or nxt.strip().startswith("="):
+                    break
+                order.append(" ".join(nxt.split()))
+            break
+    if order:
+        out.append(("launch order", " ".join(order)))
+    cur: Optional[str] = None
+    notes: list[str] = []
+    for ln in lines:
+        m = SECTION.match(ln)
+        if m:
+            if cur is not None:
+                out.append((cur, " ".join(notes[:3])))
+            cur, notes = m.group(1), []
+        elif cur is not None and ln.startswith("# "):
+            notes.append(ln[2:].strip())
+    if cur is not None:
+        out.append((cur, " ".join(notes[:3])))
+    return out
+
+
 def script_items(ai_dir: Path = AI_STARTUP, cc_start: Path = CC_START) -> list[Item]:
     items: list[Item] = []
     if ai_dir.is_dir():
@@ -342,7 +380,11 @@ def script_items(ai_dir: Path = AI_STARTUP, cc_start: Path = CC_START) -> list[I
             else:
                 items.append(Item(f"{ai_dir.name}\\*.ps1", f.name, "", None, detail="; ".join(steps)[:300]))
     if cc_start.is_file():
-        for key, name, endpoint in cc_services(cc_start.read_text(encoding="utf-8", errors="replace")):
+        text = cc_start.read_text(encoding="utf-8", errors="replace")
+        for step, summary in cc_steps(text):
+            # The launcher's own steps: marked as the launcher (the services below carry their own marks).
+            items.append(Item("start-command-center.ps1 step", step, "start-command-center.ps1", None, detail=summary[:300]))
+        for key, name, endpoint in cc_services(text):
             items.append(Item("start-command-center.ps1 service", name, endpoint, None, detail=key))
     return items
 
@@ -379,9 +421,21 @@ def collect(src: Optional[Sources] = None) -> dict:
             classify(it, R)
             it.command = redact(it.command)
             it.detail = redact(it.detail)
-            it.name = redact(it.name)
+            it.name = redact_name(it.name)
     return {"groups": {k: [asdict(i) for i in v] for k, v in groups.items()}, "microsoftLogonTasks": ms_count,
             "tonyOnEngine": on_engine, "generatedAt": time.time()}
+
+
+_NAME_ID = re.compile(r"^([A-Za-z][A-Za-z ]*_)([A-Fa-f0-9]{8,64})$")
+
+
+def redact_name(name: str) -> str:
+    """Entry names are labels, not secrets, but apps append ids to them (Edge's Run value is
+    `MicrosoftEdgeAutoLaunch_<profile hash>`). A readable prefix + hex id stays as it is, so Nic can
+    tell which entry it is; anything else goes through the usual token redaction."""
+    if _NAME_ID.match(name or ""):
+        return name
+    return redact(name)
 
 
 def _esc(s: str) -> str:
@@ -416,11 +470,12 @@ def to_markdown(rep: dict) -> str:
         L.append("|---|---|---|---|---|---|")
         for it in items:
             on = {True: "on", False: "off", None: ""}[it["enabled"]]
-            runs = it["command"] or it["detail"]
-            if it["command"] and it["detail"]:
-                runs = f"{it['command']} ({it['detail']})"
-            L.append(f"| {_esc(it['source'])} | {_esc(it['name'])} | `{_esc(runs)[:220]}` | {on} | {it['tag']} | {_esc(it['why'])} |" if runs else
-                     f"| {_esc(it['source'])} | {_esc(it['name'])} |  | {on} | {it['tag']} | {_esc(it['why'])} |")
+            cmd, detail, name = redact(it["command"]), redact(it["detail"]), redact_name(it["name"])
+            runs = cmd or detail
+            if cmd and detail:
+                runs = f"{cmd} ({detail})"
+            L.append(f"| {_esc(it['source'])} | {_esc(name)} | `{_esc(runs)[:220]}` | {on} | {it['tag']} | {_esc(it['why'])} |" if runs else
+                     f"| {_esc(it['source'])} | {_esc(name)} |  | {on} | {it['tag']} | {_esc(it['why'])} |")
         L.append("")
     if rep.get("microsoftLogonTasks"):
         L.append(f"Also {rep['microsoftLogonTasks']} Windows (\\Microsoft\\) tasks start at logon or boot; they are not listed.")
@@ -430,12 +485,14 @@ def to_markdown(rep: dict) -> str:
     cand = [it for items in rep["groups"].values() for it in items if it["tag"] == LAB]
     if cand:
         for it in cand:
-            L.append(f"- {_esc(it['name'])} ({_esc(it['source'])}): {_esc(it['why'])}")
+            L.append(f"- {_esc(redact_name(it['name']))} ({_esc(it['source'])}): {_esc(it['why'])}")
     else:
         L.append("- Nothing is marked Model Lab only.")
     L.append("- Every \"unknown\" row needs a yes / no from Nic before anything changes.")
     L.append("")
-    return redact("\n".join(L))
+    # Every value from the machine was redacted field by field above (names with the label rule), so
+    # no whole-page pass: it would mask the id-suffixed names again.
+    return "\n".join(L)
 
 
 def main(argv: Optional[list[str]] = None) -> int:

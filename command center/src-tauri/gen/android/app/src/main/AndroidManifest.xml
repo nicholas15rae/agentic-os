@@ -96,6 +96,18 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Fix pass 12-01 (coins, gym backup): sees posted notifications only once Nic grants
+             Notification access; keeps just the time of the gym app's check-in (GymNotifyPlugin.kt). -->
+        <service
+            android:name=".GymCheckInListener"
+            android:label="Gabagoul gym check-in"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

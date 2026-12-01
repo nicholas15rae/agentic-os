@@ -230,6 +230,9 @@ pub fn run() {
     // Hold-to-switch haptics through Android's own feedback (commands::haptics).
     #[cfg(mobile)]
     let builder = builder.plugin(commands::haptics::plugin());
+    // Coins: the gym check-in notification backup (commands::gym_notify, GymNotifyPlugin.kt).
+    #[cfg(mobile)]
+    let builder = builder.plugin(commands::gym_notify::plugin());
     // Floating map (picture-in-picture): commands::pip.
     #[cfg(mobile)]
     let builder = builder.plugin(commands::pip::plugin());
@@ -579,6 +582,10 @@ pub fn run() {
             commands::share_target::share_read,
             commands::share_target::share_discard,
             commands::haptics::haptic,
+            commands::gym_notify::gym_notify_status,
+            commands::gym_notify::gym_notify_configure,
+            commands::gym_notify::gym_notify_open_settings,
+            commands::gym_notify::gym_notify_pending,
             commands::pip::pip_set,
             commands::pip::pip_state,
             commands::id_vault::vault_ids_status,

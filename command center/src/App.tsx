@@ -49,6 +49,7 @@ import { useQuickLaunch } from "@/features/quick/useQuickLaunch";
 import { installAppBack } from "@/lib/android-back-live";
 import { CoinClaimCard } from "@/features/coins/CoinClaimCard";
 import { startCoinsWatch } from "@/features/coins/coins-store";
+import { startGymWatch } from "@/features/coins/gym-runtime";
 
 // Heavier tabs load on demand.
 const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.Element> | (() => React.JSX.Element)> = {
@@ -171,6 +172,7 @@ function MainApp() {
   // Section 28 coins (fix pass 12-01): payouts from the gateway (toasts, claim cards), and on the
   // phone the gym check-in (geofence + the check-in notification) and the optional nightly wrap-up.
   useEffect(startCoinsWatch, []);
+  useEffect(() => (isAndroidApp() ? startGymWatch() : undefined), []);
   return (
     <>
       <WallpaperSlideshow />

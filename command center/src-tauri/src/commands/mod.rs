@@ -4,6 +4,7 @@ pub mod ui_file;
 pub mod phone_secrets;
 pub mod share_target;
 pub mod haptics;
+pub mod gym_notify;
 pub mod coins_tool;
 pub mod pip;
 pub mod id_vault;

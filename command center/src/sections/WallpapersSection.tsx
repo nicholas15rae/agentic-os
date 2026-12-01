@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, Pin, PinOff, RotateCcw, Tags, Trash2, Upload } from "lucide-react";
+import { Cloud, Eye, EyeOff, Pin, PinOff, RefreshCw, RotateCcw, Tags, Trash2, Upload, UploadCloud } from "lucide-react";
 import { useWallpapers, type WallpaperTags } from "@/features/wallpaper/wallpaper-store";
+import { localOnly } from "@/features/wallpaper/wallpaper-sync";
 import { PHASES, useAtmosphere, useTimePhase, type Atmosphere } from "@/features/weather/weather-store";
 import { SURFACE_LABEL, SURFACE_SHORT, SURFACES, surfacePool, surfacesOf, type Surface } from "@/features/wallpaper/backdrop-model";
 import { patchSurface, useBackdrops, useSurfaceConfig, type ManagerTab } from "@/features/wallpaper/backdrop-store";
@@ -188,10 +189,53 @@ export function WallpaperUpload() {
           {msg}
         </p>
       )}
+      <SharedLibrary />
       <p className="text-xs text-ink-3">
-        Drop images anywhere on the gallery. Uploads stay on this device (IndexedDB) and work offline. Tag each scene with the weather and time it
-        suits — with sync on, a snowy December evening rotates through your snow + night scenes.
+        Drop images anywhere on the gallery. Uploads go to the shared library on the gateway, so the desktop, laptop and phone see the same
+        wallpapers; each device keeps its own copy, so they work offline. Tag each scene with the weather and time it suits — with sync on, a
+        snowy December evening rotates through your snow + night scenes.
       </p>
+    </div>
+  );
+}
+
+/** Shared library status: last sync, Sync now, and sending older local-only uploads up (on demand). */
+function SharedLibrary() {
+  const items = useWallpapers((s) => s.items);
+  const sync = useWallpapers((s) => s.sync);
+  const syncLibrary = useWallpapers((s) => s.syncLibrary);
+  const shareLocal = useWallpapers((s) => s.shareLocal);
+  const setMsg = useWallpaperUploadMsg((s) => s.set);
+  const [busy, setBusy] = useState(false);
+  const local = localOnly(items).length;
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await shareLocal();
+      setMsg([r.uploaded ? `Sent ${r.uploaded} to the shared library (your copies stay on this device).` : "", r.failed ? `${r.failed} not sent${r.error ? `: ${r.error}` : ""}.` : ""].filter(Boolean).join(" "));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const status =
+    sync.status === "syncing" ? "Syncing…" : sync.status === "offline" ? "Offline: showing this device's copies" : sync.at ? `Synced ${new Date(sync.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Not synced yet";
+  return (
+    <div className="space-y-2 r-12 border border-white/[0.07] bg-black/20 p-3" data-no-hold>
+      <div className="flex flex-wrap items-center gap-2">
+        <Cloud size={14} className={sync.status === "offline" ? "text-ink-3" : "text-teal"} aria-hidden />
+        <span className="text-xs text-ink-2" role="status">
+          Shared library · {status}
+        </span>
+        <button className="pill-glass !h-7 ml-auto fs-11" disabled={sync.status === "syncing"} onClick={() => void syncLibrary()}>
+          <RefreshCw size={11} /> Sync now
+        </button>
+      </div>
+      {sync.message && <p className="text-xs text-ink-3">{sync.message}</p>}
+      {local > 0 && (
+        <button className="pill-glass !h-8 text-xs" disabled={busy} onClick={() => void send()} title="Uploads from before the shared library, or made offline. Your copies on this device stay.">
+          <UploadCloud size={13} /> {busy ? "Sending…" : `Send ${local} wallpaper${local > 1 ? "s" : ""} only on this device to the shared library`}
+        </button>
+      )}
     </div>
   );
 }
@@ -301,7 +345,11 @@ export function WallpaperGallery({ setBadge }: WidgetProps) {
                   {w.enabled ? <Eye size={14} /> : <EyeOff size={14} />}
                 </button>
                 {!w.builtin && (
-                  <button onClick={() => void remove(w.id)} aria-label={`Delete ${w.name}`} className="grid size-7 place-items-center rounded-full text-ink-2 hover:bg-white/10 hover:text-alert">
+                  <button
+                    onClick={() => void remove(w.id)}
+                    aria-label={w.remoteId ? `Remove ${w.name} from this device` : `Delete ${w.name}`}
+                    title={w.remoteId ? "Remove from this device (it stays in the shared library and on your other devices)" : "Delete (only on this device)"}
+                    className="grid size-7 place-items-center rounded-full text-ink-2 hover:bg-white/10 hover:text-alert">
                     <Trash2 size={14} />
                   </button>
                 )}

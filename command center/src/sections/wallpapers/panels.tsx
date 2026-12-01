@@ -42,7 +42,7 @@ export const WALLPAPERS_PANELS: WidgetDefinition[] = [
     { w: 8, h: 2 },
     2,
   ),
-  panel("wp-upload", "Upload wallpapers", "Add images to the open surface; they stay on this device (IndexedDB) and work offline.", Upload, async () => (await page()).WallpaperUpload, { w: 4, h: 3 }, 3),
+  panel("wp-upload", "Upload wallpapers", "Add images to the open surface; they go to the shared library on the gateway and each device keeps a copy for offline.", Upload, async () => (await page()).WallpaperUpload, { w: 4, h: 3 }, 3),
   panel("wp-gallery", "Gallery", "Every wallpaper: pick, tag weather and time, pin, include / exclude, share with other surfaces, delete uploads. Drop images here.", Images, async () => (await page()).WallpaperGallery, { w: 12, h: 5 }, 4, { minSize: { w: 3, h: 2 } }),
 ];
 for (const p of WALLPAPERS_PANELS) registerWidget(p);

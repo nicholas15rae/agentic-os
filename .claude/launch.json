@@ -39,6 +39,18 @@
         "--strictPort"
       ],
       "port": 1430
+    },
+    {
+      "name": "ui-mobile-pass-vite",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "G:/agentic os/.claude/worktrees/ui-mobile-pass/command center/node_modules/vite/bin/vite.js",
+        "G:/agentic os/.claude/worktrees/ui-mobile-pass/command center",
+        "--port",
+        "1520",
+        "--strictPort"
+      ],
+      "port": 1520
     }
   ]
 }

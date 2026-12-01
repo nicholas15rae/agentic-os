@@ -9,6 +9,8 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 - **Upstream PR #6 secret scan** (11 commits, 402 files): no live keys, tokens or private keys. Hits were test fixtures, package-lock hashes and the old droplet's private NetBird IP (100.84.1.36, droplet destroyed). Nothing to rotate.
 - **Curator pass:** `CURATOR_REPORT.md` (every section, evidence paths); the Not started list below is rewritten from it.
 - **9 area branches merged into this branch** (444d1cb to 86ec13e, no-ff, not into main, not pushed): appearance, integrations-misc, small-sections, wallpapers-sidepanel, system-views, snapshots, learned-cues, brainstorm, trading-workspace. Conflicts only in `stores/settings.ts` (snapshots, learned-cues, trading-workspace: new defaults side by side). Each area was built, reviewed and fixed on its own branch first. What landed is in Done; what's left is in Not started. The app isn't rebuilt and the gateway isn't restarted, so none of it is live (the snapshot routes and wallpaper sync need the gateway restart).
+- **UI redesign Phase 1 built** on branch `ui-mobile-pass` (worktree `.claude/worktrees/ui-mobile-pass`, tip 21ff4fb; not merged anywhere, not pushed). Audit + plan: `docs/ui-redesign-phase1-plan.md`. Web side done: separate phone / desktop layouts and themes (Follow the desktop now OFF by default, one-shot Copy with Restore previous, one-time "Keep this phone's layout" notice), no compiled-in mesh IP (unpaired phone shows "Pair this phone"), PC-only gates use `isDesktopApp()`; top-left status pill on every page (tap = orb tap, long-press = Voice settings only when Tony is idle, label Mic off / Standby / Listening / Thinking at every width, carries Tony's stop); draggable / snapping / pinchable Tony bubble that can't be closed or dragged while Tony is busy, caption hides Finance / vault / ID turns; calm Online / Reconnecting / Local cache dot instead of red banners, backoff, pollers pause while down, phone log caps; tap-to-scroll zones, 44 px targets, z-index ladder (confirm cards on top); back-button logic (sub-page → section → home, "press back again to exit", or never); Settings sub-tabs (Business → Signatures and IDs). Tests: tsc clean, vitest 3,953 / 3,953; checked at 375 px and desktop in the browser pane (one overlap found and fixed).
+  - **Not done, needs you:** (1) **Kill switch hidden on the phone app** below 768 px (inside `hidden md:flex` in TopBar): an existing bug against the override; fixing it means rerouting the phone's kill switch / compute mode through the gateway (a safety change), so it's parked for your OK. (2) Native Android (not written, needs an APK build): bubble over other apps (overlay service), hardware back plugin (`moveTaskToBack`). Until then the back logic uses Tauri's back event if present. (3) mic-gate / security step-up phone paths, parked. (4) New APK builds start with an empty gateway address unless `VITE_PHONE_GATEWAY_URL` is set at build time (installed phones keep theirs). (5) Phases 2-4 wait for your OK.
 
 ## BRANCH CLEANUP + RESTART 11-29 22:10-22:52 (Nic's go; run by the old `D:\Art Apps` session)
 
@@ -528,16 +530,21 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-30 22:16 by `python scripts/update_status.py`._
+_Refreshed 2026-11-30 22:46 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `ui-p1/fix` | 29 | `eda1b8a` 2026-11-30 fix(ui-p1): the phone transcript cap also covers the browser PWA | 3 files |
-| `claude/gabagoul-section-pass-e3ade8` | 83 | `86ec13e` 2026-11-30 Merge section-pass-trading-workspace (section pass) into claude/gab... | 2 files |
+| `ui-mobile-pass` | 40 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | clean |
+| `ui-p1/topbar` | 40 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | no worktree |
+| `section-pass-just-listen` | 89 | `9d94a34` 2026-11-30 feat(voice): just listen never answers a card, lets the kill switch... | no worktree |
+| `section-pass-agent-fence` | 86 | `af8441c` 2026-11-30 feat(mcp): fence the live security dir, security files by name, cha... | 5 files |
+| `ui-p1/fix` | 39 | `171e936` 2026-11-30 fix(ui-p1): record why MobileHud keeps isTauri (no display-only ite... | no worktree |
+| `section-pass-disk-startup-report` | 88 | `262668d` 2026-11-30 feat(startup): classify on name before summary; list start-command-... | no worktree |
+| `section-pass-never-speak` | 86 | `70673c1` 2026-11-30 feat(voice): sensitive data never spoken (webview speech guard) | 7 files |
+| `claude/gabagoul-section-pass-e3ade8` | 84 | `65562f2` 2026-11-30 fix(merge): STATUS.md records the 9 section-pass merges and their t... | 3 files |
 | `section-pass-integrations-misc` | 16 | `db8bdfb` 2026-11-30 feat(maps): trips resolve calendar locations that name a saved plac... | no worktree |
-| `ui-mobile-pass` | 20 | `0f9b49a` 2026-11-30 Merge ui-p1/u4 into ui-mobile-pass | clean |
 | `ui-p1/u4` | 10 | `7361454` 2026-11-30 feat(ui-p1): Settings sub-tabs (nothing buried), back-button settin... | no worktree |
 | `ui-p1/u3` | 10 | `b3bdfe1` 2026-11-30 feat(ui-p1): poller gating and memory caps (pipeline mirror, thread... | no worktree |
 | `ui-p1/u2` | 10 | `879503a` 2026-11-30 feat(ui-p1): FloatingOrb becomes a draggable, snapping, pinchable b... | no worktree |

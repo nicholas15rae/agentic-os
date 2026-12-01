@@ -1136,6 +1136,14 @@ pub struct BuildView {
     pub peek: PeekInfo,
     /// A promoted internal widget's own name (its frozen page's `<title>`), for the Add widget tray.
     pub widget_title: Option<String>,
+    /// 6.11: an internal widget whose brief reads as an object (clock, character, coin...): it was
+    /// built frameless and its dashboard tile is placed frameless (`taskworker::reads_as_object`).
+    pub frameless: bool,
+}
+
+/// 6.11: the build is a dashboard widget that reads as an object. Pure.
+pub fn build_frameless(b: &Build) -> bool {
+    b.envelope.target_runtime == Runtime::InternalWidget && super::taskworker::reads_as_object(&format!("{}\n{}\n{}", b.envelope.title, b.envelope.spec_summary, b.brief))
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -1363,7 +1371,8 @@ fn view(app: &AppHandle) -> HubView {
             let url = b.envelope.preview_url.clone().or_else(|| previews.get(&b.envelope.build_id).map(|p| p.url()));
             let (reachable, checked_at) = peeks.get(&b.envelope.build_id).unwrap_or((false, 0));
             let widget_title = promoted_widget_title(app, b);
-            BuildView { build, position, peek: PeekInfo { url, reachable, checked_at }, widget_title }
+            let frameless = build_frameless(b);
+            BuildView { build, position, peek: PeekInfo { url, reachable, checked_at }, widget_title, frameless }
         })
         .collect();
     HubView {

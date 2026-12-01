@@ -150,7 +150,7 @@ function BuildCard({ b }: { b: BuildView }) {
   const promote = async () => {
     const r = await act("Promote", "build_promote", { buildId: id });
     if (r && e.target_runtime === "internal_widget") {
-      placePromotedTile(id, e.title);
+      placePromotedTile(id, e.title, b.frameless === true);
     }
   };
 

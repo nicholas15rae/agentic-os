@@ -868,13 +868,69 @@ pub fn is_dashboard_widget(e: &Envelope) -> bool {
     e.raw_intent.text.contains("BUILD CONTRACT (") && e.raw_intent.text.contains("- Target: INTERNAL WIDGET")
 }
 
-/// The style kit line for a dashboard widget's design / code prompts (empty otherwise). Pure.
+/// The style kit line for a dashboard widget's design / code prompts (empty otherwise); a widget
+/// that reads as an object also gets the frameless rules (6.11). Pure.
 fn style_kit(e: &Envelope) -> String {
-    if is_dashboard_widget(e) {
-        format!("{STYLE_KIT}\n")
-    } else {
+    if !is_dashboard_widget(e) {
         String::new()
+    } else if wants_frameless(e) {
+        format!("{STYLE_KIT}\n{FRAMELESS_KIT}\n")
+    } else {
+        format!("{STYLE_KIT}\n")
     }
+}
+
+/// 6.11: the extra style-kit rules for a frameless widget. The dashboard places it with no box,
+/// title bar or border (the tile's frame is set to "frameless" on promote).
+pub const FRAMELESS_KIT: &str = "FRAMELESS WIDGET: this design reads as an object, not a panel, so the dashboard shows it with no box, title bar or border. html and body background: transparent (NOT var(--cc-page)); no outer card, border, shadow box or full-width backdrop. The object itself (its own round or irregular shape, or floating text) sits directly on the wallpaper, centred, sized to fit min(100vw, 100vh) so it scales with its tile. Colour the object itself with the style kit variables; any text on it stays legible on light and dark wallpapers (a soft text-shadow is fine).";
+
+/// Words that say outright the widget should have no frame (checked first).
+const FRAMELESS_ASKS: [&str; 7] = ["frameless", "no frame", "no box", "no border", "no background", "transparent background", "floating text"];
+/// Rectangular, panel-like designs: they keep their frame.
+const PANEL_WORDS: [&str; 16] = ["table", "spreadsheet", "kanban", "form", "chart", "graph", "inbox", "feed", "checklist", "todo list", "to do list", "calendar", "card", "panel", "framed", "bordered"];
+/// Designs that read as objects: a clock, a character, a coin...
+/// ("round" and "token" are left out: "round corners" and "design tokens" are panel talk.)
+const OBJECT_WORDS: [&str; 23] = [
+    "clock", "clocks", "watch face", "wristwatch", "dial", "character", "mascot", "avatar", "pet", "creature", "critter", "coin", "coins", "orb", "globe", "planet", "moon", "sticker", "emblem", "gem", "trophy", "circular", "sphere",
+];
+
+/// " lower case words " with every non-alphanumeric run as one space, padded. Pure.
+fn word_text(s: &str) -> String {
+    let mut out = String::from(" ");
+    let mut gap = false;
+    for c in s.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            out.push(c);
+            gap = false;
+        } else if !gap {
+            out.push(' ');
+            gap = true;
+        }
+    }
+    if !out.ends_with(' ') {
+        out.push(' ');
+    }
+    out
+}
+
+/// 6.11: does a widget described by `text` read as an object (frameless) rather than a panel?
+/// An explicit ask for no frame wins; a panel-like design keeps its frame; otherwise an object
+/// word (clock, character, coin...) makes it frameless. Pure.
+pub fn reads_as_object(text: &str) -> bool {
+    let t = word_text(text);
+    let has = |w: &str| t.contains(&format!(" {w} "));
+    if FRAMELESS_ASKS.iter().any(|w| has(w)) {
+        return true;
+    }
+    if PANEL_WORDS.iter().any(|w| has(w)) {
+        return false;
+    }
+    OBJECT_WORDS.iter().any(|w| has(w))
+}
+
+/// A dashboard widget whose brief reads as an object gets the frameless style kit. Pure.
+pub fn wants_frameless(e: &Envelope) -> bool {
+    is_dashboard_widget(e) && reads_as_object(&format!("{}\n{}", e.title, e.raw_intent.text))
 }
 
 const PROTOTYPE_RULES: &str = "ONE complete, self-contained HTML document that works offline: all CSS in one <style>, all JS in inline <script> (vanilla, no CDN, no <script src>, no <link> stylesheets or web fonts), realistic sample data, every control wired and actually updating the page, mobile-first, no external images. Every id the script looks up must exist in the markup. Wrap every localStorage access in try/catch so the page still starts when storage is blocked. No TODOs, no lorem ipsum. Keep it compact.";

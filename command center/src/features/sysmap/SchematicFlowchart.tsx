@@ -13,7 +13,6 @@ import {
   busPath,
   CARD_H,
   CARD_W,
-  clampView,
   FLOW_H,
   FLOW_NODES,
   isIsolated,
@@ -43,14 +42,13 @@ import { useOps } from "@/features/ops/ops-store";
 import { AGENT_LOOK, agentOpacity, isBackground, STATUS_LOOK, statusText, type AgentStatusView } from "./agent-status";
 import { servedBusinesses } from "./agent-detail";
 import { useAgentStatuses } from "./use-agent-status";
+import { buttonZoom, createFlowGesture, FIT, tapSlop, wheelZoom, type FlowGesture, type View } from "./flow-zoom";
 
 /** How long a hand-off keeps its trace lit (CSS dash animation only; no rAF loop). */
 const LIT_MS = 1600;
 /** Memory tiers + node states while this page is open (visible-only poll). */
 const POLL_MS = 3000;
 
-type View = { x: number; y: number; k: number };
-const FIT: View = { x: 0, y: 0, k: 1 };
 
 const NS_OF = NAMESPACE_OF;
 
@@ -171,7 +169,8 @@ function AgentCard({
  * Page 2 · Schematic Flowchart: a top-down circuit board. USER // COMMAND feeds TONY, whose
  * vertical spine branches on colour-coded 90° buses to every specialist; each card carries its
  * live state, model and RAG / Memory / Tools sub-boxes. A trace lights (directional dash) only
- * when a real hand-off crosses it. Pan by dragging, zoom with the wheel; click anything to open
+ * when a real hand-off crosses it. Pan by dragging (one finger), zoom with the wheel, a two-finger
+ * pinch (centred on the fingers) or the + / − buttons, all on one view (flow-zoom.ts); click anything to open
  * the Deep Inspector. SVG + CSS only: no animation loop, nothing runs while idle.
  */
 export function SchematicFlowchart() {
@@ -201,10 +200,16 @@ export function SchematicFlowchart() {
   const links = useMemo(() => siblingLinks(snap?.edges ?? EDGES), [snap?.edges]);
   const vaultOpen = !!snap?.vaultOpen;
 
-  // ── pan & zoom ──
-  const [view, setView] = useState<View>(FIT);
+  // ── pan & zoom (flow-zoom.ts: one view for wheel, buttons, one-finger pan and pinch) ──
+  const [view, setViewState] = useState<View>(FIT);
+  const viewRef = useRef<View>(FIT);
+  const setView = (v: View) => {
+    viewRef.current = v;
+    setViewState(v);
+  };
   const svg = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const gesture = useRef<FlowGesture | null>(null);
+  gesture.current ??= createFlowGesture(() => viewRef.current);
   const toLocal = (cx: number, cy: number) => {
     const r = svg.current!.getBoundingClientRect();
     const s = Math.min(r.width / FLOW_W, r.height / FLOW_H);
@@ -212,41 +217,36 @@ export function SchematicFlowchart() {
     const oy = (r.height - FLOW_H * s) / 2;
     return { x: (cx - r.left - ox) / s, y: (cy - r.top - oy) / s };
   };
-  const onWheel = (e: RWheelEvent<SVGSVGElement>) => {
-    const p = toLocal(e.clientX, e.clientY);
-    setView((v) => {
-      const k = clampView({ ...v, k: v.k * Math.exp(-e.deltaY * 0.0012) }).k;
-      // Keep the point under the cursor fixed.
-      return clampView({ k, x: p.x - ((p.x - v.x) * k) / v.k, y: p.y - ((p.y - v.y) * k) / v.k });
-    });
-  };
+  // Wheel / trackpad (desktop): zoom about the cursor.
+  const onWheel = (e: RWheelEvent<SVGSVGElement>) => setView(wheelZoom(viewRef.current, toLocal(e.clientX, e.clientY), e.deltaY));
   const onDown = (e: RPointerEvent<SVGSVGElement>) => {
-    if (e.button !== 0) return;
-    drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const r = svg.current!.getBoundingClientRect();
+    // Slop in screen px (a finger jitters; the phone draws ~0.2 px per schematic unit).
+    gesture.current!.down(e.pointerId, toLocal(e.clientX, e.clientY), tapSlop(e.pointerType, Math.min(r.width / FLOW_W, r.height / FLOW_H)));
   };
   const onMove = (e: RPointerEvent<SVGSVGElement>) => {
-    const d = drag.current;
-    if (!d) return;
-    const r = svg.current!.getBoundingClientRect();
-    const s = Math.min(r.width / FLOW_W, r.height / FLOW_H);
-    const dx = (e.clientX - d.x) / s;
-    const dy = (e.clientY - d.y) / s;
-    if (!d.moved && Math.hypot(dx, dy) < 4) return;
-    if (!d.moved) svg.current!.setPointerCapture(e.pointerId);
-    d.moved = true;
-    setView((v) => clampView({ ...v, x: d.vx + dx, y: d.vy + dy }));
+    // A mouse released outside the map (no capture yet) never sent pointerup here: drop it rather
+    // than pan on a hover with no button held.
+    if (e.pointerType === "mouse" && e.buttons === 0) return void gesture.current!.up(e.pointerId);
+    const v = gesture.current!.move(e.pointerId, toLocal(e.clientX, e.clientY));
+    if (!v) return;
+    // Capture only once it is a pan / pinch: capturing on down would retarget a tap's click off the card.
+    const el = svg.current!;
+    if (!el.hasPointerCapture(e.pointerId)) el.setPointerCapture(e.pointerId);
+    setView(v);
   };
   const onUp = (e: RPointerEvent<SVGSVGElement>) => {
-    if (drag.current?.moved && svg.current?.hasPointerCapture(e.pointerId)) svg.current.releasePointerCapture(e.pointerId);
-    // A drag never counts as a click on the card under it.
-    if (drag.current?.moved) {
+    if (svg.current?.hasPointerCapture(e.pointerId)) svg.current.releasePointerCapture(e.pointerId);
+    const { moved, last } = gesture.current!.up(e.pointerId);
+    // A pan or pinch never counts as a click on the card under it.
+    if (moved && last) {
       const stop = (ev: Event) => (ev.stopPropagation(), window.removeEventListener("click", stop, true));
       window.addEventListener("click", stop, true);
       setTimeout(() => window.removeEventListener("click", stop, true), 0);
     }
-    drag.current = null;
   };
-  const zoom = (f: number) => setView((v) => clampView({ k: v.k * f, x: FLOW_W / 2 - ((FLOW_W / 2 - v.x) * v.k * f) / v.k, y: FLOW_H / 2 - ((FLOW_H / 2 - v.y) * v.k * f) / v.k }));
+  const zoom = (f: number) => setView(buttonZoom(viewRef.current, f));
 
   const tonySt = statuses.tony;
   const tonyState = statusText(tonySt);

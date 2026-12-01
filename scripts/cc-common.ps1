@@ -10,6 +10,10 @@
 $CC_ROOT     = Split-Path $PSScriptRoot -Parent                 # G:\agentic os
 $CC_LOG_DIR  = Join-Path $CC_ROOT 'logs'
 $CC_PID_FILE = Join-Path $CC_LOG_DIR 'command-center.pids.json'
+# "Stopped on purpose": while it exists the desktop app's gateway supervisor leaves a dead gateway
+# down (stop-command-center.ps1 -KeepDesktopApp writes it; start-command-center.ps1 and the
+# supervisor itself, once a gateway answers again, remove it). Must match gateway_supervisor.rs.
+$CC_GATEWAY_HOLD = Join-Path $CC_LOG_DIR 'gateway.hold'
 $CC_LOG_MAX_BYTES = 5MB    # a service log is rolled to .1 when it passes this at launch
 $CC_LOG_KEEP      = 3      # keep .1 .. .3
 

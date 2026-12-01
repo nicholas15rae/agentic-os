@@ -215,6 +215,7 @@ class Engine:
         self.data = data_dir or DATA_DIR  # read at call time (tests and the gateway may repoint it)
         self._get = http_get
         self._popen = popen
+        self.proc = None  # the llama-server this instance started (None after a restart elsewhere)
 
     # ── state ──
     @property
@@ -271,6 +272,7 @@ class Engine:
         with err.open("wb") as ef:
             proc = self._popen(args, stdout=subprocess.DEVNULL, stderr=ef, stdin=subprocess.DEVNULL,
                                cwd=str(Path(self.s.exe).parent), creationflags=flags)
+        self.proc = proc  # the watchdog reads the exit code from it after a crash
         info = {"pid": proc.pid, "exe": self.s.exe, "model": model, "alias": s.alias,
                 "args": args[1:], "startedAt": time.time()}
         self.data.mkdir(parents=True, exist_ok=True)

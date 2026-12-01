@@ -271,6 +271,45 @@ impl GatewayStatus {
     pub fn is_up(&self) -> bool {
         self.up
     }
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+
+/// The last gateway this app spawned (kept only to read its exit code; never killed, and dropping a
+/// std Child doesn't kill it either).
+static SPAWNED_GATEWAY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+
+fn remember_gateway(child: std::process::Child) {
+    *SPAWNED_GATEWAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+}
+
+/// For the supervisor's log: how the gateway this app last spawned ended ("exit code 1"), "its
+/// process is still running" (alive but not answering), or None when this app didn't start the
+/// running one (the logon launcher did).
+pub fn spawned_gateway_exit() -> Option<String> {
+    let mut g = SPAWNED_GATEWAY.lock().unwrap_or_else(|e| e.into_inner());
+    let child = g.as_mut()?;
+    let pid = child.id();
+    match child.try_wait() {
+        Ok(Some(st)) => Some(match st.code() {
+            Some(c) if !(0..=0xFFFF).contains(&c) => format!("pid {pid} exited with code {c} (0x{:08X})", c as u32),
+            Some(c) => format!("pid {pid} exited with code {c}"),
+            None => format!("pid {pid} exited"),
+        }),
+        Ok(None) => Some(format!("pid {pid} (started by this app) is still running")),
+        Err(_) => None,
+    }
+}
+
+/// Called while a gateway answers: if the one this app spawned has already exited, the gateway
+/// answering is someone else's (the logon launcher's, or ours lost the bind race), so forget it.
+/// Otherwise a later crash would be logged with that old process's pid and exit code.
+pub fn forget_exited_gateway() {
+    let mut g = SPAWNED_GATEWAY.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(Some(_)))) {
+        *g = None;
+    }
 }
 
 /// Make sure the gateway is running: probe it, and if it's down (and
@@ -342,7 +381,8 @@ pub async fn gateway_ensure(state: State<'_, DispatchState>) -> Result<GatewaySt
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     const FLAGS: u32 = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
-    spawn(FLAGS | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(FLAGS)).map_err(|e| format!("could not start gateway ({}): {e}", gw.command))?;
+    let child = spawn(FLAGS | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(FLAGS)).map_err(|e| format!("could not start gateway ({}): {e}", gw.command))?;
+    remember_gateway(child);
     for _ in 0..30 {
         tokio_sleep(Duration::from_millis(500)).await;
         if gateway_up(&state, &gw.url).await {
@@ -1309,5 +1349,26 @@ mod tests {
         let l = fw_launch(&stt_cfg(&dir).providers.iter().find(|p| p.id == "faster-whisper").unwrap().clone(), 8177, "");
         assert!(spawn_detached(&l).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_exited_spawned_gateway_is_forgotten_once_another_answers() {
+        use std::os::windows::process::CommandExt;
+        let child = std::process::Command::new("cmd").args(["/c", "exit", "3"]).creation_flags(0x0800_0000).spawn().unwrap();
+        remember_gateway(child);
+        // Wait for it to exit; its code is reported while nothing else answers...
+        let mut seen = None;
+        for _ in 0..100 {
+            seen = spawned_gateway_exit();
+            if seen.as_deref().is_some_and(|t| t.contains("exited with code 3")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(seen.as_deref().is_some_and(|t| t.ends_with("exited with code 3")), "{seen:?}");
+        // ...and dropped once a gateway answers, so a later crash isn't blamed on it.
+        forget_exited_gateway();
+        assert_eq!(spawned_gateway_exit(), None);
     }
 }

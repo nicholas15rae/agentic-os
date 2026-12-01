@@ -49,6 +49,13 @@ if (-not $KeepDesktopApp) {
     } else { Add-Row 'Desktop app' 'not running' 'DarkGray' }
 }
 
+# The app stays open: tell its gateway supervisor this stop is on purpose, or it restarts the
+# gateway after 60 s. start-command-center.ps1 (or a gateway answering again) clears it.
+if ($KeepDesktopApp -and -not $DryRun) {
+    Set-Content -Path $CC_GATEWAY_HOLD -Value ("stopped by stop-command-center.ps1 -KeepDesktopApp at {0}" -f (Get-Date -Format 's')) -Encoding ASCII
+    Add-Row 'Gateway supervisor' 'held (logs\gateway.hold) until the next start' 'DarkGray'
+}
+
 # 2. Core servers, by port, verified by command line / executable.
 $core = @(
     @{ Name = 'Gateway (server.py)';  Ports = @($GATEWAY_PORT, $CC_HTTPS_PORT); Match = 'server\.py' }

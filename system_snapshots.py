@@ -359,7 +359,8 @@ def watchdog_entries(rows: list[dict], since: float) -> list[dict]:
         if ev not in _WD_EVENTS or at is None or at <= since:
             continue
         model = Path(str(r.get("model") or "")).name
-        why = r.get("error") or (f"health {r['health']}" if r.get("health") else "")
+        why = r.get("error") or (f"health {r['health']}" if r.get("health") else "") or (
+            f"exit code {r['exitCode']}" if isinstance(r.get("exitCode"), int) else "")
         text = ", ".join(x for x in (f"engine {ev}", model, str(why)) if x)
         out.append({"at": at, "source": "engine watchdog", "text": redact(text, 200), "gaveUp": ev == "gave-up"})
     return out[-5:]

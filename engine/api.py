@@ -396,6 +396,7 @@ def boot() -> dict:
         from engine.watchdog import Watchdog
         s = load_settings()
         started = None
+        eng = None
         if s.enabled:
             eng = Engine(s)
             if eng.health() == "down":
@@ -405,7 +406,8 @@ def boot() -> dict:
                     started = {"error": str(e)[:300]}
     finally:
         _booting.clear()
-    threading.Thread(target=Watchdog().run, daemon=True, name="engine-watchdog").start()
+    # The engine that started llama-server goes to the watchdog, so a crash's exit code is logged.
+    threading.Thread(target=Watchdog(eng).run, daemon=True, name="engine-watchdog").start()
     return {"enabled": s.enabled, "started": started}
 
 

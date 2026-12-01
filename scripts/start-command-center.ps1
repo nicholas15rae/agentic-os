@@ -43,6 +43,12 @@ $LAUNCH_LOG = Join-Path $CC_LOG_DIR 'launcher.log'
 Invoke-LogRotate $LAUNCH_LOG
 function Say([string]$msg, [string]$color = 'Gray') { Write-Host $msg -ForegroundColor $color; Write-CcLog $LAUNCH_LOG $msg }
 
+# Starting again ends a manual stop: the desktop app's gateway supervisor may restart it from now on.
+if (-not $DryRun -and (Test-Path $CC_GATEWAY_HOLD)) {
+    Remove-Item $CC_GATEWAY_HOLD -Force -ErrorAction SilentlyContinue
+    Write-CcLog $LAUNCH_LOG 'cleared logs\gateway.hold (the app may restart a dead gateway again)'
+}
+
 $pidEntries = [System.Collections.ArrayList]@(Read-PidFile | Where-Object { Test-PidEntryAlive $_ })
 function Add-PidEntry([string]$name, $proc, [string]$kind) {
     if (-not $proc) { return }

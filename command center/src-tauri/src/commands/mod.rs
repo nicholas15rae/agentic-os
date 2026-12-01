@@ -55,6 +55,7 @@ pub mod hygiene;
 pub mod infra_status;
 pub mod vision_look;
 pub mod integrity;
+pub mod gateway_supervisor;
 pub mod language_hub;
 pub mod instagram;
 pub mod introspect;

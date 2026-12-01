@@ -782,7 +782,8 @@ function WidgetWindowFrame({ w, inst, def, phone, others = [] }: { w: WidgetWind
   // Esc closes the front window.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // A panel that used this Esc itself (e.g. the Drawing chart deselecting) keeps its window open.
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       if (frontWindow(useLayout.getState().windows)?.instanceId === w.instanceId) closeWindow(w.instanceId);
     };
     window.addEventListener("keydown", k);

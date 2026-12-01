@@ -34,7 +34,37 @@ export function lockedToggleStops(state: VoiceState): boolean {
   return toggleAction(state, false) !== "start";
 }
 
+export type PillLabel = "Mic off" | "Standby" | "Listening" | "Thinking" | "Speaking" | "Holding";
+
+/**
+ * The top-left status pill's word, shown at every width. A locked-off mic wins over everything
+ * (the pill never says Listening while the line is dead). "error" is a resting state (capture has
+ * already stopped), so it reads Standby; a turn being transcribed, planned or waiting on its
+ * confirmation card reads Thinking.
+ */
+export function pillLabel(state: VoiceState, micOff: boolean): PillLabel {
+  if (micOff) return "Mic off";
+  switch (state) {
+    case "listening":
+      return "Listening";
+    case "transcribing":
+    case "thinking":
+    case "confirming":
+      return "Thinking";
+    case "speaking":
+      return "Speaking";
+    case "holding":
+      return "Holding";
+    default:
+      return "Standby";
+  }
+}
+
 const TRAILING_ACTIVE = /\bACTIVE\s*$/i;
+
+/** The pill's subtitle stem: a default "TONY ACTIVE" loses its live word (the pill label says it);
+ * any other custom subtitle is kept verbatim. */
+export const pillSubtitle = (subtitle: string): string => subtitle.replace(TRAILING_ACTIVE, "").trim();
 
 /**
  * Header subtitle with a live status. A subtitle ending in "ACTIVE" (the default

@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { AgentRole } from "@/features/dispatcher/agents";
 import type { ActionPlan } from "@/features/orchestrator/plan";
 import type { Section } from "@/stores/nav";
-import { isAndroidApp, uiPlatform } from "@/lib/platform-detect";
+import { uiPlatform, type UiPlatform } from "@/lib/platform-detect";
 import { DEFAULT_BUBBLE, bubbleStorageKey, canCloseBubble, clampScale, sanitizeBubble, type BubblePrefs } from "./bubble";
 
 /**
@@ -154,8 +154,9 @@ export const PER_THREAD = 120;
 /** The phone keeps fewer (UI Phase 1 item 5: agent log memory capped on the phone's WebView). */
 export const PHONE_PER_THREAD = 60;
 
-/** The phone: the Android app, or the phone HUD page. */
-const ON_PHONE = HUD_VIEW || isAndroidApp();
+/** The phone: the phone HUD page, or any mobile UI platform (the Android app and the browser PWA). Pure given its inputs. */
+export const onPhone = (hud: boolean = HUD_VIEW, platform: UiPlatform = uiPlatform()): boolean => hud || platform === "mobile";
+const ON_PHONE = onPhone();
 
 /**
  * A card that still waits on Nic and must never be evicted by the cap: a memory card whose

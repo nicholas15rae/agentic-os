@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { PER_THREAD, PHONE_PER_THREAD, capTurns, isOpenCard, useBubble, useVoice, type VoiceTurn } from "./voice-store";
+import { PER_THREAD, PHONE_PER_THREAD, capTurns, isOpenCard, onPhone, useBubble, useVoice, type VoiceTurn } from "./voice-store";
 import { DEFAULT_BUBBLE } from "./bubble";
 
 const line = (i: number, extra: Partial<VoiceTurn> = {}): VoiceTurn => ({ id: `t${i}`, who: "agent", text: `line ${i}`, thread: "auto", at: 1000 + i, ...extra });
@@ -32,6 +32,12 @@ describe("voice-store phone cap (UI Phase 1 item 5)", () => {
   it("an answered memory card and a queued packet are settled (evictable)", () => {
     expect(isOpenCard({ pendingMemory: [{ id: "m" } as never], memoryEnd: "saved" })).toBe(false);
     expect(isOpenCard({ dispatch: { id: "d", state: "queued", priority: "normal", reason: "", tasks: [] } })).toBe(false);
+  });
+
+  it("the phone cap covers the HUD page, the Android app and the browser PWA; the desktop app keeps the full cap", () => {
+    expect(onPhone(true, "desktop")).toBe(true);
+    expect(onPhone(false, "mobile")).toBe(true); // Android app or PWA: both are the mobile UI platform
+    expect(onPhone(false, "desktop")).toBe(false);
   });
 
   it("threads are capped separately", () => {

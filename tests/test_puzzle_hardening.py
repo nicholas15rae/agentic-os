@@ -123,6 +123,13 @@ class RefereeProofTests(unittest.TestCase):
         self.assertFalse(v.passed)
         self.assertIn("tampered", v.error_text())
 
+    def test_output_line_ends_are_normalised(self):
+        # Found live: Windows test output kept "\r\n", and the report (text mode) then had "\r\r\n".
+        from puzzle.referee import run_cmd
+        code = "import sys; sys.stdout.buffer.write(b'FAIL: a\\r\\nTraceback\\r\\n'); sys.stdout.flush()"
+        r = run_cmd([sys.executable, "-c", code], Path(self.tmp), 30)
+        self.assertEqual(r.output, "FAIL: a\nTraceback\n")
+
 
 class EnvTests(unittest.TestCase):
     def test_allow_list_env(self):
@@ -198,6 +205,11 @@ class CoderSandboxTests(unittest.TestCase):
             oc.run(CoderContext(spec(), Path(d) / "wt", 1, "", [], work))
         self.assertEqual(seen["env"]["OPENCODE_CONFIG_DIR"], str(work))
         self.assertEqual(seen["env"]["XDG_CONFIG_HOME"], str(work))
+        # nothing fetched or downloaded: no models.dev catalogue, no language servers / formatters
+        for k in ("OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_PROJECT_CONFIG"):
+            self.assertEqual(seen["env"][k], "1", k)
+        self.assertIs(c["lsp"], False)
+        self.assertIs(c["formatter"], False)
 
     def test_apply_files_uses_the_spec_spelling_and_refuses_links(self):
         with tempfile.TemporaryDirectory() as d:

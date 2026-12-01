@@ -226,6 +226,9 @@ class OpencodeCoder:
             "tools": dict(OPENCODE_TOOLS),
             "mcp": {},
             "share": "disabled", "autoupdate": False,
+            # no language servers or formatters: opencode would otherwise download them (pyright,
+            # ruff...) the first time it edits a file, and the factory never downloads anything
+            "lsp": False, "formatter": False,
         }
 
     def argv(self, prompt_file: Path) -> list[str]:
@@ -246,7 +249,11 @@ class OpencodeCoder:
         # the private config only: the user's global opencode config, MCP servers and plugins
         # are not merged in (verified with `opencode debug config`, opencode v2.3)
         env = scrubbed_env({"OPENCODE_CONFIG": str(cf), "OPENCODE_CONFIG_DIR": str(ctx.work_dir),
-                            "XDG_CONFIG_HOME": str(ctx.work_dir), "OPENCODE_DISABLE_AUTOUPDATE": "1"})
+                            "XDG_CONFIG_HOME": str(ctx.work_dir), "OPENCODE_DISABLE_AUTOUPDATE": "1",
+                            # no models.dev catalogue fetch, no ~/.claude rules or skills, no
+                            # opencode.json from the worktree (the coder could have written one)
+                            "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+                            "OPENCODE_DISABLE_PROJECT_CONFIG": "1"})
         r = run_cmd(self.argv(pf), ctx.worktree, int(self.cfg.timeout_s), env=env)
         note = r.summary() if not r.ok else "opencode finished"
         return CoderResult(r.ok, note + ("\n" + r.output[-2000:] if not r.ok else ""), len(prompt), r.seconds,

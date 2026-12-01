@@ -133,6 +133,12 @@ def _tail(text: str, limit: int = OUTPUT_MAX) -> str:
     return text if len(text) <= limit else "...(cut)...\n" + text[-limit:]
 
 
+def _text(raw: bytes) -> str:
+    """Child output as text with "\\n" line ends. A Windows child writes "\\r\\n"; kept as is, the
+    report (written in text mode) got "\\r\\r\\n", a blank line after every line of a failure."""
+    return raw.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
 def run_cmd(argv: list[str], cwd: Path, timeout_s: float, *, env: Optional[dict] = None,
             low_priority: bool = True, stdin_text: Optional[str] = None) -> CmdResult:
     t0 = time.monotonic()
@@ -146,14 +152,14 @@ def run_cmd(argv: list[str], cwd: Path, timeout_s: float, *, env: Optional[dict]
     try:
         out, _ = proc.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None,
                                   timeout=timeout_s)
-        return CmdResult(argv, proc.returncode, _tail(out.decode("utf-8", "replace")), time.monotonic() - t0)
+        return CmdResult(argv, proc.returncode, _tail(_text(out)), time.monotonic() - t0)
     except subprocess.TimeoutExpired:
         kill_tree(proc)
         try:
             out, _ = proc.communicate(timeout=10)
         except (subprocess.TimeoutExpired, ValueError):
             out = b""
-        return CmdResult(argv, None, _tail((out or b"").decode("utf-8", "replace")), time.monotonic() - t0,
+        return CmdResult(argv, None, _tail(_text(out or b"")), time.monotonic() - t0,
                          timed_out=True)
 
 

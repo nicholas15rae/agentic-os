@@ -128,4 +128,19 @@ describe("startTradingWatchFeed", () => {
     expect(notify).toHaveBeenCalledTimes(1);
     stop();
   });
+
+  it("review: a muted category isn't spoken, the feed's speak switch wins, first run starts at the gateway's clock", async () => {
+    const gwNow = 5_000; // gateway clock (s); the phone's clock below runs 60 s ahead
+    gw.reply = (p: string) =>
+      p.startsWith("/api/trading/watch/feed")
+        ? { items: [item("pre", gwNow - 10), item("m1", gwNow + 1), item("m2", gwNow + 2)], now: gwNow, enabled: true, speak: true }
+        : { ...DEFAULT_WATCH, speak: false, lastPoll: null, lastError: null, running: true };
+    const notify = vi.fn(async (i: WatchItem) => i.id !== "m1"); // m1: category muted on this device
+    const speak = vi.fn();
+    const stop = startTradingWatchFeed({ notify, speak, now: () => (gwNow + 60) * 1000 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(notify.mock.calls.map((c) => c[0].id)).toEqual(["m1", "m2"]);
+    expect(speak.mock.calls.map((c) => c[0].id)).toEqual(["m2"]);
+    stop();
+  });
 });

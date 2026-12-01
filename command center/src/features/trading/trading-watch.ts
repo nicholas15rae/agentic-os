@@ -79,7 +79,7 @@ export const watchKey = (i: Pick<WatchItem, "id">) => `tw:${i.id}`;
 export const watchApi = {
   get: () => gateway<WatchView>("/api/trading/watch", { timeoutMs: 6000 }),
   put: (patch: Partial<WatchConfig>) => gateway<WatchView>("/api/trading/watch", { method: "PUT", body: JSON.stringify(patch), timeoutMs: 6000 }),
-  feed: (since: number) => gateway<{ items: WatchItem[]; now: number; enabled: boolean }>(`/api/trading/watch/feed?since=${since}`, { timeoutMs: 6000 }),
+  feed: (since: number) => gateway<{ items: WatchItem[]; now: number; enabled: boolean; speak?: boolean }>(`/api/trading/watch/feed?since=${since}`, { timeoutMs: 6000 }),
   summaryNow: () => gateway<WatchItem>("/api/trading/watch/summary", { method: "POST", body: "{}", timeoutMs: 15000 }),
 };
 
@@ -140,20 +140,27 @@ export function startTradingWatchFeed(deps: FeedDeps): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const seen = new Set<string>();
   const now = deps.now ?? (() => Date.now());
-  let since = Number(safeGet(SINCE_KEY) ?? 0) || now() / 1000;
+  // No saved position yet: start from the GATEWAY's clock on the first poll (the feed's `ts` is the
+  // PC's time; a phone clock that runs ahead would otherwise skip the first lines).
+  let since: number | null = Number(safeGet(SINCE_KEY) ?? 0) || null;
   const poll = async () => {
     let next = POLL_OFF_MS;
     try {
-      const r = await watchApi.feed(since);
+      const r = await watchApi.feed(since ?? 0);
       if (!alive) return;
       if (r.enabled) next = POLL_ON_MS;
+      if (since === null) {
+        since = typeof r.now === "number" && r.now > 0 ? r.now : now() / 1000; // first run: old lines are history
+      }
       const items = freshItems(r.items ?? [], since, seen);
+      const speakOn = typeof r.speak === "boolean" ? r.speak : useTradingWatch.getState().view?.speak === true;
       for (const i of items) {
         seen.add(i.id);
         since = Math.max(since, i.ts);
         if (i.silent) continue;
-        await deps.notify(i);
-        if (deps.speak && useTradingWatch.getState().view?.speak === true) deps.speak(i);
+        const shown = await deps.notify(i);
+        // Muted (category off on this device) or already shown: Tony doesn't say it either.
+        if (shown !== false && deps.speak && speakOn) deps.speak(i);
       }
       safeSet(SINCE_KEY, String(since));
     } catch {

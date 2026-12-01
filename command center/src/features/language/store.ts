@@ -62,10 +62,12 @@ interface Prefs {
   /** Today's lesson: snoozed until (ms; 0 = not) and the local day it was last finished. This device only. */
   dailySnoozedUntil: number;
   dailyDoneDay: string | null;
+  /** Section 15.5: the local day Tony last offered the lesson (once a day). This device only. */
+  dailyOfferDay: string | null;
 }
 
 const PREFS_KEY = "language-hub.prefs.v1";
-const DEFAULT_PREFS: Prefs = { view: "translate", source: "auto", target: "it", autoSave: true, autoSpeak: true, trackLang: "it", browserVoices: {}, curveballs: "off", dailySnoozedUntil: 0, dailyDoneDay: null };
+const DEFAULT_PREFS: Prefs = { view: "translate", source: "auto", target: "it", autoSave: true, autoSpeak: true, trackLang: "it", browserVoices: {}, curveballs: "off", dailySnoozedUntil: 0, dailyDoneDay: null, dailyOfferDay: null };
 
 function loadPrefs(): Prefs {
   try {
@@ -139,6 +141,7 @@ const prefsOf = (s: Prefs): Prefs => ({
   curveballs: s.curveballs,
   dailySnoozedUntil: s.dailySnoozedUntil,
   dailyDoneDay: s.dailyDoneDay,
+  dailyOfferDay: s.dailyOfferDay,
 });
 
 export const useHub = create<HubState>((set, get) => ({

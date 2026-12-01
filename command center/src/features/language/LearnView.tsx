@@ -10,6 +10,8 @@ import { langName } from "./languages";
 import { foreignSide } from "./library";
 import { CURVEBALL_LEVELS } from "./curveballs";
 import { buildDailyLesson, dailyLessonDue } from "./daily";
+import { lessonDeck } from "./daily-offer-runtime";
+import { useSettings } from "@/stores/settings";
 import { dueCount, flashcardOrder, isDue, type SrsGrade } from "./srs";
 import { lessonPrompt, LESSON_KINDS, normalizeLesson, normalizeTutor, tutorPrompt, type LessonKind } from "./prompts";
 import { LangSelect, PlayButton, RecordButton, SaveButton, toastError } from "./parts";
@@ -52,6 +54,7 @@ export function LearnView({ compact = false }: { compact?: boolean }) {
           </span>
         </div>
         <CurveballSlider />
+        <DailyOfferToggle />
       </section>
 
       <TodayLesson lang={lang} />
@@ -489,14 +492,7 @@ function TodayLesson({ lang }: { lang: string }) {
   const now = Date.now();
   if (!dailyLessonDue({ entries: library, lang, snoozedUntil, doneDay }, now)) return null;
   const lesson = buildDailyLesson(library, lang, now);
-  const start = () =>
-    setDeck(
-      lesson.items.map((e) => {
-        const f = foreignSide(e);
-        return { key: newKey("d"), english: f.english, target: f.text, phonetic: e.phonetic_guide ?? "", lang: f.lang, entryId: e.id };
-      }),
-      "daily",
-    );
+  const start = () => setDeck(lessonDeck(lesson), "daily");
   return (
     <section className="glass flex flex-wrap items-center gap-2 r-20 p-3 md:p-4" aria-label="Today's lesson">
       <CalendarCheck size={16} className="text-teal-light" />
@@ -516,6 +512,18 @@ function TodayLesson({ lang }: { lang: string }) {
         3 days
       </button>
     </section>
+  );
+}
+
+/** Section 15.5: Tony's once-a-day offer of today's lesson (a toast with Start / Tomorrow / 3 days). */
+function DailyOfferToggle() {
+  const on = useSettings((s) => s.dailyLessonOffer);
+  const set = useSettings((s) => s.set);
+  return (
+    <label className="flex items-center gap-2 fs-12 text-ink-2">
+      <input type="checkbox" checked={on} onChange={(e) => set({ dailyLessonOffer: e.target.checked })} />
+      Tony offers today&apos;s lesson (once a day, when it&apos;s due; sooner in Learning mode)
+    </label>
   );
 }
 

@@ -152,6 +152,12 @@ export interface SettingsState {
    * normal turn. Backfilled by `merge` for older installs (both on).
    */
   fastPath: { builtins: boolean; userCues: boolean };
+  /**
+   * Settings → Integrations. `instagramRemindDays`: remind this many days before the Instagram
+   * token lapses (21.2). `showAppsScriptCalendar`: show the unused Apps Script calendar card again
+   * (21.3; the Calendar card shows n8n Route 1, the one that works).
+   */
+  integrations: { instagramRemindDays: number; showAppsScriptCalendar: boolean };
   /** System Map: Streamlined OS (default) or Dev X-Ray. */
   systemMapMode: SystemMapMode;
   /** System Map routing flowchart strip: expanded / collapsed; null = expand only on tall screens (≥ 900 px). */
@@ -220,6 +226,7 @@ const defaults: Omit<SettingsState, "set"> = {
   reminders: { osFallback: true },
   chat: { showAgentConversation: true },
   fastPath: { builtins: true, userCues: true },
+  integrations: { instagramRemindDays: 7, showAppsScriptCalendar: false },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
   waveColors: ["#00F0FF", "#A855F7", "#FF6B4A"],

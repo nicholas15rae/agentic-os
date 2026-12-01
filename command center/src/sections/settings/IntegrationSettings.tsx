@@ -8,7 +8,9 @@ import { setMcpEnabled } from "@/features/integrations/mcp-enable";
 import { useSpotifyAuthRefresh, useSpotifyConnect } from "@/features/integrations/spotify-connect";
 import { cardButton, expiryHint, missingScopesLine, spotifyFix, spotifyFixText } from "@/widgets/spotify/spotify-ui";
 import { notifyIntegrationsChanged, useOnIntegrationsChanged } from "@/features/integrations/changed";
-import { instagramBadge, mapsBadge, tokenExpiryLine, type Tone } from "@/features/integrations/live-status";
+import { igRemindDays, instagramBadge, instagramReconnect, mapsBadge, tokenExpiryLine, type Tone } from "@/features/integrations/live-status";
+import { useSettings, type SettingsState } from "@/stores/settings";
+import { requestSettingsTab } from "./settings-tab";
 import { useLayout } from "@/core/widgets/layout-store";
 import { MAPS_WIDGET_ID, pageWithWidget } from "@/core/widgets/pages";
 import { useToasts } from "@/features/reminders/notify";
@@ -720,6 +722,10 @@ export function InstagramCard() {
   const [busy, setBusy] = useState<"test" | "renew" | null>(null);
   const [out, setOut] = useState<{ ok: boolean; text: string } | null>(null);
   const badge = instagramBadge(status);
+  const reconnect = instagramReconnect(status);
+  const integrations = useSettings((s) => s.integrations);
+  const setIntegrations = (integrations: SettingsState["integrations"]) => useSettings.getState().set({ integrations });
+  const remindDays = igRemindDays(integrations.instagramRemindDays);
   const run = async (what: "test" | "renew", fn: () => Promise<string>) => {
     setBusy(what);
     try {
@@ -769,7 +775,51 @@ export function InstagramCard() {
       />
       {status && status.status !== "missing" && <p className="mt-1 text-xs text-ink-3">{tokenExpiryLine(status)}</p>}
       {status && (status.status === "error" || status.status === "missing") && <p className="mt-1 text-xs text-alert">{status.detail}</p>}
+      {reconnect && <InstagramReconnectSteps mode={reconnect} onTest={() => refresh(true)} />}
+      <label className="mt-2 flex items-center gap-2 text-xs text-ink-3">
+        Remind me
+        <Input
+          type="number"
+          min={1}
+          max={30}
+          value={remindDays}
+          onChange={(e) => setIntegrations({ ...integrations, instagramRemindDays: igRemindDays(Number(e.target.value)) })}
+          className="!h-8 !w-16 font-mono !fs-12"
+          aria-label="Days before the Instagram token lapses to remind you"
+        />
+        days before the token lapses (the app renews it by itself from 15 days out, so this only fires when renewal fails).
+      </label>
       {out && <pre className={`well mt-2 max-h-40 overflow-auto whitespace-pre-wrap r-8 p-2 fs-11 ${out.ok ? "text-ink-2" : "text-alert"}`}>{out.text}</pre>}
     </Card>
+  );
+}
+
+/** 21.2: the Connect / Reconnect steps. Biz Ops owns Instagram, so the steps link to the Business
+ * and Comms setup. Never shows or asks for anything but the new token in the keychain field above. */
+function InstagramReconnectSteps({ mode, onTest }: { mode: "connect" | "reconnect"; onTest: () => void }) {
+  return (
+    <div className="mt-2 r-12 border border-amber/30 bg-amber/[0.04] px-3 py-2 text-xs text-ink-2" role="group" aria-label={mode === "connect" ? "Connect Instagram" : "Reconnect Instagram"}>
+      <p className="label-caps mb-1 text-amber-soft">{mode === "connect" ? "Connect Instagram" : "Reconnect Instagram"}</p>
+      <ol className="ml-4 list-decimal space-y-0.5">
+        <li>In Meta for Developers (your app → Instagram API with Instagram Login), generate a new access token for the business account.</li>
+        <li>Paste it into “Instagram access token” above, or replace INSTAGRAM_ACCESS_TOKEN in the repo-root .env (that one wins).</li>
+        <li>
+          Press{" "}
+          <button onClick={onTest} className="underline hover:text-ink">
+            check again
+          </button>
+          . From then on the app renews it by itself and reminds you before it lapses.
+        </li>
+      </ol>
+      <p className="mt-1.5 flex flex-wrap items-center gap-2">
+        Instagram belongs to Biz Ops:
+        <button onClick={() => requestSettingsTab("business")} className="pill-glass !h-7 text-xs">
+          Business Ops setup
+        </button>
+        <button onClick={() => requestSettingsTab("comms")} className="pill-glass !h-7 text-xs">
+          Comms setup
+        </button>
+      </p>
+    </div>
   );
 }

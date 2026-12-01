@@ -1092,6 +1092,12 @@ async function overseerReview(plan: ActionPlan) {
   }
 }
 
+/** Stop the line being spoken now (Brainstorm Talk's cut / hold). Speech only: no card, mic,
+ * stream or media is touched (a full "cut it" is `killTurn`). */
+export function hushSpeech() {
+  cancelTts();
+}
+
 /** Speak a line outside a conversation turn (alarms firing, brainstorm acks). */
 export async function announce(text: string) {
   if (!micEnabled()) return; // D6: no unsolicited speech while the mic is locked off (the toast still shows)

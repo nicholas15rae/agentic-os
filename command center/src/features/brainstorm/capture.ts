@@ -5,6 +5,7 @@ import { useSettings } from "@/stores/settings";
 import { WebSpeechStt, WhisperStt, type SttEngine } from "@/features/voice/engines";
 import { MIC_LOCKED_MSG, micEnabled, onMicChange } from "@/features/voice/mic-gate";
 import { LISTEN_PROFILES } from "./listen-profiles";
+import type { NoteSegment, WrapUp } from "./session-types";
 
 export { LISTEN_PROFILES };
 
@@ -12,7 +13,8 @@ export interface BrainstormNote {
   title: string;
   titleLocked?: boolean;
   rawText: string;
-  segments: { t: number; text: string; device: string }[];
+  /** Sorted by `t`. Talk lines carry `speaker` / `mode` (session-types.ts). */
+  segments: NoteSegment[];
   organized?: {
     title?: string;
     summary?: string;
@@ -23,8 +25,10 @@ export interface BrainstormNote {
   organizedAt?: number;
   tags?: string[];
   /** Who made it: Listen Mode, or a Tony brainstorm parked with "save it for later" (P3). */
-  source?: "listen" | "tony";
+  source?: "listen" | "tony" | "talk";
   summary?: string;
+  /** The wrap-up (POST /api/cc/brainstorm/wrapup) and each item's approval status. */
+  wrapup?: WrapUp;
 }
 
 /**
@@ -44,7 +48,8 @@ interface CaptureState {
   organizing: boolean;
   error: string | null;
   start: (noteId?: string) => Promise<void>;
-  stop: () => Promise<void>;
+  /** Flush the in-flight phrase and stop. `organize: false` (a switch to Talk) skips the organize pass. */
+  stop: (opts?: { organize?: boolean }) => Promise<void>;
   /** Discard (not flush) the in-flight utterance and stop listening; nothing is appended or organized. */
   abort: () => void;
   /** Flush the current utterance and restart the loop with the (possibly just-changed) profile. No-op when not listening. */
@@ -104,7 +109,7 @@ export const useBrainstorm = create<CaptureState>((set, get) => ({
     loop(id);
   },
 
-  stop: async () => {
+  stop: async (opts) => {
     set({ listening: false, phase: "idle" });
     clearTimeout(segmentTimer);
     holdTonyWake(false);
@@ -114,7 +119,7 @@ export const useBrainstorm = create<CaptureState>((set, get) => ({
     await pendingFinal;
     await appendChain;
     const id = get().noteId;
-    if (id && get().sinceOrganize > 0) await get().organize(id);
+    if (id && opts?.organize !== false && get().sinceOrganize > 0) await get().organize(id);
   },
 
   abort: () => {

@@ -188,7 +188,26 @@ function Stop-CcTree([int]$procId, [string]$why) {
     }
     & taskkill.exe /PID $target /T /F 2>&1 | Out-Null
     Start-Sleep -Milliseconds 300
-    return -not (Get-Process -Id $procId -ErrorAction SilentlyContinue)
+    $gone = -not (Get-Process -Id $procId -ErrorAction SilentlyContinue)
+    # A planned stop of the gateway: remove its run marker, or its next start reports a crash.
+    if ($gone -and $info.CommandLine -match 'server\.py') { Clear-CcGatewayMarker @($procId, $target) }
+    return $gone
+}
+
+# ---- the gateway's run marker (system_snapshots.py) --------------------------------------
+# server.py writes data\snapshots\gateway.running while it runs and removes it on a clean
+# shutdown. taskkill /F skips that, so a stop or restart by these scripts removes it here; a
+# marker left behind then really means a crash, a kill by something else or a power cut.
+# Only the marker of the gateway just stopped (its pid) is removed. ASCII-only, like this file.
+function Clear-CcGatewayMarker([int[]]$pids, [string[]]$roots = @($CC_ROOT, $GATEWAY_WORKDIR)) {
+    foreach ($r in @($roots | Where-Object { $_ } | Select-Object -Unique)) {
+        $f = Join-Path $r 'data\snapshots\gateway.running'
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        $m = $null
+        try { $m = Get-Content -LiteralPath $f -Raw -ErrorAction Stop | ConvertFrom-Json } catch { }
+        if ($m -and $m.pid -and ($pids -notcontains [int]$m.pid)) { continue }
+        Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # ---- desktop app restarts -------------------------------------------------------------

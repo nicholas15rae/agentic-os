@@ -7,9 +7,11 @@ dropped first.
 
 What-happened reports:
   * at start: the gateway leaves a marker file while it runs and removes it on a clean shutdown. A
-    marker left behind means the last run ended without one (crash, kill, power cut). Windows' boot
-    time tells a PC restart apart from a gateway-only stop. The first snapshot after start is
-    compared with the last one before it: what came back, and what still needs Nic.
+    marker left behind means the last run ended without one (crash, kill, power cut). The stop and
+    restart scripts force-kill the gateway, so they remove the marker themselves (cc-common.ps1
+    `Clear-CcGatewayMarker`). Windows' boot time tells a PC restart apart from a gateway-only stop,
+    and event 1074 a planned restart from a power cut or crash. The first snapshot after start is
+    compared with the last one before it: what came back, what newly needs Nic, what was down before.
   * while running: new desktop-app panic.log lines (`install_panic_log`) and engine watchdog
     restarts / give-ups since the last look; the droplet coming back after being down.
   * on reconnect: the app or the phone POSTs /api/snapshots/reconnect after it couldn't reach the
@@ -69,6 +71,7 @@ CONNECTOR_IDS = {c for c, _ in CONNECTORS}
 STATES = ("up", "partial", "down", "off", "unknown", "configured", "missing")
 
 _lock = threading.RLock()
+_reconnect_lock = threading.Lock()  # one reconnect sweep at a time (held through the sweep, not _lock)
 _stop = threading.Event()
 _thread: Optional[threading.Thread] = None
 
@@ -241,24 +244,66 @@ def boot_time(now: Optional[float] = None) -> Optional[float]:
 
 # ── outage detection (pure) ─────────────────────────────────────────────────
 
-def detect_outage(last_at: Optional[float], marker: Optional[dict], now: float, booted_at: Optional[float], every_s: float = EVERY_S) -> Optional[dict]:
+def detect_outage(last_at: Optional[float], marker: Optional[dict], now: float, booted_at: Optional[float], every_s: float = EVERY_S, planned_at: Optional[float] = None) -> Optional[dict]:
     """What the gateway's start says about the time before it, or None for a clean stop.
 
-    A marker left behind = the last run never shut down cleanly. The PC booting after the last
-    snapshot = the whole PC went down (power cut, crash, update or a reboot); otherwise only the
-    gateway stopped (a crash or a kill)."""
+    A marker left behind = the last run never shut down cleanly (the stop / restart scripts remove
+    it when they stop the gateway, see cc-common.ps1 `Clear-CcGatewayMarker`). The PC booting after
+    the last sign of life = the whole PC went down; `planned_at` (Windows event 1074: a restart or
+    shutdown someone or Windows Update asked for) between then and the boot makes it a planned
+    restart, otherwise a power cut or crash. No boot = only the gateway stopped (killed or crashed)."""
     if not marker:
         return None
-    down_at = last_at or marker.get("startedAt")
+    # The last sign of life: the newer of the last snapshot and this run's start (a run that died
+    # before its first snapshot must not be dated to the previous run's last snapshot).
+    down_at = max((x for x in (last_at, marker.get("startedAt")) if isinstance(x, (int, float)) and x > 0), default=None)
     gap = (now - down_at) if down_at else None
     pc = bool(booted_at and down_at and booted_at > down_at)
-    if pc:
-        kind, what = "pc-restart", "Mortadella restarted (a power cut, crash, Windows update or a reboot)"
+    planned = bool(pc and planned_at and down_at - 60 <= planned_at <= booted_at)
+    if planned:
+        kind, what = "pc-restart", "Mortadella was restarted on purpose (Windows logged a planned restart or shutdown: a reboot, an update or a shutdown)"
+    elif pc:
+        kind, what = "pc-restart", "Mortadella restarted without a planned shutdown (a power cut, a crash or a forced restart)"
     else:
-        kind, what = "gateway-stop", "The gateway stopped without a clean shutdown (a crash or it was killed)"
+        kind, what = "gateway-stop", "The gateway stopped without a clean shutdown (it was killed or it crashed)"
     if gap is not None and gap > GAP_FACTOR * every_s:
         what += f"; nothing was recorded for {_dur(gap)}"
-    return {"kind": kind, "what": what, "downAt": down_at, "upAt": now, "bootedAt": booted_at if pc else None}
+    return {"kind": kind, "what": what, "downAt": down_at, "upAt": now, "bootedAt": booted_at if pc else None, "planned": planned}
+
+
+_EVENT_TIME = re.compile(r"""SystemTime=['"](\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z?['"]""")
+
+
+def parse_event_time(xml: str) -> Optional[float]:
+    """Pure: the newest TimeCreated in `wevtutil qe ... /f:xml` output, epoch seconds (UTC)."""
+    from datetime import datetime, timezone
+
+    best = None
+    for m in _EVENT_TIME.finditer(xml or ""):
+        try:
+            t = datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            continue
+        t += float("0." + m.group(2)) if m.group(2) else 0.0
+        best = t if best is None else max(best, t)
+    return best
+
+
+def last_planned_shutdown() -> Optional[float]:
+    """When Windows last logged a planned restart / shutdown (System log, event 1074), or None.
+    Read-only (`wevtutil qe`), Windows only, a few seconds at most, once per gateway start."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import subprocess
+
+        out = subprocess.run(
+            ["wevtutil", "qe", "System", "/q:*[System[(EventID=1074)]]", "/c:1", "/rd:true", "/f:xml"],
+            capture_output=True, text=True, timeout=8, creationflags=0x0800_0000,
+        )
+        return parse_event_time(out.stdout) if out.returncode == 0 else None
+    except Exception:
+        return None
 
 
 def _dur(s: float) -> str:
@@ -666,23 +711,43 @@ def _up_names(s: Optional[dict]) -> dict[str, str]:
     return out
 
 
-def compare(before: Optional[dict], after: Optional[dict]) -> tuple[list[str], list[str]]:
-    """Pure: (came back on their own, still down and need Nic). 'Came back' = up before and up now;
-    'needs Nic' = down / partly up now (whatever it was before; 'off' is Nic's own switch, never listed)."""
+_BAD = ("down", "partial")
+
+
+def compare(before: Optional[dict], after: Optional[dict], all_went_down: bool = False) -> tuple[list[str], list[str], list[str]]:
+    """Pure: (came back, needs Nic, still down as before).
+
+    * came back: down / partly up before and up now. `all_went_down` (the whole PC
+      restarted, so everything stopped with it): also everything that was up before and is up again.
+    * needs Nic: up before and down / partly up now (or worse than before: partial -> down). With no
+      snapshot before, everything down now (nothing to compare with).
+    * still down: down / partly up in both snapshots (off by design or already broken: ComfyUI
+      idle, TWS closed); listed apart, never as needing Nic. 'off' is Nic's own switch, never listed."""
     b, a = _up_names(before), _up_names(after)
-    back = sorted(k for k, v in a.items() if v == "up" and b.get(k) == "up")
-    needs = sorted(k for k, v in a.items() if v in ("down", "partial"))
-    return back, needs
+    back, needs, still = [], [], []
+    for k, v in a.items():
+        was = b.get(k)
+        if v == "up":
+            if was in _BAD or (all_went_down and was == "up"):
+                back.append(k)
+        elif v in _BAD:
+            if before is None or was not in _BAD or (was == "partial" and v == "down"):
+                needs.append(k)
+            else:
+                still.append(k)
+    return sorted(back), sorted(needs), sorted(still)
 
 
 def build_report(kind: str, title: str, what: str, down_at: Optional[float], before: Optional[dict], after: Optional[dict], crash: list[dict], now: float, retried: Optional[list[str]] = None, source: str = "gateway") -> dict:
-    back, needs = compare(before, after)
+    back, needs, still = compare(before, after, all_went_down=kind == "pc-restart")
     gave_up = [e for e in crash if e.get("gaveUp")]
     if gave_up and "LM Studio / engine" not in needs:
         needs.append("LM Studio / engine (the watchdog gave up restarting it)")
     retried = retried or []
     connectors = (after or {}).get("connectors") or []
-    one = f"{title}{' at ' + time.strftime('%H:%M', time.localtime(down_at)) if down_at else ''}. " + (f"Needs you: {', '.join(needs)}." if needs else "Everything checked is back up.")
+    one = f"{title}{' at ' + time.strftime('%H:%M', time.localtime(down_at)) if down_at else ''}. " + (
+        f"Needs you: {', '.join(needs)}." if needs else "Nothing new is down." if still else "Everything checked is back up."
+    )
     return {
         "id": uuid.uuid4().hex[:12],
         "at": now,
@@ -698,6 +763,7 @@ def build_report(kind: str, title: str, what: str, down_at: Optional[float], bef
         "recovered": back,
         "reconnectedOnRetry": retried,
         "needsNic": needs,
+        "stillDown": still,
         "connectors": connectors,
         "note": "Read-only: nothing was started, restarted or woken. A dropped connector only gets one more health check.",
         "seen": False,
@@ -716,6 +782,8 @@ def tony_text(r: dict) -> str:
     if r.get("reconnectedOnRetry"):
         bits.append(f"Came back on a second check: {', '.join(r['reconnectedOnRetry'])}.")
     bits.append(f"Needs you: {', '.join(r['needsNic'])}." if r.get("needsNic") else "Nothing needs you.")
+    if r.get("stillDown"):
+        bits.append(f"Still down, as before: {', '.join(r['stillDown'])}.")
     return " ".join(bits)
 
 
@@ -723,12 +791,19 @@ def tony_text(r: dict) -> str:
 
 def reconnect_report(source: str, down_since: Optional[float], extra: list[dict], src: Optional[Sources] = None, now: Optional[float] = None, sleep: Callable[[float], None] = time.sleep) -> dict:
     """A reconnect sweep: every connector's state, one more read-only check for the dropped ones,
-    and what still needs Nic. `extra`: states the desktop app knows itself (Gmail, Instagram)."""
-    with _lock:
-        recent = next((r for r in list_reports(5) if r.get("kind") == "reconnect"), None)
-    t = time.time() if now is None else now
-    if recent and t - (recent.get("at") or 0) < RECONNECT_DEDUP_S:
-        return recent
+    and what still needs Nic. `extra`: states the desktop app knows itself (Gmail, Instagram).
+
+    One sweep at a time: a second caller (the app and the phone both reconnecting) waits for the
+    first and then gets its report back instead of filing another."""
+    with _reconnect_lock:
+        t = time.time() if now is None else now
+        recent = next((r for r in list_reports(5) if r.get("kind") == "reconnect" and r.get("source") in ("app", "phone")), None)
+        if recent and t - (recent.get("at") or 0) < RECONNECT_DEDUP_S:
+            return recent
+        return _reconnect_sweep(source, down_since, extra, src, t, sleep)
+
+
+def _reconnect_sweep(source: str, down_since: Optional[float], extra: list[dict], src: Optional[Sources], t: float, sleep: Callable[[float], None]) -> dict:
     before = last_snapshot()
     first = collect(src, t)
     _merge_extra(first, extra)
@@ -768,7 +843,11 @@ def _merge_extra(snap: dict, extra: list[dict]) -> None:
 
 
 def start_report(outage: dict, before: Optional[dict], after: dict, now: float, crash: list[dict]) -> dict:
-    title = "Mortadella restarted" if outage["kind"] == "pc-restart" else "The gateway restarted after a crash or kill"
+    if outage["kind"] == "pc-restart":
+        title = "Mortadella was restarted" if outage.get("planned") else "Mortadella restarted unexpectedly"
+    else:
+        # A crash only when a crash log says so; otherwise it was stopped (killed) and came back.
+        title = "The gateway restarted after a crash" if crash else "The gateway restarted without a clean shutdown"
     return build_report(outage["kind"], title, outage["what"], outage.get("downAt"), before, after, crash, now)
 
 
@@ -792,7 +871,8 @@ def tick(prev: Optional[dict], pending_outage: Optional[dict], before_outage: Op
 
 def _loop() -> None:
     before = last_snapshot()
-    outage = detect_outage((before or {}).get("at"), read_marker(), time.time(), boot_time())
+    marker = read_marker()
+    outage = detect_outage((before or {}).get("at"), marker, time.time(), boot_time(), planned_at=last_planned_shutdown() if marker else None)
     write_marker()
     prev = before
     if _stop.wait(FIRST_DELAY_S):

@@ -94,6 +94,36 @@ class PureTests(unittest.TestCase):
         self.assertEqual(gw["kind"], "gateway-stop")
         self.assertNotIn("nothing was recorded", gw["what"], "a short gap isn't called out")
         self.assertEqual(gw["downAt"], now - 200)
+        self.assertIn("killed or it crashed", gw["what"])
+
+    def test_detect_outage_marker_newer_than_last_snapshot(self):
+        """The run died before its first snapshot: down since this run's start, not the old snapshot."""
+        now = 1_000_000.0
+        o = ss.detect_outage(now - 3 * 86400, {"startedAt": now - 120}, now, now - 7 * 86400)
+        self.assertEqual(o["downAt"], now - 120)
+        self.assertEqual(o["kind"], "gateway-stop", "the PC booted long before this run started")
+        self.assertNotIn("nothing was recorded", o["what"])
+
+    def test_detect_outage_planned_restart(self):
+        now = 1_000_000.0
+        planned = ss.detect_outage(now - 400, {"startedAt": now - 9000}, now, now - 100, planned_at=now - 300)
+        self.assertTrue(planned["planned"])
+        self.assertIn("on purpose", planned["what"])
+        unplanned = ss.detect_outage(now - 400, {"startedAt": now - 9000}, now, now - 100, planned_at=now - 50_000)
+        self.assertFalse(unplanned["planned"], "an older planned restart doesn't explain this one")
+        self.assertIn("power cut", unplanned["what"])
+        r = ss.start_report(planned, None, {"connectors": []}, now, [])
+        self.assertEqual(r["title"], "Mortadella was restarted")
+        gw = ss.detect_outage(now - 200, {"startedAt": now - 9000}, now, now - 86400)
+        self.assertEqual(ss.start_report(gw, None, {}, now, [])["title"], "The gateway restarted without a clean shutdown")
+        self.assertEqual(ss.start_report(gw, None, {}, now, [{"at": 1, "source": "x", "text": "y"}])["title"], "The gateway restarted after a crash")
+
+    def test_parse_event_time(self):
+        xml = "<Event><System><TimeCreated SystemTime='2026-11-30T10:00:00.5000000Z'/></System></Event>"
+        from datetime import datetime, timezone
+
+        self.assertAlmostEqual(ss.parse_event_time(xml), datetime(2026, 11, 30, 10, tzinfo=timezone.utc).timestamp() + 0.5)
+        self.assertIsNone(ss.parse_event_time(""))
 
     def test_panic_entries_since_and_redacted(self):
         t0 = time.mktime(time.strptime("2026-11-29 10:00:00", "%Y-%m-%d %H:%M:%S"))
@@ -130,11 +160,22 @@ class PureTests(unittest.TestCase):
         self.assertNotIn("100.84", json.dumps(up), "no mesh IP in the snapshot")
 
     def test_compare(self):
-        before = {"services": [{"label": "Bionic", "up": True}, {"label": "Whisper", "up": True}], "connectors": [], "droplet": {"state": "off"}}
-        after = {"services": [{"label": "Bionic", "up": True}, {"label": "Whisper", "up": False}], "connectors": [], "droplet": {"state": "off"}}
-        back, needs = ss.compare(before, after)
-        self.assertEqual(back, ["Bionic"])
-        self.assertEqual(needs, ["Whisper"], "'off' (Nic's switch) is never listed as needing him")
+        def snap(**up):
+            return {"services": [{"label": k, "up": v} for k, v in up.items()], "connectors": [{"label": "ComfyUI", "state": "down"}], "droplet": {"state": "off"}}
+
+        before = snap(Bionic=True, Whisper=True, n8n=False)
+        after = snap(Bionic=True, Whisper=False, n8n=True)
+        back, needs, still = ss.compare(before, after)
+        self.assertEqual(back, ["n8n"], "only what was down before and is up now came back; Bionic never went down")
+        self.assertEqual(needs, ["Whisper"], "up before and down now; 'off' (Nic's switch) is never listed")
+        self.assertEqual(still, ["ComfyUI"], "down in both (idle by design) is not 'needs you'")
+        back, needs, still = ss.compare(before, after, all_went_down=True)
+        self.assertEqual(back, ["Bionic", "n8n"], "after a PC restart everything up again came back")
+        self.assertEqual(ss.compare(None, after)[1], ["ComfyUI", "Whisper"], "nothing to compare with: everything down needs a look")
+        partial = {"services": [], "connectors": [{"label": "IBKR / TWS", "state": "partial"}]}
+        down = {"services": [], "connectors": [{"label": "IBKR / TWS", "state": "down"}]}
+        self.assertEqual(ss.compare(partial, down)[1], ["IBKR / TWS"], "worse than before needs Nic")
+        self.assertEqual(ss.compare(down, partial)[2], ["IBKR / TWS"])
 
 
 class CollectTests(Tmp):
@@ -239,11 +280,83 @@ class ReportTests(Tmp):
         again = ss.reconnect_report("app", None, [], base, now=2_030.0, sleep=slept.append)
         self.assertEqual(again["id"], r["id"], "a second reconnect within a minute returns the same report")
 
+    def test_droplet_back_report_does_not_stand_in_for_a_reconnect_sweep(self):
+        ss.add_report(ss.build_report("reconnect", "The droplet is reachable again", "w", None, None, None, [], 2_000.0, source="droplet"))
+        r = ss.reconnect_report("app", 1_000.0, [], sources(), now=2_010.0, sleep=lambda s: None)
+        self.assertEqual(r["source"], "app", "a fresh sweep, not the droplet's report")
+        self.assertEqual(len(r["connectors"]), len(ss.CONNECTORS))
+
+    def test_concurrent_reconnects_file_one_report(self):
+        import threading
+
+        gate = threading.Event()
+        results = []
+
+        def slow_sleep(_s):
+            gate.wait(2)
+
+        src = sources(down=("8188",))  # ComfyUI down: the sweep waits for its second check
+        t1 = threading.Thread(target=lambda: results.append(ss.reconnect_report("app", None, [], src, now=5_000.0, sleep=slow_sleep)))
+        t1.start()
+        time.sleep(0.2)  # t1 holds the sweep
+        t2 = threading.Thread(target=lambda: results.append(ss.reconnect_report("phone", None, [], src, now=5_001.0, sleep=lambda s: None)))
+        t2.start()
+        time.sleep(0.2)
+        gate.set()
+        t1.join(5)
+        t2.join(5)
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0]["id"], results[1]["id"], "the second caller waited and got the first report")
+        self.assertEqual(len([r for r in ss.list_reports() if r["kind"] == "reconnect"]), 1)
+
     def test_mark_seen(self):
         r = ss.add_report(ss.build_report("reconnect", "t", "w", None, None, None, [], 1.0))
         self.assertTrue(ss.mark_seen(r["id"]))
         self.assertFalse(ss.mark_seen(r["id"]))
         self.assertTrue(ss.list_reports()[0]["seen"])
+
+
+@unittest.skipUnless(sys.platform == "win32", "the stop scripts are Windows PowerShell")
+class StopScriptMarkerTests(unittest.TestCase):
+    """The stop / restart scripts force-kill the gateway, so they remove its run marker themselves
+    (cc-common.ps1). Runs against a temp root and a dummy `server.py` this test starts itself."""
+
+    COMMON = Path(__file__).resolve().parent.parent / "scripts" / "cc-common.ps1"
+
+    def _ps(self, root: str, body: str) -> "subprocess.CompletedProcess":
+        import subprocess
+
+        # Both roots point at the temp dir, so the real data\snapshots is never touched.
+        script = f". '{self.COMMON}'; $CC_ROOT = '{root}'; $GATEWAY_WORKDIR = '{root}'; {body}"
+        return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], capture_output=True, text=True, timeout=60)
+
+    def _marker(self, root: Path, pid: int) -> Path:
+        f = root / "data" / "snapshots" / "gateway.running"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"pid": pid, "startedAt": 1.0}), encoding="utf-8")
+        return f
+
+    def test_clear_marker_only_for_the_stopped_pid(self):
+        with tempfile.TemporaryDirectory() as td:
+            f = self._marker(Path(td), 4242)
+            self._ps(td, "Clear-CcGatewayMarker @(1111)")
+            self.assertTrue(f.exists(), "another gateway's marker stays")
+            self._ps(td, "Clear-CcGatewayMarker @(1111, 4242)")
+            self.assertFalse(f.exists())
+
+    def test_stop_cc_tree_on_a_gateway_clears_its_marker(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as td:
+            dummy = Path(td) / "server.py"
+            dummy.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+            p = subprocess.Popen([sys.executable, str(dummy)], creationflags=0x0800_0000)
+            try:
+                f = self._marker(Path(td), p.pid)
+                out = self._ps(td, f"Stop-CcTree {p.pid} 'test'")
+                self.assertTrue(f.exists() is False, out.stderr)
+            finally:
+                p.kill()
 
 
 class HttpTests(Tmp):

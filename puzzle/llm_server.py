@@ -9,12 +9,20 @@
   any gpu_layers > 0 unless allow_gpu=True is passed explicitly. With 0 GPU layers it also passes
   `--device none` and hides CUDA (CUDA_VISIBLE_DEVICES=-1), so nothing lands on the card.
 * Below-normal priority on Windows, its own log file, never a second copy of the model.
+* It dies with the factory even when the factory is hard-killed (taskkill /F, a closed console,
+  a native crash): on Windows the server is put in a Job Object with KILL_ON_JOB_CLOSE, so the
+  OS kills it when the factory's handle closes; on Linux it gets PR_SET_PDEATHSIG. Its pid is
+  also written to data/puzzle/llama-server.pid, and the next start kills a leftover from a
+  previous crash (only if that pid's image is still llama-server).
 """
 from __future__ import annotations
 
 import atexit
+import ctypes
 import json
 import os
+import signal
+import sys
 import shutil
 import socket
 import subprocess
@@ -32,6 +40,116 @@ _LIVE: set["LlamaServer"] = set()
 
 class ServerRefused(RuntimeError):
     pass
+
+
+def _job_kill_on_close(proc) -> Optional[int]:
+    """Windows: put `proc` in a new Job Object that kills it when the last handle closes (that
+    is, when this process exits for any reason). Returns the job handle, or None."""
+    h_proc = getattr(proc, "_handle", None)
+    if os.name != "nt" or h_proc is None:
+        return None
+    from ctypes import wintypes
+
+    class BASIC(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class IO(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_ulonglong) for n in ("ReadOps", "WriteOps", "OtherOps", "ReadBytes",
+                                                       "WriteBytes", "OtherBytes")]
+
+    class EXTENDED(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", BASIC), ("IoInfo", IO), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateJobObjectW.restype = wintypes.HANDLE
+    k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = k32.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    info = EXTENDED()
+    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    ok = k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))  # Extended limits
+    if ok and k32.AssignProcessToJobObject(job, wintypes.HANDLE(int(h_proc))):
+        return job
+    k32.CloseHandle(job)
+    return None
+
+
+def _close_handle(h: Optional[int]) -> None:
+    if h and os.name == "nt":
+        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(h))
+
+
+def _die_with_parent() -> None:
+    """preexec_fn (Linux): SIGKILL this child when the factory dies; also nice 10."""
+    try:
+        libc = ctypes.CDLL(None)
+        libc.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    except Exception:  # noqa: BLE001 - best effort
+        pass
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+
+
+def image_name(pid: int) -> str:
+    """The executable's file name for `pid` ("" when unknown or gone)."""
+    if pid <= 0:
+        return ""
+    if os.name == "nt":
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.restype = ctypes.c_void_p
+        h = k32.OpenProcess(0x1000, False, pid)
+        if not h:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            n = wintypes.DWORD(len(buf))
+            if k32.QueryFullProcessImageNameW(ctypes.c_void_p(h), 0, buf, ctypes.byref(n)):
+                return Path(buf.value).name
+            return ""
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(h))
+    try:
+        return Path(os.readlink(f"/proc/{pid}/exe")).name
+    except OSError:
+        return ""
+
+
+def kill_stale(pid_file: Path, kill: Optional[Callable[[int], None]] = None,
+               name_of: Callable[[int], str] = image_name) -> bool:
+    """Kill a llama-server left running by a crashed factory. Only a pid whose image is still
+    llama-server is touched; the pid file is removed either way. Returns True if it killed one."""
+    try:
+        pid = int(pid_file.read_text().strip() or 0)
+    except (OSError, ValueError):
+        return False
+    killed = False
+    if pid > 0 and pid != os.getpid() and name_of(pid).lower().startswith("llama-server"):
+        try:
+            if kill:
+                kill(pid)
+            elif os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, timeout=20,
+                               creationflags=0x08000000)
+            else:
+                os.kill(pid, signal.SIGKILL)
+            killed = True
+        except (OSError, subprocess.SubprocessError):
+            pass
+    pid_file.unlink(missing_ok=True)
+    return killed
 
 
 def find_exe(configured: str = "") -> Optional[str]:
@@ -87,6 +205,7 @@ class LlamaServer:
     def __init__(self, gguf: str | Path, port: int, *, exe: Optional[str] = None, host: str = "127.0.0.1",
                  ctx: int = 8192, threads: int = 0, gpu_layers: int = 0, allow_gpu: bool = False,
                  alias: str = "", log_dir: Optional[Path] = None, wait_s: float = 180.0,
+                 pid_file: Optional[Path] = None,
                  popen: Callable = subprocess.Popen, health: Callable[[str], bool] = _health,
                  in_use: Callable[[str, int], bool] = port_in_use):
         self.gguf, self.port, self.host = Path(gguf), int(port), host
@@ -98,6 +217,8 @@ class LlamaServer:
         self._popen, self._health, self._in_use = popen, health, in_use
         self.proc: Optional[subprocess.Popen] = None
         self._log = None
+        self.pid_file = Path(pid_file) if pid_file else None
+        self._job: Optional[int] = None
 
     @property
     def base_url(self) -> str:
@@ -132,6 +253,8 @@ class LlamaServer:
     def start(self) -> "LlamaServer":
         if self.proc is not None:
             return self
+        if self.pid_file:
+            kill_stale(self.pid_file)  # a leftover from a crashed run still holds the port / RAM
         self.check()
         env = scrubbed_env()
         if self.gpu_layers == 0:
@@ -141,9 +264,19 @@ class LlamaServer:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             self._log = open(self.log_dir / "llama-server.log", "ab")
             out = self._log
+        kw = _popen_kwargs(True)
+        if sys.platform.startswith("linux"):
+            kw["preexec_fn"] = _die_with_parent
         self.proc = self._popen(self.args(), cwd=str(Path(self.exe).parent), env=env, stdin=subprocess.DEVNULL,
-                                stdout=out, stderr=subprocess.STDOUT, **_popen_kwargs(True))
+                                stdout=out, stderr=subprocess.STDOUT, **kw)
         _LIVE.add(self)
+        self._job = _job_kill_on_close(self.proc)
+        if self.pid_file:
+            try:
+                self.pid_file.parent.mkdir(parents=True, exist_ok=True)
+                self.pid_file.write_text(str(self.proc.pid))
+            except OSError:
+                pass
         deadline = time.monotonic() + self.wait_s
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
@@ -169,6 +302,14 @@ class LlamaServer:
                     p.wait(timeout=10)
                 except Exception:  # noqa: BLE001
                     pass
+        job, self._job = self._job, None
+        _close_handle(job)  # kill-on-close: anything still in the job dies here
+        if self.pid_file and p is not None:
+            try:
+                if self.pid_file.read_text().strip() == str(p.pid):
+                    self.pid_file.unlink(missing_ok=True)
+            except OSError:
+                pass
         if self._log:
             self._log.close()
             self._log = None

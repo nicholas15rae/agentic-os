@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import sys
 import tomllib
@@ -30,6 +31,12 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+# Windows device names: "nul.py" or "CON" open a device, not a file
+RESERVED = {"con", "prn", "aux", "nul", "conin$", "conout$", *(f"com{i}" for i in range(10)),
+            *(f"lpt{i}" for i in range(10))}
+BAD_CHARS = set('<>"|?*:') | {chr(i) for i in range(32)}
+# argv values that are never file paths (the next value is code / a module / a pattern)
+TAKES_VALUE = {"-c", "-m", "-p", "--pattern", "-k", "-W", "-X"}
 
 
 class SpecError(ValueError):
@@ -68,8 +75,29 @@ class Spec:
     def signatures(self) -> list[str]:
         return [str(s) for s in (self.contract or {}).get("signatures", []) or []]
 
-    def locked_patterns(self, always: list[str] | None = None) -> list[str]:
-        return [norm(p) for p in [*(always or []), *self.locked]] + self.contract_files
+    @property
+    def test_files(self) -> list[str]:
+        """Repo paths named in the test / contract-test argv (the files the referee runs)."""
+        out: list[str] = []
+        for cmd in [*self.tests, *self.contract_tests]:
+            if not isinstance(cmd, list):
+                continue
+            skip = False
+            for a in cmd:
+                if skip:
+                    skip = False
+                    continue
+                if a in TAKES_VALUE:
+                    skip = True
+                    continue
+                if _path_like(a) and norm(a) not in out:
+                    out.append(norm(a))
+        return out
+
+    def locked_patterns(self, always: list[str] | None = None, include_tests: bool = True) -> list[str]:
+        """Always-locked + the spec's locks + contract files + (by default) the test files."""
+        return ([norm(p) for p in [*(always or []), *self.locked]] + self.contract_files
+                + (self.test_files if include_tests else []))
 
     def to_dict(self) -> dict:
         return {"id": self.id, "title": self.title, "goal": self.goal, "allow": self.allow,
@@ -85,22 +113,54 @@ def norm(p: str) -> str:
     return s
 
 
+def _fold(s: str) -> str:
+    return norm(s).lower()
+
+
 def matches(path: str, patterns: list[str]) -> bool:
-    p = norm(path)
-    return any(fnmatch.fnmatchcase(p, norm(pat)) or p == norm(pat) for pat in patterns)
+    """Lock matching ignores case everywhere (NTFS writes `status.md` into `STATUS.md`)."""
+    p = _fold(path)
+    return any(fnmatch.fnmatchcase(p, _fold(pat)) or p == _fold(pat) for pat in patterns)
+
+
+def same_path(a: str, b: str) -> bool:
+    """Path equality as the file system sees it: case-insensitive on Windows."""
+    return os.path.normcase(norm(a)) == os.path.normcase(norm(b))
+
+
+def allowed_entry(path: str, spec: Spec) -> str:
+    """The spec's own spelling of an allow-listed path, or "" when it isn't allow-listed."""
+    return next((a for a in spec.allow if same_path(a, path)), "")
 
 
 def is_allowed(path: str, spec: Spec, always_locked: list[str]) -> bool:
-    """Allow-listed and not locked (a lock always wins)."""
+    """Allow-listed, a plain safe relative path, and not locked (a lock always wins)."""
     p = norm(path)
-    return p in {norm(a) for a in spec.allow} and not matches(p, spec.locked_patterns(always_locked))
+    return (_safe_rel(p) and bool(allowed_entry(p, spec))
+            and not matches(p, spec.locked_patterns(always_locked)))
+
+
+def _part_ok(part: str) -> bool:
+    if part != part.rstrip(". "):          # Win32 strips trailing dots / spaces: ".git." is ".git"
+        return False
+    low = part.lower()
+    if low == ".git" or any(ch in BAD_CHARS for ch in part):   # ':' = an NTFS alternate data stream
+        return False
+    return low.split(".")[0] not in RESERVED
 
 
 def _safe_rel(p: str) -> bool:
     s = norm(p)
     if not s or s.startswith("/") or re.match(r"^[A-Za-z]:", s):
         return False
-    return ".." not in PurePosixPath(s).parts
+    parts = PurePosixPath(s).parts
+    return bool(parts) and ".." not in parts and all(_part_ok(x) for x in parts)
+
+
+def _path_like(a: str) -> bool:
+    if not a or a.startswith("-") or a == "{python}" or "://" in a or any(c in a for c in " \t'\";=()*?["):
+        return False
+    return ("/" in a or "\\" in a or a.lower().endswith(".py")) and _safe_rel(a)
 
 
 def from_dict(d: Any) -> Spec:
@@ -175,10 +235,16 @@ def validate(spec: Spec, limits: Limits | None = None, always_locked: list[str] 
             errs.append(f"locked / contract path must be repo-relative without '..': {p!r}")
     if len(set(spec.allow)) != len(spec.allow):
         errs.append("allow lists a file twice")
-    locks = spec.locked_patterns(always_locked or [])
+    locks = spec.locked_patterns(always_locked or [], include_tests=False)
+    tests = spec.test_files
     for a in spec.allow:
-        if matches(a, locks):
+        if any(same_path(a, t) or _fold(a) == _fold(t) for t in tests):
+            errs.append(f"test file {a!r} is allow-listed: the coder could rewrite its own referee; lock it")
+        elif matches(a, locks):
             errs.append(f"{a!r} is both allowed and locked (locks win; drop it from one list)")
+    folded = [_fold(a) for a in spec.allow]
+    if len(set(folded)) != len(folded) and len(set(spec.allow)) == len(spec.allow):
+        errs.append("allow lists the same file twice in different letter case")
     if len(spec.allow) > lim.max_files:
         errs.append(f"{len(spec.allow)} files allowed (limit {lim.max_files}): too big for one piece")
         too_big = True
@@ -201,7 +267,8 @@ def validate(spec: Spec, limits: Limits | None = None, always_locked: list[str] 
         errs.append(f"more than {lim.max_commands} test commands: split the piece")
         too_big = True
     if not spec.contract_tests:
-        warns.append("no contract_tests: nothing checks this piece still fits its neighbours")
+        warns.append("no contract_tests: nothing checks this piece still fits its neighbours "
+                     "(a pass is reported as 'contract: none')")
     if not spec.contract_files and not spec.signatures:
         warns.append("no contract (signatures or files): the interface isn't fixed")
     if not (1 <= spec.max_attempts <= lim.max_attempts):

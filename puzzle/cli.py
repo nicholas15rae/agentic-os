@@ -126,7 +126,7 @@ def _server(cfg: config.CoderConfig, ddir: Path, port: int | None = None):
     u = urlparse(cfg.endpoint)
     return LlamaServer(cfg.gguf, port or u.port or 1250, exe=cfg.llama_server_exe or None,
                        host=u.hostname or "127.0.0.1", ctx=cfg.context, threads=cfg.threads,
-                       alias=cfg.model, log_dir=ddir / "logs")
+                       alias=cfg.model, log_dir=ddir / "logs", pid_file=ddir / "llama-server.pid")
 
 
 def cmd_serve(a, ddir: Path) -> int:

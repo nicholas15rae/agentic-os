@@ -5,7 +5,9 @@
              back whole files from the reply, only for allow-listed, unlocked paths.
 * opencode - `opencode run` headless (checked: opencode v2.3 has `run` with --model, --format json,
              --file, --auto, --standalone). It gets a private config (outside the worktree) that
-             points at the local endpoint and denies bash and web tools; edits are still fenced.
+             points at the local endpoint, allows only file tools, denies bash, web and paths
+             outside the worktree, and has no MCP servers; the user's global config isn't loaded.
+             Edits are still fenced.
              Not yet verified end-to-end against a live local model.
 * aider    - a wrapper used only when `aider` is on PATH (it is not installed; nothing installs it).
 
@@ -14,8 +16,10 @@ Tests inject their own coder object (anything with `run(ctx) -> CoderResult`).
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import stat
 import time
 import urllib.error
 import urllib.request
@@ -25,12 +29,15 @@ from typing import Optional, Protocol
 
 from puzzle.config import CoderConfig
 from puzzle.referee import run_cmd, scrubbed_env
-from puzzle.spec import Spec, is_allowed, norm
+from puzzle.spec import Spec, allowed_entry, is_allowed, norm
 
 FILE_RE = re.compile(r"^=== FILE: (?P<path>[^\n=]+?) ===[ \t]*\r?\n(?P<body>.*?)^=== END FILE ===[ \t]*$",
                      re.M | re.S)
 FENCE_RE = re.compile(r"^```[\w+-]*\r?\n(?P<body>.*?)\r?\n```\s*$", re.S)
 CHARS_PER_TOKEN = 3
+OPENCODE_TOOLS = {"*": False, "read": True, "edit": True, "write": True, "list": True, "glob": True, "grep": True}
+AIDER_SAFETY = ["--no-suggest-shell-commands", "--no-auto-test", "--no-auto-lint", "--no-auto-commits",
+                "--no-dirty-commits", "--no-detect-urls"]
 
 
 class CoderUnavailable(RuntimeError):
@@ -120,22 +127,47 @@ def parse_files(reply: str) -> dict[str, str]:
     return out
 
 
+def _is_link(p: Path) -> bool:
+    """A symlink, or (Windows) any reparse point such as a junction."""
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def _link_on_the_way(root: Path, rel: str) -> bool:
+    """Is the destination, or any folder between the worktree and it, a link / junction?"""
+    p = root
+    for part in Path(rel).parts:
+        p = p / part
+        if _is_link(p):
+            return True
+    return False
+
+
 def apply_files(ctx: CoderContext, files: dict[str, str]) -> tuple[list[str], list[str]]:
     written, rejected = [], []
     root = ctx.worktree.resolve()
     for path, body in files.items():
-        dest = (ctx.worktree / path).resolve()
+        if not is_allowed(path, ctx.spec, ctx.always_locked):
+            rejected.append(path)
+            continue
+        canon = allowed_entry(path, ctx.spec)  # write the spec's own spelling of the path
+        if _link_on_the_way(ctx.worktree, canon):
+            rejected.append(path)
+            continue
+        dest = (ctx.worktree / canon).resolve()
         try:
             dest.relative_to(root)
         except ValueError:
             rejected.append(path)
             continue
-        if not is_allowed(path, ctx.spec, ctx.always_locked):
-            rejected.append(path)
-            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(body, encoding="utf-8", newline="\n")
-        written.append(path)
+        written.append(canon)
     return written, rejected
 
 
@@ -187,7 +219,12 @@ class OpencodeCoder:
                                 "options": {"baseURL": self.cfg.endpoint.rstrip("/") + "/v1"},
                                 "models": {self.cfg.model: {"name": self.cfg.model}}}},
             "model": f"{prov}/{self.cfg.model}",
-            "permission": {"edit": "allow", "bash": "deny", "webfetch": "deny"},
+            # `run --auto` approves whatever is not explicitly denied, so deny everything it
+            # could use to reach past the worktree: shell, web, and paths outside the project.
+            "permission": {"edit": "allow", "bash": "deny", "webfetch": "deny", "external_directory": "deny"},
+            # only file tools; no MCP servers, no plugins from the user's global config
+            "tools": dict(OPENCODE_TOOLS),
+            "mcp": {},
             "share": "disabled", "autoupdate": False,
         }
 
@@ -206,7 +243,10 @@ class OpencodeCoder:
         pf.write_text(prompt, encoding="utf-8")
         cf = ctx.work_dir / "opencode.json"
         cf.write_text(json.dumps(self.private_config(), indent=2), encoding="utf-8")
-        env = scrubbed_env({"OPENCODE_CONFIG": str(cf), "OPENCODE_DISABLE_AUTOUPDATE": "1"})
+        # the private config only: the user's global opencode config, MCP servers and plugins
+        # are not merged in (verified with `opencode debug config`, opencode v2.3)
+        env = scrubbed_env({"OPENCODE_CONFIG": str(cf), "OPENCODE_CONFIG_DIR": str(ctx.work_dir),
+                            "XDG_CONFIG_HOME": str(ctx.work_dir), "OPENCODE_DISABLE_AUTOUPDATE": "1"})
         r = run_cmd(self.argv(pf), ctx.worktree, int(self.cfg.timeout_s), env=env)
         note = r.summary() if not r.ok else "opencode finished"
         return CoderResult(r.ok, note + ("\n" + r.output[-2000:] if not r.ok else ""), len(prompt), r.seconds,
@@ -222,7 +262,9 @@ class AiderCoder:
 
     def argv(self, ctx: CoderContext, prompt_file: Path) -> list[str]:
         files = [a for a in ctx.spec.allow if is_allowed(a, ctx.spec, ctx.always_locked)]
-        return [self.exe or "aider", "--yes-always", "--no-auto-commits", "--no-dirty-commits",
+        # --yes-always would also approve any shell command the model proposes: switch those
+        # (and auto test / lint runs, URL fetching) off so aider only edits the listed files.
+        return [self.exe or "aider", "--yes-always", *AIDER_SAFETY,
                 "--no-check-update", "--analytics-disable", "--no-show-model-warnings", "--no-gitignore",
                 "--model", f"openai/{self.cfg.model}", "--openai-api-base", self.cfg.endpoint.rstrip("/") + "/v1",
                 "--message-file", str(prompt_file), *files]

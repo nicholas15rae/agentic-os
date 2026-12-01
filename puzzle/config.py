@@ -30,7 +30,8 @@ BACKENDS = ("builtin", "opencode", "aider")
 DEVICES = ("cpu", "gpu")
 # Files no puzzle job may ever change, whatever its spec says. `*` crosses folders.
 ALWAYS_LOCKED = ["STATUS.md", "AGENTS.md", "CURATOR_REPORT.md", "CLAUDE.md", ".gitmodules",
-                 ".gitignore", ".github/*", ".git/*", "puzzle/*", "data/*", "*.env", ".env*"]
+                 ".gitignore", ".gitattributes", ".github/*", ".git", ".git/*", "*/.git", "*/.git/*",
+                 "puzzle/*", "data/*", "*.env", ".env*"]
 
 
 class ConfigError(ValueError):

@@ -1,6 +1,7 @@
 import { Card, Stat } from "@/components/ui";
 import { usePoll } from "@/lib/use-poll";
 import { hudLevel, marketTone, money, pnlTone, tradingApi, type HudLevel, type IbkrStatus } from "@/features/trading/ibkr";
+import { loadTicker } from "@/features/trading/trading-settings";
 
 const MARKET_CHIP = {
   open: "border-teal/40 text-teal-soft",
@@ -76,8 +77,11 @@ export function IbkrHud() {
           title={`Open positions (${s?.positions.length ?? 0})`}
           empty="No open positions"
           head={["Symbol", "Qty", "Avg", "Last", "Unrl P&L"]}
+          onPick={loadTicker}
           rows={(s?.positions ?? []).map((p) => ({
             key: String(p.conId),
+            // An option / combo position loads its underlying (the charts are on the underlying).
+            symbol: p.secType === "STK" || !p.underlying ? p.symbol : p.underlying,
             cells: [
               <span key="s" title={p.secType}>{p.symbol}</span>,
               p.position ?? "—",
@@ -91,8 +95,10 @@ export function IbkrHud() {
           title={`Open orders (${s?.openOrders.length ?? 0})`}
           empty="No working orders"
           head={["Symbol", "Side", "Qty", "Type", "Status"]}
+          onPick={loadTicker}
           rows={(s?.openOrders ?? []).map((o) => ({
             key: String(o.permId || o.orderId),
+            symbol: o.symbol,
             cells: [
               o.symbol,
               <span key="a" className={o.action === "BUY" ? "text-teal-soft" : "text-alert"}>{o.action}</span>,
@@ -107,7 +113,8 @@ export function IbkrHud() {
   );
 }
 
-function Table({ title, head, rows, empty }: { title: string; head: string[]; rows: { key: string; cells: React.ReactNode[] }[]; empty: string }) {
+/** Section 32: a row click loads its ticker into every linked chart (display only, never an order action). */
+function Table({ title, head, rows, empty, onPick }: { title: string; head: string[]; rows: { key: string; symbol?: string; cells: React.ReactNode[] }[]; empty: string; onPick?: (symbol: string) => void }) {
   return (
     <div className="min-w-0">
       <p className="label-caps mb-1.5 text-ink-3">{title}</p>
@@ -123,7 +130,23 @@ function Table({ title, head, rows, empty }: { title: string; head: string[]; ro
             </thead>
             <tbody className="font-mono tabular">
               {rows.map((r) => (
-                <tr key={r.key} className="border-t border-white/[0.04]">
+                <tr
+                  key={r.key}
+                  className={`border-t border-white/[0.04] ${onPick && r.symbol ? "cursor-pointer hover:bg-white/[0.04] focus-visible:bg-white/[0.06]" : ""}`}
+                  {...(onPick && r.symbol
+                    ? {
+                        tabIndex: 0,
+                        title: `Load ${r.symbol} into the charts`,
+                        onClick: () => onPick(r.symbol!),
+                        onKeyDown: (e: React.KeyboardEvent) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onPick(r.symbol!);
+                          }
+                        },
+                      }
+                    : {})}
+                >
                   {r.cells.map((c, i) => (
                     <td key={i} className="whitespace-nowrap px-2.5 py-1.5">{c}</td>
                   ))}

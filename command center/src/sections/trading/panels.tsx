@@ -1,7 +1,8 @@
 import { lazy } from "react";
-import { Bot, CandlestickChart, Cpu, HeartPulse, Layers, ListFilter, Newspaper, OctagonX, Radar, SlidersHorizontal, Wallet, Zap } from "lucide-react";
+import { Bot, CandlestickChart, Cpu, HeartPulse, Layers, LineChart, ListFilter, Newspaper, OctagonX, PenLine, Radar, SlidersHorizontal, Table2, Wallet, Zap } from "lucide-react";
 import { registerWidget } from "@/core/widgets/registry";
 import { surfaceStore } from "@/core/widgets/layout-store";
+import { fits, sanitizePages, type PagesState } from "@/core/widgets/pages";
 import type { WidgetDefinition, WidgetInstance, WidgetProps } from "@/core/widgets/types";
 
 /**
@@ -33,12 +34,17 @@ const panel = (id: string, title: string, description: string, icon: WidgetDefin
 const page = () => import("@/sections/TradingSection");
 
 export const TRADING_PANELS: WidgetDefinition[] = [
-  panel("tr-toolbar", "Ticker and timeframe", "Read-Only banner, ticker, TradingView symbol, interval and range.", SlidersHorizontal, async () => (await page()).TradingToolbar, { w: 6, h: 1 }, 1),
-  panel("tr-health", "Trading health", "The live bridge state and a read-only health check (synthetic intent, kill-switch dry run, scan with submit off).", HeartPulse, async () => (await import("@/features/trading/HealthCard")).HealthCard, { w: 3, h: 1 }, 2),
-  panel("tr-watchlist", "Watchlist", "Quick-switch tickers.", ListFilter, async () => (await page()).TradingWatchlist, { w: 3, h: 1 }, 3),
-  panel("tr-chart", "Chart", "TradingView chart, or IBKR bars.", CandlestickChart, async () => (await page()).TradingChart, { w: 8, h: 3 }, 4, { minSize: { w: 3, h: 2 } }),
-  panel("tr-news", "Market news", "TradingView's news timeline for the chart symbol.", Newspaper, async () => (await page()).TradingNews, { w: 4, h: 3 }, 5, { minSize: { w: 2, h: 2 } }),
-  panel("tr-hud", "IBKR account", "The IBKR paper-account HUD: balances, positions, orders (read-only telemetry).", Wallet, async () => (await import("@/features/trading/IbkrHud")).IbkrHud, { w: 4, h: 2 }, 6),
+  panel("tr-toolbar", "Ticker and timeframe", "Saved workspaces per strategy, Read-Only banner, ticker, TradingView symbol, interval and range.", SlidersHorizontal, async () => (await page()).TradingToolbar, { w: 6, h: 1 }, 1),
+  panel("tr-health", "Trading health", "The live bridge state and a read-only health check (synthetic intent, kill-switch dry run, scan with submit off).", HeartPulse, async () => (await import("@/features/trading/HealthCard")).HealthCard, { w: 3, h: 1 }, 3),
+  panel("tr-watchlist", "Watchlist playlists", "Named, reorderable ticker playlists, each with its own chart and table preset; a click loads the ticker into every linked chart.", ListFilter, async () => (await page()).TradingWatchlist, { w: 3, h: 2 }, 4),
+  // Section 32: the three linked charts (one time axis, synced scroll / zoom, ticker picker + Link in each corner).
+  panel("tr-price", "Price chart", "Clean IBKR price chart, linked to the zones and Drawing charts.", LineChart, async () => (await page()).TradingPriceChart, { w: 4, h: 3 }, 5, { minSize: { w: 3, h: 2 } }),
+  panel("tr-zones", "Supply / demand & POC", "Auto supply / demand zones, POC and value area on IBKR bars (Yahoo only as a labelled fallback), linked to the price chart.", Layers, async () => (await page()).TradingZones, { w: 4, h: 3 }, 6, { minSize: { w: 3, h: 2 } }),
+  panel("tr-drawing", "Drawing chart", "Your own levels and trend lines, saved per ticker; never drawn on the auto charts.", PenLine, async () => (await page()).TradingDrawingChart, { w: 4, h: 2 }, 7, { minSize: { w: 3, h: 2 } }),
+  panel("tr-table", "Instrument table", "Custom field presets per instrument (stocks / ETFs, options underlying, futures...), remembered per ticker.", Table2, async () => (await import("@/features/trading/InstrumentTable")).InstrumentTable, { w: 4, h: 2 }, 8),
+  panel("tr-chart", "TradingView chart", "TradingView chart, or IBKR bars.", CandlestickChart, async () => (await page()).TradingChart, { w: 8, h: 3 }, 9, { minSize: { w: 3, h: 2 } }),
+  panel("tr-news", "Market news", "TradingView's news timeline for the chart symbol.", Newspaper, async () => (await page()).TradingNews, { w: 4, h: 3 }, 10, { minSize: { w: 2, h: 2 } }),
+  panel("tr-hud", "IBKR account", "The IBKR paper-account HUD: balances, positions, orders (read-only telemetry).", Wallet, async () => (await import("@/features/trading/IbkrHud")).IbkrHud, { w: 4, h: 2 }, 11),
   panel(
     "tr-desk",
     "Execution desk",
@@ -46,7 +52,7 @@ export const TRADING_PANELS: WidgetDefinition[] = [
     OctagonX,
     async () => (await import("@/features/trading/TradingDesk")).TradingDesk,
     { w: 4, h: 4 },
-    7,
+    2,
     { locked: true, minSize: { w: 3, h: 2 } },
   ),
   panel("tr-engine-r", "Engine R", "Engine R rules: the daily scan, evaluate and the 70/30 report.", Zap, async () => {
@@ -54,42 +60,67 @@ export const TRADING_PANELS: WidgetDefinition[] = [
     return function EngineRBody() {
       return <EngineRPanel />;
     };
-  }, { w: 2, h: 2 }, 8),
-  panel("tr-engines", "Engines", "Engine A (ETFs and commodities) and Engine B (defined-risk options): scan and propose.", Cpu, async () => (await import("@/features/trading/EnginesPanel")).EnginesPanel, { w: 2, h: 2 }, 9),
+  }, { w: 2, h: 2 }, 12),
+  panel("tr-engines", "Engines", "Engine A (ETFs and commodities) and Engine B (defined-risk options): scan and propose.", Cpu, async () => (await import("@/features/trading/EnginesPanel")).EnginesPanel, { w: 2, h: 2 }, 13),
   panel("tr-agent", "Trading agent", "The retired local-model trading agent: run and decision history.", Bot, async () => {
     const { AgentPanel } = await import("@/features/trading/AgentPanel");
     return function AgentBody() {
       return <AgentPanel />;
     };
-  }, { w: 2, h: 2 }, 10),
-  panel("tr-intel", "Intel", "Discord hypotheses, their track record and the trade journal.", Radar, async () => (await import("@/features/trading/IntelPanel")).IntelPanel, { w: 2, h: 2 }, 11),
-  panel("tr-zones", "Supply / demand & POC", "Companion chart on gateway candles: supply / demand zones, POC and value area.", Layers, async () => (await page()).TradingZones, { w: 4, h: 2 }, 12, { minSize: { w: 3, h: 2 } }),
+  }, { w: 2, h: 2 }, 14),
+  panel("tr-intel", "Intel", "Discord hypotheses, their track record and the trade journal.", Radar, async () => (await import("@/features/trading/IntelPanel")).IntelPanel, { w: 2, h: 2 }, 15),
 ];
 for (const p of TRADING_PANELS) registerWidget(p);
 
 /**
  * The finished template (what Reset restores), desktop and browser alike (no block is
- * desktop-only): controls across the top, the chart with the locked execution desk beside it, and
- * the rest as app icons on the bottom row that open in properly sized windows.
+ * desktop-only). Section 32's bird's-eye workspace: controls and playlists across the top, the
+ * price chart and the zones / POC chart side by side under them, the Drawing chart and the
+ * instrument table below, the locked execution desk (kill switch) always on the right, and the rest
+ * as app icons on the bottom row that open in properly sized windows.
  */
 /** A panel that starts as an app icon on row 8 (a tap opens it in a window at `full` size). */
 const icon = (instanceId: string, widgetId: string, col: number, full: { w: number; h: number }): WidgetInstance => ({ instanceId, widgetId, col, row: 8, w: 1, h: 1, config: {}, display: "icon", fullSize: full });
 
 export const TRADING_DEFAULT: WidgetInstance[] = [
-  // Two rows for the controls: the toolbar wraps (banner + ticker + interval chips + range).
-  { instanceId: "toolbar", widgetId: "tr-toolbar", col: 1, row: 1, w: 6, h: 2, config: {} },
-  { instanceId: "health", widgetId: "tr-health", col: 7, row: 1, w: 3, h: 2, config: {} },
-  { instanceId: "watchlist", widgetId: "tr-watchlist", col: 10, row: 1, w: 3, h: 2, config: {} },
-  { instanceId: "chart", widgetId: "tr-chart", col: 1, row: 3, w: 8, h: 5, config: {} },
+  // Two rows for the controls: workspaces + Read-Only banner, then ticker + interval chips + range.
+  { instanceId: "toolbar", widgetId: "tr-toolbar", col: 1, row: 1, w: 5, h: 2, config: {} },
+  { instanceId: "watchlist", widgetId: "tr-watchlist", col: 6, row: 1, w: 3, h: 2, config: {} },
   // The execution desk (kill switch / E-stop) is locked and always on the page.
-  { instanceId: "desk", widgetId: "tr-desk", col: 9, row: 3, w: 4, h: 6, config: {} },
-  icon("news", "tr-news", 1, { w: 5, h: 5 }),
-  icon("zones", "tr-zones", 2, { w: 6, h: 5 }),
-  icon("hud", "tr-hud", 3, { w: 6, h: 4 }),
+  { instanceId: "desk", widgetId: "tr-desk", col: 9, row: 1, w: 4, h: 4, config: {} },
+  { instanceId: "price", widgetId: "tr-price", col: 1, row: 3, w: 4, h: 3, config: {} },
+  { instanceId: "zones", widgetId: "tr-zones", col: 5, row: 3, w: 4, h: 3, config: {} },
+  { instanceId: "drawing", widgetId: "tr-drawing", col: 1, row: 6, w: 4, h: 2, config: {} },
+  { instanceId: "table", widgetId: "tr-table", col: 5, row: 6, w: 4, h: 2, config: {} },
+  { instanceId: "hud", widgetId: "tr-hud", col: 9, row: 5, w: 4, h: 3, config: {} },
+  icon("chart", "tr-chart", 1, { w: 8, h: 5 }),
+  icon("news", "tr-news", 2, { w: 5, h: 5 }),
+  icon("health", "tr-health", 3, { w: 4, h: 3 }),
   icon("engine-r", "tr-engine-r", 4, { w: 6, h: 5 }),
   icon("engines", "tr-engines", 5, { w: 6, h: 5 }),
   icon("agent", "tr-agent", 6, { w: 6, h: 5 }),
   icon("intel", "tr-intel", 7, { w: 6, h: 5 }),
 ];
 
-export const useTradingLayout = surfaceStore({ surface: TRADING_SURFACE, defaults: TRADING_DEFAULT });
+/** v2: Section 32's bird's-eye workspace (price + zones / POC side by side, Drawing chart, instrument table). */
+export const TRADING_LAYOUT_VERSION = 2;
+
+/**
+ * Older saves → v2. The v1 board had the TradingView chart as the main chart and the zones / POC
+ * chart as an icon, and none of the linked charts or the instrument table, so the page holding the
+ * Trading panels (the one with the kill switch, else the first) gets the new finished template once.
+ * Panels from other surfaces Nic placed there are kept when they still fit; other pages are kept.
+ * The kill switch desk is in the template, and the store's merge puts it back in any case.
+ */
+export function migrateTradingLayout(persisted: unknown, version: number): PagesState {
+  const s = sanitizePages(persisted, TRADING_DEFAULT);
+  if (version >= TRADING_LAYOUT_VERSION) return s;
+  const target = s.pages.find((p) => p.items.some((i) => i.widgetId === "tr-desk")) ?? s.pages[0];
+  const ours = new Set(TRADING_PANELS.map((p) => p.id));
+  const taken = new Set(s.pages.filter((p) => p !== target).flatMap((p) => p.items.map((i) => i.instanceId)));
+  let items = TRADING_DEFAULT.filter((i) => !taken.has(i.instanceId));
+  for (const o of target.items) if (!ours.has(o.widgetId) && !items.some((i) => i.instanceId === o.instanceId) && fits(items, o)) items = [...items, o];
+  return { ...s, pages: s.pages.map((p) => (p === target ? { ...p, items } : p)) };
+}
+
+export const useTradingLayout = surfaceStore({ surface: TRADING_SURFACE, defaults: TRADING_DEFAULT, version: TRADING_LAYOUT_VERSION, migrate: migrateTradingLayout });

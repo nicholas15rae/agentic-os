@@ -17,10 +17,51 @@ const COL = {
   profileVa: "rgba(168,85,247,0.6)",
 };
 
+/** Where things are on the chart canvas (CSS px), so overlays and pointer tools map time / price exactly like the candles. */
+export interface ChartGeometry {
+  width: number;
+  height: number;
+  axisW: number;
+  profW: number;
+  plotW: number;
+  top: number;
+  bottom: number;
+  pMin: number;
+  pMax: number;
+  n: number;
+  cw: number;
+  y: (price: number) => number;
+  price: (y: number) => number;
+  x: (index: number) => number;
+  /** The bar under an x (clamped to the candles). */
+  index: (x: number) => number;
+}
+
+export function companionGeometry(candles: Candle[], width: number, height: number): ChartGeometry {
+  const axisW = 64;
+  const profW = Math.min(150, width * 0.18);
+  const plotW = width - axisW - profW;
+  const top = 12, bottom = height - 22;
+  const lo = candles.length ? Math.min(...candles.map((c) => c.l)) : 0;
+  const hi = candles.length ? Math.max(...candles.map((c) => c.h)) : 1;
+  const pad = (hi - lo) * 0.04 || 1;
+  const pMin = lo - pad, pMax = hi + pad;
+  const n = Math.max(1, candles.length);
+  const cw = plotW / n;
+  return {
+    width, height, axisW, profW, plotW, top, bottom, pMin, pMax, n, cw,
+    y: (p) => bottom - ((p - pMin) / (pMax - pMin)) * (bottom - top),
+    price: (yy) => pMin + ((bottom - yy) / (bottom - top)) * (pMax - pMin),
+    x: (i) => i * cw + cw / 2,
+    index: (xx) => Math.min(n - 1, Math.max(0, Math.floor(xx / cw))),
+  };
+}
+
 /**
  * Candles + volume profile + supply/demand zones + POC / value area, on one
  * canvas. The profile histogram sits on the right edge, aligned to the same
  * price scale, so the POC line visibly comes out of its tallest bar.
+ * `overlay` draws extra marks (Engine R markers, Nic's drawings) on the same scale, under the crosshair.
  */
 export function CompanionChart({
   candles,
@@ -30,6 +71,9 @@ export function CompanionChart({
   showZones,
   showValueArea,
   height = 460,
+  overlay,
+  onGeometry,
+  ariaLabel,
 }: {
   candles: Candle[];
   profile: Profile | null;
@@ -38,6 +82,9 @@ export function CompanionChart({
   showZones: boolean;
   showValueArea: boolean;
   height?: number;
+  overlay?: (ctx: CanvasRenderingContext2D, g: ChartGeometry) => void;
+  onGeometry?: (g: ChartGeometry) => void;
+  ariaLabel?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
@@ -61,18 +108,9 @@ export function CompanionChart({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const axisW = 64;
-    const profW = Math.min(150, width * 0.18);
-    const plotW = width - axisW - profW;
-    const top = 12, bottom = height - 22;
-    const lo = Math.min(...candles.map((c) => c.l));
-    const hi = Math.max(...candles.map((c) => c.h));
-    const pad = (hi - lo) * 0.04 || 1;
-    const pMin = lo - pad, pMax = hi + pad;
-    const y = (p: number) => bottom - ((p - pMin) / (pMax - pMin)) * (bottom - top);
+    const g = companionGeometry(candles, width, height);
+    const { axisW, profW, plotW, top, bottom, pMin, pMax, cw, y, x } = g;
     const n = candles.length;
-    const cw = plotW / n;
-    const x = (i: number) => i * cw + cw / 2;
 
     // Grid + price axis.
     ctx.font = "11px 'JetBrains Mono Variable', monospace";
@@ -178,6 +216,13 @@ export function CompanionChart({
       ctx.fillText(new Date(candles[i].t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), x(i) - 30, height - 9);
     }
 
+    if (overlay) {
+      ctx.save();
+      overlay(ctx, g);
+      ctx.restore();
+    }
+    onGeometry?.(g);
+
     // Crosshair.
     if (hover && hover.x < plotW + profW) {
       const p = pMin + ((bottom - hover.y) / (bottom - top)) * (pMax - pMin);
@@ -203,7 +248,7 @@ export function CompanionChart({
         ctx.fillText(`O ${fmt(c.o)}  H ${fmt(c.h)}  L ${fmt(c.l)}  C ${fmt(c.c)}  V ${compact(c.v)}`, 14, 18);
       }
     }
-  }, [candles, profile, zones, showPoc, showZones, showValueArea, width, height, hover]);
+  }, [candles, profile, zones, showPoc, showZones, showValueArea, width, height, hover, overlay, onGeometry]);
 
   return (
     <canvas
@@ -216,7 +261,7 @@ export function CompanionChart({
       }}
       onMouseLeave={() => setHover(null)}
       role="img"
-      aria-label="Companion chart: candles, volume profile, supply and demand zones, point of control"
+      aria-label={ariaLabel ?? "Companion chart: candles, volume profile, supply and demand zones, point of control"}
     />
   );
 }

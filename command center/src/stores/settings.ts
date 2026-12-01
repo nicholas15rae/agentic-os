@@ -4,6 +4,7 @@ import { DEFAULT_ACTIVATION_DB, DEFAULT_BARGE_MARGIN_DB, migrateSensitivity } fr
 import { DEFAULT_MANTRA_SETS, DEFAULT_MODE_MANTRAS, type MantraLines, type MantraSettings } from "@/widgets/mantra/mantra-lines";
 import { TOP_BAR_CHIP_DEFAULTS, type TopBarChips } from "@/shell/top-bar-chips";
 import { LEARNED_CUES_DEFAULTS, STYLE_LIBRARY_DEFAULTS, type LearnedCuesSettings, type StyleLibrary } from "@/features/voice/learned-cues-defaults";
+import { DEFAULT_PLAYLISTS, DEFAULT_TABLE_PRESETS, type WorkspaceSettings } from "@/features/trading/workspace";
 
 export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "autumn" | "midnight" | "fog";
 
@@ -83,7 +84,7 @@ export interface SettingsState {
     watchlist?: string[];
     /** Top chart feed. "ibkr" = lightweight chart fed by IBKR bars (bridge must be connected). */
     chartSource?: "tradingview" | "ibkr";
-  };
+  } & Omit<WorkspaceSettings, "symbol" | "tvSymbol" | "interval" | "range">;
   /** `listenProfile` picks how patient Brainstorm Listen Mode is before it ends a thought (see capture.ts LISTEN_PROFILES). */
   /** `startMode`: what the Brainstorm Start button opens (Listen = capture only, Talk = Tony talks back). */
   brainstorm: { autoOrganizeEvery: number; listenProfile: ListenProfile; startMode: "listen" | "talk" };
@@ -242,6 +243,23 @@ const defaults: Omit<SettingsState, "set"> = {
     showValueArea: true,
     watchlist: ["SPY", "QQQ", "IWM", "GLD", "SLV", "USO", "UNG", "DBC"],
     chartSource: "tradingview",
+    // Section 32 chart workspace (features/trading/workspace.ts): linked charts, drawings per ticker,
+    // instrument-table presets, playlists and saved workspaces. Backfilled by deepMergeDefaults.
+    linked: true,
+    slots: {
+      price: { symbol: "SPY", interval: "5m", range: "5d" },
+      zones: { symbol: "SPY", interval: "5m", range: "5d" },
+      drawing: { symbol: "SPY", interval: "5m", range: "5d" },
+    },
+    drawings: {},
+    showEngineR: false,
+    tablePresets: DEFAULT_TABLE_PRESETS,
+    tablePresetByTicker: {},
+    activeTablePreset: "etf",
+    playlists: DEFAULT_PLAYLISTS,
+    activePlaylist: "core",
+    workspaces: [],
+    activeWorkspace: null,
   },
   brainstorm: { autoOrganizeEvery: 6, listenProfile: "relaxed", startMode: "listen" },
   osName: "Tony",

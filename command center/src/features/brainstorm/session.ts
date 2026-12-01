@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { cc, collections } from "@/lib/cc-api";
 import type { SessionMode } from "./session-types";
 import { useBrainstorm, type BrainstormNote } from "./capture";
-import { useTalk } from "./talk";
+import { talkUnavailable, useTalk } from "./talk";
 
 /**
  * One brainstorm session, two mic modes (Section 9.3): Listen (capture only) and Talk it through.
@@ -65,6 +65,9 @@ export const useBrainSession = create<SessionState>((set, get) => ({
     set({ error: null });
     if (mode === "listen") return useBrainstorm.getState().start(noteId);
     // Talk needs a note to write to: the given one, or a fresh one (Listen makes its own).
+    // Checked before a fresh note is made, so a Talk that can't start leaves no empty note behind.
+    const why = talkUnavailable();
+    if (why) return set({ error: why });
     let id = noteId;
     if (!id) {
       const n = await collections.create<BrainstormNote>("notes", {

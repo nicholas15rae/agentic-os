@@ -119,6 +119,13 @@ async function hush(): Promise<void> {
   vc?.hushSpeech();
 }
 
+/** Why Talk can't start here right now (mic locked, no speech-to-text), or null when it can. */
+export function talkUnavailable(): string | null {
+  if (!micEnabled()) return MIC_LOCKED_MSG;
+  if (!getEngine().supported) return "No speech-to-text available here (desktop needs Whisper; phones need Chrome).";
+  return null;
+}
+
 export const useTalk = create<TalkState>((set, get) => ({
   noteId: null,
   active: false,
@@ -127,9 +134,8 @@ export const useTalk = create<TalkState>((set, get) => ({
   error: null,
 
   start: async (noteId, opts = {}) => {
-    if (!micEnabled()) return set({ error: MIC_LOCKED_MSG });
-    const stt = getEngine();
-    if (!stt.supported) return set({ error: "No speech-to-text available here (desktop needs Whisper; phones need Chrome)." });
+    const why = talkUnavailable();
+    if (why) return set({ error: why });
     hooks = opts;
     gen++;
     typedQueue = [];

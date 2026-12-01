@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   talk: { active: false, noteId: null as string | null },
   wrapup: vi.fn(),
   create: vi.fn(),
+  talkUnavailable: null as string | null,
 }));
 
 vi.mock("./capture", async () => {
@@ -51,7 +52,7 @@ vi.mock("./talk", async () => {
       h.talk = { ...h.talk, active: false };
     },
   }));
-  return { useTalk };
+  return { useTalk, talkUnavailable: () => h.talkUnavailable };
 });
 vi.mock("@/features/voice/voice-controller", () => ({ holdWake: (on: boolean) => h.log.push(`bridge ${on}`) }));
 vi.mock("@/lib/cc-api", () => ({ cc: { wrapup: h.wrapup }, collections: { create: h.create, sync: async () => undefined } }));
@@ -62,6 +63,7 @@ beforeEach(() => {
   h.log.length = 0;
   h.listen = { listening: false, noteId: null };
   h.talk = { active: false, noteId: null };
+  h.talkUnavailable = null;
   h.wrapup.mockReset();
   h.create.mockReset();
   h.create.mockResolvedValue({ id: "talk-note" });
@@ -96,6 +98,14 @@ describe("brainstorm session", () => {
     await useBrainSession.getState().start("talk");
     expect(h.create).toHaveBeenCalledWith("notes", expect.objectContaining({ source: "talk", segments: [] }));
     expect(h.log).toEqual(["talk.start talk-note"]);
+  });
+
+  it("Talk that can't start (mic locked / no speech-to-text) leaves no empty note behind", async () => {
+    h.talkUnavailable = "Mic is locked off";
+    await useBrainSession.getState().start("talk");
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.log).toEqual([]);
+    expect(useBrainSession.getState().error).toBe("Mic is locked off");
   });
 
   it("wrap up ends the live session first; a 503 keeps the fallback and says so", async () => {

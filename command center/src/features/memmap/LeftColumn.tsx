@@ -8,6 +8,9 @@ import { useMemmapData } from "./use-memmap-data";
 import { Bar, Dash, Dot, loadTone, openSettings, Panel, Tag, useNow, Val } from "./parts";
 import { OsStatePanel } from "./OsStatePanel";
 import { ArbiterHud } from "@/features/arbiter/ArbiterHud";
+import { AGENT_LOOK, agentOpacity, isRemoved, rosterOfRole, STATUS_LOOK, statusText } from "@/features/sysmap/agent-status";
+import { useAgentStatuses } from "@/features/sysmap/use-agent-status";
+import { useSysMap } from "@/features/sysmap/sysmap-store";
 
 const CARDS_KEY = "cc.memmap.cardsOpen";
 
@@ -73,7 +76,11 @@ interface CardProps {
 
 function AgentRoster({ snap, why }: CardProps) {
   const xray = useSettings((s) => s.systemMapMode) === "xray";
-  const agents = snap?.agents ?? [];
+  // The shared status model (Section 18.1) and the shared detail panel (18.2): the same word,
+  // colour and panel as the Schematic Flowchart and the Orbital Ecosystem.
+  const statuses = useAgentStatuses();
+  const open = useSysMap((s) => s.open);
+  const agents = (snap?.agents ?? []).filter((a) => !isRemoved(a.role));
   return (
     <Panel title={`Agent roster & skills (${snap ? agents.length : "—"} swarm)`} className="shrink-0">
       {!snap ? (
@@ -86,17 +93,41 @@ function AgentRoster({ snap, why }: CardProps) {
             {agents.map((a) => {
               const tag = agentTag(a);
               const model = a.chatModel ?? (a.found === null ? null : "AnythingLLM default");
-              return (
-                <li
-                  key={a.role}
-                  className="flex min-w-0 flex-col gap-0.5 r-10 border border-white/[0.07] bg-white/[0.02] px-2 py-1.5"
-                  title={[`${a.label} · workspace ${a.slug}`, model ? `chat model: ${model}` : snap.agentsNote, a.agentModel && `agent model: ${a.agentModel}`, a.threads != null && `${a.threads} threads`].filter(Boolean).join("\n")}
-                >
+              const rid = rosterOfRole(a.role);
+              const st = rid ? statuses[rid] : null;
+              const look = rid ? AGENT_LOOK[rid] : null;
+              const Icon = look?.icon;
+              const title = [`${a.label} · workspace ${a.slug}`, st && `${statusText(st)}: ${st.detail}`, model ? `chat model: ${model}` : snap.agentsNote, a.agentModel && `agent model: ${a.agentModel}`, a.threads != null && `${a.threads} threads`, rid && "Click for the agent panel"]
+                .filter(Boolean)
+                .join("\n");
+              const body = (
+                <>
                   <div className="flex min-w-0 items-center gap-1.5">
+                    {Icon && <Icon size={11} className="shrink-0" style={{ color: look.color }} aria-hidden />}
                     <span className="min-w-0 flex-1 truncate fs-12 text-ink">{a.label}</span>
-                    <Tag tone={tag.tone}>{tag.text}</Tag>
+                    {st ? (
+                      <span className="label-caps shrink-0 !fs-9" style={{ color: STATUS_LOOK[st.status].color }}>
+                        {statusText(st)}
+                      </span>
+                    ) : (
+                      <Tag tone={tag.tone}>{tag.text}</Tag>
+                    )}
                   </div>
                   {xray && <span className="truncate font-mono fs-9.5 text-ink-3">{model ?? "models —"}</span>}
+                </>
+              );
+              const cls = "flex w-full min-w-0 flex-col gap-0.5 r-10 border border-white/[0.07] bg-white/[0.02] px-2 py-1.5 text-left";
+              return (
+                <li key={a.role} style={st ? { opacity: agentOpacity(st), boxShadow: `inset 2px 0 0 ${look!.color}` } : undefined} className="r-10">
+                  {rid ? (
+                    <button type="button" onClick={() => open(rid)} title={title} className={`${cls} transition-colors hover:border-holo/40`}>
+                      {body}
+                    </button>
+                  ) : (
+                    <div title={title} className={cls}>
+                      {body}
+                    </div>
+                  )}
                 </li>
               );
             })}

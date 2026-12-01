@@ -17,6 +17,7 @@ import { useSystemMapLayout } from "./memorymap/panels";
 import { useZoneUi } from "@/features/memmap/zone-store";
 import { SysMapCanvasPage, SysMapSwitcher } from "@/features/sysmap/SysMapPages";
 import { useSysMap } from "@/features/sysmap/sysmap-store";
+import { DeepInspector } from "@/features/sysmap/DeepInspector";
 
 /** Carbon weave under a faint cyan bloom (static CSS, no animation). */
 const CARBON: CSSProperties = {
@@ -62,9 +63,13 @@ function BlueprintPage() {
   useEffect(() => {
     if (selected && !panelShown(useSystemMapLayout.getState(), "sm-trace")) revealPanel(useSystemMapLayout, "sm-trace", "System Map");
   }, [selected]);
+  // The agent detail panel is shared by all three pages (Section 18.2): a roster click here opens
+  // the same drawer as on the Schematic Flowchart and the Orbital Ecosystem. Closed on leaving.
+  useEffect(() => () => useSysMap.getState().close(), []);
   return (
-    <div className="h-full pt-3">
+    <div className="sysmap-view relative h-full pt-3">
       <LayoutSurface store={useSystemMapLayout} label="System Map" />
+      <DeepInspector />
     </div>
   );
 }

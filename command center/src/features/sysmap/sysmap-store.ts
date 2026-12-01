@@ -43,10 +43,10 @@ function write(key: string, v: string) {
   }
 }
 
-export type InspectFocus = "rag" | "memory" | "caps";
+export type InspectFocus = "status" | "rag" | "memory" | "caps";
 
 /**
- * System Map page + Deep Inspector state, shared by Page 2 (Schematic) and Page 3 (Orbital).
+ * System Map page + the agent detail panel (Deep Inspector) state, shared by all three pages.
  * Every load starts on the Schematic Flowchart (`DEFAULT_PAGE`); the HUD density is a per-viewer
  * convenience (localStorage, guarded).
  */
@@ -65,10 +65,10 @@ export interface SysMapStore {
 export const useSysMap = create<SysMapStore>((set) => ({
   page: DEFAULT_PAGE,
   inspect: null,
-  focus: "rag",
+  focus: "status",
   hud: read<"minimal" | "full">(HUD_KEY, (v) => v === "minimal" || v === "full", "minimal", (v) => v as "minimal" | "full"),
   setPage: (page) => set({ page: allowedPage(page) }),
-  open: (inspect, focus = "rag") => set({ inspect, focus }),
+  open: (inspect, focus = "status") => set({ inspect, focus }),
   close: () => set({ inspect: null }),
   setHud: (hud) => {
     write(HUD_KEY, hud);

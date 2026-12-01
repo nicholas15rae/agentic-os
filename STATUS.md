@@ -5,6 +5,8 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 
 ## SECTION PASS RUN 11-30 (branch `claude/gabagoul-section-pass-e3ade8`)
 
+- **PAUSED 12-01 (Nic went to sleep), merge done, swap not done:** main fast-forwarded to f3a57c4 on Nic's go (not pushed). A release build from main was started into `F:\cargo-target-main-release` (log `G:\agentic os\logs\section-pass-build.log`); it doesn't touch the running app. **Not done:** swapping the app onto it (running app pid 14468 = the old build) and the gateway restart (snapshot, wallpaper sync, dev-drive routes; the gateway's files on disk are already main's). To finish: stop the app, copy `F:\cargo-target-main-release\release\command-center.exe` over `G:\agentic os\command center\src-tauri\target\release\command-center.exe` (or pass `-Exe`), then `scripts\restart-desktop-app.ps1`. `ui-mobile-pass` (Phase 1) is still a separate branch, not in main.
+
 - **Pushed main** (12872cf) to the fork `nicholas15rae/agentic-os`. `gh repo set-default` = the fork; `upstream` push URL = `no-push`; AGENTS.md rule: never touch upstream without Nic's OK (99ced12).
 - **Upstream PR #6 secret scan** (11 commits, 402 files): no live keys, tokens or private keys. Hits were test fixtures, package-lock hashes and the old droplet's private NetBird IP (100.84.1.36, droplet destroyed). Nothing to rotate.
 - **Curator pass:** `CURATOR_REPORT.md` (every section, evidence paths); the Not started list below is rewritten from it.

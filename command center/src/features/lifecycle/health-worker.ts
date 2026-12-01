@@ -5,6 +5,7 @@
  *   in:  { base, token, everyMs, failEveryMs, timeoutMs } (start / reconfigure)
  *        "now" (probe now), "pause" (app hidden: no probes), "resume" (visible again: probe now),
  *        "online" (the device got its network back: forget the backoff, probe now)
+ *        "stop" (no gateway address, an unpaired phone: forget the config, probe nothing)
  *   out: Probe ({ ok, latencyMs } | { ok: false, timeout, detail })
  * After a miss the next probe backs off with jitter (5, 10, 20, 40 s, capped at 60 s).
  */
@@ -12,7 +13,7 @@ import { backoffMs, type Probe } from "./health";
 
 /** `failEveryMs` is kept for older callers; misses now follow `backoffMs` (5 s first). */
 export type HealthCfg = { base: string; token: string; everyMs: number; failEveryMs?: number; timeoutMs: number };
-export type HealthMsg = HealthCfg | "now" | "pause" | "resume" | "online";
+export type HealthMsg = HealthCfg | "now" | "pause" | "resume" | "online" | "stop";
 
 export interface LoopDeps {
   fetch: typeof fetch;
@@ -68,6 +69,14 @@ export function createHealthLoop(deps: LoopDeps) {
 
   return {
     onMessage(m: HealthMsg) {
+      // No gateway to probe (an unpaired phone): forget the config; nothing runs until a new one.
+      if (m === "stop") {
+        clearTimeout(timer);
+        timer = undefined;
+        cfg = null;
+        failures = 0;
+        return;
+      }
       if (m === "now") return void probe();
       if (m === "pause") {
         paused = true;

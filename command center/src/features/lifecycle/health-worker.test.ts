@@ -20,6 +20,22 @@ describe("phone heartbeat worker: backoff with jitter, pause / resume / online",
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it("stop (an unpaired phone): no probe runs, not even on now / resume / online, until a new config", async () => {
+    const { loop, fetch } = setup(down);
+    loop.onMessage(cfg);
+    await flush();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    loop.onMessage("stop");
+    expect(loop.state()).toMatchObject({ failures: 0, scheduled: false });
+    loop.onMessage("now");
+    loop.onMessage("online");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    loop.onMessage(cfg);
+    await flush();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("backs off 5, 10, 20, 40 s after misses, then stays at 60 s", async () => {
     const { loop, fetch, posts } = setup(down);
     loop.onMessage(cfg);

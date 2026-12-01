@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { onExtEvent, xcmd } from "@/lib/native-ext";
-import { isDesktopApp, useSettings } from "@/stores/settings";
+import { isDesktopApp, needsPairing, useSettings } from "@/stores/settings";
+import type { HealthMsg } from "./health-worker";
 import { phoneTokenReady } from "./phone-token";
 import { foldProbe, RESET_AFTER, UNKNOWN_HEALTH, type HealthSnapshot, type Probe, type WebviewReach } from "./health";
 
@@ -100,6 +101,13 @@ export function onVisibility(hidden: boolean): void {
   worker?.postMessage(hidden ? "pause" : "resume");
 }
 
+/** What the phone's heartbeat worker is told for a gateway address: its probe config, or "stop"
+ * when there is no address yet (an unpaired phone never probes an empty, relative base). Pure. */
+export function healthWorkerConfig(gatewayUrl: string, token: string): HealthMsg {
+  if (needsPairing(gatewayUrl)) return "stop";
+  return { base: gatewayUrl.trim().replace(/\/+$/, ""), token, everyMs: 10_000, failEveryMs: 5_000, timeoutMs: 3_000 };
+}
+
 let started = false;
 let worker: Worker | null = null;
 
@@ -129,7 +137,10 @@ export function startHealth(): void {
   worker.onmessage = (e: MessageEvent<Probe>) => useHealth.getState().set(foldProbe(useHealth.getState().health, e.data, Date.now()));
   const configure = () => {
     const { gatewayUrl, gatewayToken } = useSettings.getState();
-    worker?.postMessage({ base: gatewayUrl.replace(/\/+$/, ""), token: gatewayToken, everyMs: 10_000, failEveryMs: 5_000, timeoutMs: 3_000 });
+    const msg = healthWorkerConfig(gatewayUrl, gatewayToken);
+    // Unpaired: forget any earlier probe results, so the pill says "Pair this phone", not offline.
+    if (msg === "stop") useHealth.setState({ health: UNKNOWN_HEALTH });
+    worker?.postMessage(msg);
   };
   configure();
   if (typeof document !== "undefined" && document.hidden) worker.postMessage("pause");

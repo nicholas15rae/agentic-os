@@ -4,11 +4,20 @@ vi.mock("@/lib/native-ext", () => ({ xcmd: vi.fn(), onExtEvent: vi.fn() }));
 const desk = vi.hoisted(() => ({ app: false }));
 vi.mock("@/lib/platform-detect", async (orig) => ({ ...(await orig<typeof import("@/lib/platform-detect")>()), isDesktopApp: () => desk.app }));
 
-import { BACK_ONLINE_DEBOUNCE_MS, isGatewayDown, onBrowserOnline, onGatewayBack, useHealth } from "./health-store";
+import { BACK_ONLINE_DEBOUNCE_MS, healthWorkerConfig, isGatewayDown, onBrowserOnline, onGatewayBack, useHealth } from "./health-store";
 import { foldProbe, UNKNOWN_HEALTH } from "./health";
 
 const miss = { ok: false as const, timeout: false, detail: "unreachable" };
 const fold = (p: Parameters<typeof foldProbe>[1]) => useHealth.getState().set(foldProbe(useHealth.getState().health, p, Date.now()));
+
+describe("the phone heartbeat's config", () => {
+  it("an unpaired phone (no or junk address) stops the probe instead of fetching a relative path", () => {
+    for (const url of ["", "   ", "abc-token-pasted", "/api"]) expect(healthWorkerConfig(url, "t")).toBe("stop");
+  });
+  it("a paired phone probes its gateway (trailing slash trimmed)", () => {
+    expect(healthWorkerConfig("https://10.0.0.5:8443/", "t")).toMatchObject({ base: "https://10.0.0.5:8443", token: "t" });
+  });
+});
 
 describe("isGatewayDown and the back-online resync", () => {
   beforeEach(() => {

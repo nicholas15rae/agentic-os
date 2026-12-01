@@ -25,6 +25,19 @@ describe("calm connection view (no red, ever)", () => {
     expect(v.down).toBe(kind === "cache" || kind === "reconnecting");
   });
 
+  it("an unpaired phone shows a calm Pair this phone, whatever the probe or network says", () => {
+    for (const h of [{}, { state: "offline", consecutiveFailures: 5 }, { state: "online", latencyMs: 9 }] as Partial<HealthSnapshot>[]) {
+      for (const browserOnline of [true, false]) {
+        const v = connectionView({ ...UNKNOWN_HEALTH, ...h }, { ...on, browserOnline, needsPairing: true });
+        expect(v.kind).toBe("pairing");
+        expect(v.label).toBe("Pair this phone");
+        expect(v.down).toBe(false);
+        expect(v.tone).toBe("idle");
+        expect(v.dot).not.toMatch(/alert|red|amber/);
+      }
+    }
+  });
+
   it("a window blocked by CORS while the gateway is up says so, in amber", () => {
     const v = connectionView({ ...UNKNOWN_HEALTH, state: "online", latencyMs: 9 }, { ...on, webview: { ok: false, at: 1, origin: "http://x" } });
     expect(v.kind).toBe("blocked");

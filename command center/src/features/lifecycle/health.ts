@@ -86,7 +86,7 @@ export function healthView(h: HealthSnapshot, webview?: WebviewReach | null): He
 // ── Calm connection status (UI redesign Phase 1, item 5) ─────────────────────
 
 /** What the small connection pill says. Never red: an outage is amber at most. */
-export type ConnectionKind = "checking" | "online" | "slow" | "reconnecting" | "cache" | "blocked";
+export type ConnectionKind = "checking" | "online" | "slow" | "reconnecting" | "cache" | "blocked" | "pairing";
 
 export interface ConnectionView {
   kind: ConnectionKind;
@@ -105,6 +105,8 @@ export interface ConnectionInputs {
   /** `navigator.onLine` (false = this device has no network at all). */
   browserOnline: boolean;
   webview?: WebviewReach | null;
+  /** This phone has no gateway address yet (`needsPairing`): nothing is probed. */
+  needsPairing?: boolean;
 }
 
 /**
@@ -113,9 +115,12 @@ export interface ConnectionInputs {
  * - One failed probe: Reconnecting (amber).
  * - Two or more failed probes, or the browser offline: Local cache when data is on screen,
  *   otherwise still Reconnecting (the probe keeps trying).
+ * - No gateway address yet (an unpaired phone): Pair this phone (nothing is probed).
  */
 export function connectionView(h: HealthSnapshot, o: ConnectionInputs): ConnectionView {
   const make = (kind: ConnectionKind, label: string, tone: ConnectionView["tone"], dot: string, title: string, down: boolean): ConnectionView => ({ kind, label, tone, dot, title, down });
+  // Not paired yet: a calm hint, never a reconnect loop against an empty address.
+  if (o.needsPairing) return make("pairing", "Pair this phone", "idle", "bg-ink-3", "No gateway address yet. Enter the desktop's gateway address and token in Settings.", false);
   const failing = h.state === "offline" || h.state === "timed_out";
   if (!o.browserOnline || (failing && h.consecutiveFailures >= RESET_AFTER)) {
     const why = !o.browserOnline ? "This device is offline" : "The PC's gateway isn't answering";

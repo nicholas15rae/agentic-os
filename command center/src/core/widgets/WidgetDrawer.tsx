@@ -7,6 +7,8 @@ export interface PromotedItem {
   buildId: string;
   title: string;
   buildTitle?: string | null;
+  /** 6.11: an object widget; the page that adds it places the tile frameless. */
+  frameless?: boolean;
 }
 
 /**

@@ -2,10 +2,26 @@ import { useLayout } from "@/core/widgets/layout-store";
 import { useToasts } from "@/features/reminders/notify";
 import { hasPromotedTile } from "./promoted";
 
-/** The dashboard tile holding this build, if any. Pure. */
-export function promotedInstanceId(pages: { items: { instanceId: string; widgetId: string; config: Record<string, unknown> }[] }[], buildId: string): string | null {
-  for (const p of pages) for (const i of p.items) if (i.widgetId === "staged-build" && i.config.buildId === buildId) return i.instanceId;
+type Pages = { items: { instanceId: string; widgetId: string; config: Record<string, unknown> }[] }[];
+
+/** The dashboard tile holding this build, if any (skipping the ids in `except`). Pure. */
+export function promotedInstanceId(pages: Pages, buildId: string, except?: ReadonlySet<string>): string | null {
+  for (const p of pages) for (const i of p.items) if (i.widgetId === "staged-build" && i.config.buildId === buildId && !except?.has(i.instanceId)) return i.instanceId;
   return null;
+}
+
+/** Every tile id on the dashboard (taken before an add, to find the tile the add made). Pure. */
+export function tileIds(pages: Pages): Set<string> {
+  return new Set(pages.flatMap((p) => p.items.map((i) => i.instanceId)));
+}
+
+/**
+ * 6.11, Add widget drawer: a promoted object widget added again lands frameless too. Only the
+ * tile this add made (not in `before`) changes; existing tiles keep the look Nic gave them.
+ */
+export function framelessNewTile(before: ReadonlySet<string>, buildId: string): void {
+  const id = promotedInstanceId(useLayout.getState().pages, buildId, before);
+  if (id) useLayout.getState().setLook(id, { frame: "frameless" });
 }
 
 /**

@@ -7,6 +7,8 @@ export interface PromotedWidget {
   /** The Play Place build it came from, when that differs from `title`. */
   buildTitle: string | null;
   promotedAt: number;
+  /** 6.11: an object widget (clock, coin...): its tiles are placed frameless. */
+  frameless: boolean;
 }
 
 /**
@@ -21,7 +23,7 @@ export function promotedWidgets(view: BuildHubView | null): PromotedWidget[] {
     .map((b) => {
       const own = b.widget_title?.trim();
       const title = own || b.envelope.title;
-      return { buildId: b.envelope.build_id, title, buildTitle: title === b.envelope.title ? null : b.envelope.title, promotedAt: b.promoted_at as number };
+      return { buildId: b.envelope.build_id, title, buildTitle: title === b.envelope.title ? null : b.envelope.title, promotedAt: b.promoted_at as number, frameless: b.frameless === true };
     })
     .sort((a, b) => b.promotedAt - a.promotedAt);
 }

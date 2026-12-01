@@ -12,7 +12,7 @@ vi.mock("@/core/widgets/layout-store", () => ({
 }));
 vi.mock("@/features/reminders/notify", () => ({ useToasts: { getState: () => ({ push: h.push }) } }));
 
-import { placePromotedTile, promotedInstanceId } from "./promote-tile";
+import { framelessNewTile, placePromotedTile, promotedInstanceId, tileIds } from "./promote-tile";
 
 beforeEach(() => {
   h.pages = [{ items: [{ instanceId: "w1", widgetId: "clock", config: {} }] }];
@@ -46,5 +46,17 @@ describe("placePromotedTile (6.11 frameless)", () => {
     placePromotedTile("b-chart", "Sales chart", true); // re-promote: the tile is already there
     expect(h.add).not.toHaveBeenCalled();
     expect(h.setLook).not.toHaveBeenCalled();
+  });
+
+  it("frames only the tile a drawer add just made", () => {
+    h.pages[0].items.push({ instanceId: "old", widgetId: "staged-build", config: { buildId: "b-clock" } });
+    const before = tileIds(h.pages);
+    expect(before.has("old") && before.has("w1")).toBe(true);
+    framelessNewTile(before, "b-clock"); // nothing new yet
+    expect(h.setLook).not.toHaveBeenCalled();
+    h.pages[0].items.push({ instanceId: "again", widgetId: "staged-build", config: { buildId: "b-clock" } });
+    framelessNewTile(before, "b-clock");
+    expect(h.setLook).toHaveBeenCalledTimes(1);
+    expect(h.setLook).toHaveBeenCalledWith("again", { frame: "frameless" });
   });
 });

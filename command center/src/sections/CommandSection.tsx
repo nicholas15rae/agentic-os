@@ -8,6 +8,7 @@ import { cc } from "@/lib/cc-api";
 import { GlassOpacitySlider } from "@/features/os/OsControls";
 import { startHub, useHub } from "@/features/buildhub/hub-store";
 import { promotedWidgets } from "@/features/buildhub/promoted";
+import { framelessNewTile, tileIds } from "@/features/buildhub/promote-tile";
 import { GENERATOR_SYSTEM, validateSpec, type CustomSpec } from "@/widgets/custom/spec";
 import { WidgetDrawer } from "@/core/widgets/WidgetDrawer";
 import { LayoutControls } from "@/core/widgets/LayoutSurface";
@@ -72,8 +73,12 @@ function WidgetTray() {
   /** Add, then say where it went when it didn't land on the page you were looking at. */
   const addAndReport = (widgetId: string, title: string, config?: Record<string, unknown>) => {
     const before = useLayout.getState().activePage;
+    const ids = tileIds(useLayout.getState().pages);
     const r: AddResult = add(widgetId, config);
     if (!r.ok) return setMsg(r.reason ?? null);
+    // 6.11: a promoted object widget added again from the drawer lands frameless, as on Promote.
+    const buildId = widgetId === "staged-build" ? config?.buildId : undefined;
+    if (typeof buildId === "string" && promoted.some((b) => b.buildId === buildId && b.frameless)) framelessNewTile(ids, buildId);
     const page = useLayout.getState().pages.find((p) => p.id === r.pageId);
     setMsg(r.created || r.pageId !== before ? `Added “${title}” on ${page?.name ?? "a new page"}.` : `Added “${title}”.`);
   };
@@ -168,7 +173,7 @@ function WidgetTray() {
       )}
       {drawer && (
         <WidgetDrawer
-          promoted={promoted.map((b) => ({ buildId: b.buildId, title: b.title, buildTitle: b.buildTitle }))}
+          promoted={promoted.map((b) => ({ buildId: b.buildId, title: b.title, buildTitle: b.buildTitle, frameless: b.frameless }))}
           onAdd={(id, title, config) => {
             addAndReport(id, title, config);
             setDrawer(false);

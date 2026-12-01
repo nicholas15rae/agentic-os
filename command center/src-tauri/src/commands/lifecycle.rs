@@ -3,7 +3,8 @@
 //!
 //! - The heartbeat runs on the async runtime (never the webview's main thread): one tiny
 //!   `GET /api/ping` every 10 s (5 s while failing), 3 s timeout, falling back to `/api/status` on
-//!   an older gateway that has no `/api/ping`. Every probe result is emitted as `gateway-health`.
+//!   an older gateway that has no `/api/ping`. Every probe result is emitted as `gateway-health`,
+//!   then handed to `gateway_supervisor`, which restarts a gateway that stays down for 60 s.
 //! - Nothing here touches audio, Spotify, TTS or the mic: it is HTTP to the gateway plus an event.
 //! - Exit: `app_exit_check` lists what a quit would interrupt mid-commit (a worker stage holding a
 //!   live lease, a Claude Code fix run, a Play Place hub file operation); the webview asks only
@@ -91,6 +92,10 @@ impl LifecycleState {
     pub fn snapshot(&self) -> HealthSnapshot {
         self.health.lock().unwrap().clone()
     }
+    /// A Master Reset / Reconnect is running (the gateway supervisor waits for it).
+    pub fn is_reconnecting(&self) -> bool {
+        self.reconnecting.load(Ordering::SeqCst)
+    }
     fn record(&self, probe: &Probe) -> HealthSnapshot {
         let mut h = self.health.lock().unwrap();
         *h = fold(&h, probe, chrono::Utc::now().timestamp_millis());
@@ -153,6 +158,8 @@ pub async fn health_loop(app: AppHandle) {
     tokio::time::sleep(Duration::from_secs(3)).await;
     loop {
         let snap = tick(&app).await;
+        // Restart a gateway that stays down (gateway_supervisor: 60 s, backoff, cap, manual stop wins).
+        super::gateway_supervisor::after_probe(&app, &snap).await;
         let wait = if snap.consecutive_failures > 0 { PING_EVERY_FAILING } else { PING_EVERY };
         tokio::time::sleep(wait).await;
     }

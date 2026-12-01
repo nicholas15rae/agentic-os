@@ -110,6 +110,22 @@ describe("ModePanelView", () => {
   });
 });
 
+describe("ModePanelView errors (calm for connectivity only)", () => {
+  it("an unreachable or timed-out gateway is one muted line, never red", () => {
+    for (const error of ["Gateway unreachable", "Gateway timed out", "TypeError: Failed to fetch"]) {
+      const html = render(props({ error }));
+      expect(html).toContain('data-gateway-notice="calm"');
+      expect(html).not.toContain("text-alert");
+    }
+  });
+  it("a real error stays visible in the alert colour", () => {
+    const html = render(props({ error: "500 Internal Server Error" }));
+    expect(html).toContain('data-gateway-notice="explicit"');
+    expect(html).toContain("text-alert");
+    expect(html).toContain("500 Internal Server Error");
+  });
+});
+
 describe("ModePanelView in Learning mode", () => {
   it("locks the dispatch dial on Solo with a tooltip; curiosity stays adjustable", () => {
     const html = render(props({ activeId: "learning", overrides: { dispatch: "auto_dispatch" }, size: { w: 3, h: 4 } }));

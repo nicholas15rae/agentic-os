@@ -1,12 +1,26 @@
 import { useState } from "react";
 import { Loader2, Power, RefreshCw } from "lucide-react";
 import { StatusDot, WidgetHeader } from "@/components/WidgetHeader";
-import { GatewayNotice } from "@/components/GatewayNotice";
+import { GatewayNotice, calmText } from "@/components/GatewayNotice";
+import { NETWORK_MESSAGE, isOfflineError } from "@/lib/gateway";
 import { cmd } from "@/lib/platform";
 import { isDesktopApp } from "@/stores/settings";
 import { useServicesHealth } from "@/features/services/use-health";
 
 const TAG: Record<string, string> = { local: "LOCAL", cloud: "CLOUD", "agentic-os": "AGENT", stt: "STT", tts: "TTS", n8n: "N8N" };
+
+/**
+ * A node row's tone. The gateway that only can't be reached right now (no answer / timed out) is
+ * calm (amber dot, muted "Reconnecting" text), never red; every real error (401 / 403, a server
+ * error, a service down) stays red. On the desktop app the gateway is local: down there is real
+ * (server.py stopped, with its Start button), so it stays red. Pure.
+ */
+export function nodeTone(s: { id: string; up: boolean; manual?: boolean; detail?: string }, desktop: boolean): "up" | "idle" | "calm" | "down" {
+  if (s.up) return "up";
+  if (s.manual) return "idle";
+  if (!desktop && s.id === "gateway" && isOfflineError(s.detail || NETWORK_MESSAGE)) return "calm";
+  return "down";
+}
 
 /** Every node is shown green only after a real probe answered (not just "configured"). */
 export default function AgentNodes() {
@@ -60,14 +74,19 @@ export default function AgentNodes() {
       )}
       {starting && !starting.startsWith("Starting") && <p className="mb-2 fs-11 text-alert">{starting}</p>}
       <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
-        {services.map((s) => (
-          <li key={s.id} title={s.detail} className="flex items-center gap-2.5 rounded-full border border-white/[0.06] bg-white/[0.02] px-3 py-1.5">
-            <span className={`size-1.5 shrink-0 rounded-full ${s.up ? "bg-teal shadow-[0_0_6px_#00e5c3]" : s.manual ? "bg-ink-3" : "bg-alert"}`} />
-            <span className="truncate font-mono fs-12.5 text-ink">{s.label}</span>
-            <span className={`truncate font-mono fs-10.5 ${s.up ? "text-ink-3" : s.manual ? "text-ink-3" : "text-alert/80"}`}>{s.up ? `${s.latencyMs}ms` : s.detail}</span>
-            <span className="label-caps ml-auto shrink-0 text-amber-soft">{TAG[s.kind] ?? s.kind.toUpperCase()}</span>
-          </li>
-        ))}
+        {services.map((s) => {
+          const tone = nodeTone(s, desktop);
+          return (
+            <li key={s.id} title={s.detail} className="flex items-center gap-2.5 rounded-full border border-white/[0.06] bg-white/[0.02] px-3 py-1.5">
+              <span className={`size-1.5 shrink-0 rounded-full ${tone === "up" ? "bg-teal shadow-[0_0_6px_#00e5c3]" : tone === "idle" ? "bg-ink-3" : tone === "calm" ? "bg-amber" : "bg-alert"}`} />
+              <span className="truncate font-mono fs-12.5 text-ink">{s.label}</span>
+              <span data-node-tone={tone} className={`truncate font-mono fs-10.5 ${tone === "down" ? "text-alert/80" : "text-ink-3"}`}>
+                {s.up ? `${s.latencyMs}ms` : tone === "calm" ? calmText(false) : s.detail}
+              </span>
+              <span className="label-caps ml-auto shrink-0 text-amber-soft">{TAG[s.kind] ?? s.kind.toUpperCase()}</span>
+            </li>
+          );
+        })}
         {!services.length && <li className="text-sm text-ink-3">{error ?? "Probing services…"}</li>}
       </ul>
     </div>

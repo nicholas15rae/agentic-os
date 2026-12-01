@@ -152,6 +152,12 @@ export interface SettingsState {
    * normal turn. Backfilled by `merge` for older installs (both on).
    */
   fastPath: { builtins: boolean; userCues: boolean };
+  /**
+   * What-happened reports (system_snapshots.py): `showOnLogin` shows an unseen report on the first
+   * screen, `tonyMessage` posts it as Tony's message, `reconnectAfterSec` = how long the gateway
+   * must have been unreachable before getting it back files a reconnect report.
+   */
+  systemReports: { showOnLogin: boolean; tonyMessage: boolean; reconnectAfterSec: number };
   /** System Map: Streamlined OS (default) or Dev X-Ray. */
   systemMapMode: SystemMapMode;
   /** System Map routing flowchart strip: expanded / collapsed; null = expand only on tall screens (≥ 900 px). */
@@ -220,6 +226,7 @@ const defaults: Omit<SettingsState, "set"> = {
   reminders: { osFallback: true },
   chat: { showAgentConversation: true },
   fastPath: { builtins: true, userCues: true },
+  systemReports: { showOnLogin: true, tonyMessage: true, reconnectAfterSec: 60 },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
   waveColors: ["#00F0FF", "#A855F7", "#FF6B4A"],

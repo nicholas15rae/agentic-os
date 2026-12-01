@@ -55,6 +55,8 @@ export interface CoinsState {
   perCoin: number;
   /** Spent from the fund so far. */
   spent: number;
+  /** Section 28.5: the mascot levels up as coins are earned (looks and a line). Off: he keeps his first look. */
+  levelUps: boolean;
   log: CoinEvent[];
 }
 
@@ -73,6 +75,7 @@ export const DEFAULT_COINS: CoinsState = {
   fundPct: 10,
   perCoin: 1,
   spent: 0,
+  levelUps: true,
   log: [],
 };
 
@@ -101,6 +104,7 @@ export function normalize(raw: unknown): CoinsState {
     fundPct: num(r.fundPct, DEFAULT_COINS.fundPct, 0, 50),
     perCoin: num(r.perCoin, DEFAULT_COINS.perCoin, 0.1, 100),
     spent: num(r.spent, 0),
+    levelUps: r.levelUps !== false,
     log: Array.isArray(r.log) ? r.log.slice(-LOG_MAX) : [],
   };
 }

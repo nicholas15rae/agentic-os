@@ -3,6 +3,7 @@ import { BellOff, EyeOff, Settings2, X } from "lucide-react";
 import { useCharacters, type CharacterPop } from "./character-store";
 import { characterById, type CharacterDef } from "./roster";
 import { DRAWINGS } from "./drawings";
+import { useMascotLook } from "@/features/coins/coins-store";
 import { bubbleSpot, placeCharacter, type Corner, type Rect } from "./logic";
 import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { resolvedFor, useAppearance } from "@/features/appearance/appearance-store";
@@ -72,6 +73,7 @@ function CharacterSprite({ def, pop, leaving }: { def: CharacterDef; pop: Charac
   const [bubble, setBubble] = useState<Rect | null>(null);
   const [menu, setMenu] = useState(false);
   const Drawing = DRAWINGS[def.id];
+  const look = useMascotLook();
 
   // Where to peek in: a spot by its edge that touches no obstacle (checked once, on arrival).
   useLayoutEffect(() => {
@@ -121,7 +123,7 @@ function CharacterSprite({ def, pop, leaving }: { def: CharacterDef; pop: Charac
           onClick={() => setMenu((v) => !v)}
           onContextMenu={(e) => (e.preventDefault(), setMenu(true))}
         >
-          <Drawing title={def.name} />
+          <Drawing title={def.name} level={def.coinLevels ? look : 0} />
         </button>
         {menu && (
           <div role="menu" aria-label={`${def.name} options`} className={`glass-chat pointer-events-auto absolute w-52 r-14 p-1.5 ${top ? "top-full mt-2" : "bottom-full mb-2"} ${right ? "right-0" : "left-0"}`}>

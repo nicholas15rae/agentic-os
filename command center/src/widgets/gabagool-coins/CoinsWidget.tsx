@@ -5,6 +5,13 @@ import type { WidgetProps } from "@/core/widgets/types";
 import { useCollection } from "@/lib/cc-api";
 import { fundBalance, unlocked } from "@/features/coins/coins";
 import { treatYourself, useCoins } from "@/features/coins/coins-store";
+import { mascotLevel } from "@/features/coins/levels";
+
+/** "Level 2 · Seasoned · 30 to the next" (Section 28.5). */
+function levelLine(lifetime: number): string {
+  const l = mascotLevel(lifetime);
+  return `Level ${l.index + 1} · ${l.name}${l.nextAt == null ? " · top level" : ` · ${l.toNext} to the next`}`;
+}
 
 /**
  * Section 28: Gabagool coins. Before they're found this is just "Gabagool coins: 0"; after, the
@@ -40,6 +47,7 @@ export default function CoinsWidget({ setBadge }: Partial<WidgetProps>) {
           <p className="flex items-center gap-1">
             <Flame size={11} className="text-amber" /> {s.streak} day{s.streak === 1 ? "" : "s"} in a row (best {s.bestStreak})
           </p>
+          {s.levelUps && <p className="text-ink-3">{levelLine(s.lifetime)}</p>}
         </div>
       </div>
       <div className="r-12 border border-white/5 p-2.5 fs-12 text-ink-2">

@@ -28,6 +28,9 @@ export function CoinsCard() {
               <input type="checkbox" checked={s.paused} onChange={(e) => set({ paused: e.target.checked })} /> Pause earning (a holiday, a hard week; nothing is lost)
             </label>
             <label className="flex items-center gap-2">
+              <input type="checkbox" checked={s.levelUps} onChange={(e) => set({ levelUps: e.target.checked })} /> Gabagool levels up as you earn (new looks and a line; spending never costs a level)
+            </label>
+            <label className="flex items-center gap-2">
               Call them
               <input className="field h-8 w-48" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== s.name && set({ name: name.trim() })} aria-label="Coin name" />
             </label>

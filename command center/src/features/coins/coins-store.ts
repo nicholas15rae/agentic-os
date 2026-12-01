@@ -10,6 +10,7 @@ import { localIso } from "@/features/finance/areas";
 import { useToasts } from "@/features/reminders/notify";
 import { characterEvent } from "@/features/characters/events";
 import { DEFAULT_COINS, KIND_LABEL, award, detectCompletion, fundBalance, isSecretPhrase, normalize, spend, type CoinsState } from "./coins";
+import { levelReached, mascotLook, type MascotLevel } from "./levels";
 
 const KV = "gabagool-coins";
 const LOCAL = "cc.gabagool-coins";
@@ -87,24 +88,30 @@ export async function noteLine(line: string): Promise<void> {
   const kind = detectCompletion(line);
   if (!kind || cur.paused) return;
   let result: ReturnType<typeof award> | null = null;
+  let level: MascotLevel | null = null;
   await useCoins.getState().update((s) => {
     result = award(s, kind, localIso(Date.now()), Date.now());
+    // Section 28.5: the mascot levels up on coins earned in all (spending never costs a level).
+    level = result.state.levelUps ? levelReached(s.lifetime, result.state.lifetime) : null;
     return result.state;
   });
   const r = result as ReturnType<typeof award> | null;
   if (!r || r.gained <= 0) return;
+  const up = level as MascotLevel | null;
   const name = r.state.name;
+  const levelNote = up ? [`Gabagool levelled up: ${up.name}`] : [];
   if (r.revealed) {
     // The teaser's moment: the mascot pops up, awards the first coins and says what they are.
-    characterEvent({ kind: "reward", text: `First ${name}! +${r.gained}` });
+    characterEvent({ kind: "reward", text: up ? up.line : `First ${name}! +${r.gained}` });
     toast(
       `+${r.gained} ${name}`,
-      `Nice: "${KIND_LABEL[kind]}". Every time you tell Tony you finished something, you earn ${name}. They unlock your "just for me" fund in Finance (a share of every payment you get). Points only, never money; nothing ever takes them away.`,
+      `Nice: "${KIND_LABEL[kind]}". Every time you tell Tony you finished something, you earn ${name}. They unlock your "just for me" fund in Finance (a share of every payment you get). Points only, never money; nothing ever takes them away.${up ? ` ${levelNote[0]}.` : ""}`,
     );
     return;
   }
-  characterEvent(r.bonuses.length ? { kind: "streak", text: `${r.bonuses[0]}!` } : { kind: "reward", text: `+${r.gained} ${name}` });
-  toast(`+${r.gained} ${name}`, [KIND_LABEL[kind], ...r.bonuses].join(" · "));
+  // A level-up is the line he says (the pop-in still follows mute, hide, frequency and quiet times).
+  characterEvent(up ? { kind: "reward", text: up.line } : r.bonuses.length ? { kind: "streak", text: `${r.bonuses[0]}!` } : { kind: "reward", text: `+${r.gained} ${name}` });
+  toast(`+${r.gained} ${name}`, [KIND_LABEL[kind], ...r.bonuses, ...levelNote].join(" · "));
 }
 
 /** The fund right now (money set aside so far, minus spent). */
@@ -144,3 +151,6 @@ export async function treatYourself(amount: number, what: string): Promise<strin
   characterEvent({ kind: "reward", text: "Treat yourself!" });
   return `Logged $${amount.toFixed(2)} (${done.coins} coins).`;
 }
+
+/** Section 28.5: the mascot's level look right now (0 = his first look; coins off, not found, or level-ups off). */
+export const useMascotLook = (): number => useCoins((x) => mascotLook(x.s));

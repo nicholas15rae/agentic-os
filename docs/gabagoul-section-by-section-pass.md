@@ -434,6 +434,10 @@ Every page should look like a finished, fixed template out of the box, but under
 
 **Before you start:** apply this as a standing rule for all future sections. For sections already built, list what's still hard-coded and fix it one section at a time. Add the rule to AGENTS.md, commit on section-pass and update STATUS.md.
 
+## App-wide rule: Director Suite stays self-contained (12-01, in AGENTS.md)
+
+Keep the Director Suite self-contained so it can ship inside a standalone Scene Reader app later. No hard-coded Gabagoul paths and no direct calls to Tony, the gateway or Mortadella inside it. Anything it needs from Gabagoul (models, storage, media, the brief assistant) goes through one small adapter layer that Gabagoul provides. New Director work (the queued "Talk it through" brief assistant) uses the adapter from the start; existing direct dependencies (the `G:i-hub\media` root, the phone's Director inbox path) move behind it when that code is next touched.
+
 ## Section 29: Signatures and ID vault in Business (NOT SENT YET)
 
 Add a Signatures and IDs area under Settings → Business, so digital copies are always one click away.

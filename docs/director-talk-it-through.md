@@ -3,6 +3,11 @@
 Status: **Queued.** Starts after the current work, and only once the Director first-screen bug fix
 (urgent pass 12-01) is tested end to end. Gemini for now, local model later.
 
+**Rule (AGENTS.md "Director Suite Rule"):** the Director Suite stays self-contained so it can ship inside a
+standalone Scene Reader later. The brief assistant (Gemini / Local), the Director's model, storage and media
+are reached only through the small adapter layer Gabagoul provides; no hard-coded Gabagoul paths and no
+direct calls to Tony, the gateway or Mortadella inside the Director code.
+
 ## Nic's spec (12-01)
 
 1. Add a "Talk it through" button on the Director's first screen. It opens a chat panel with a mic and a text box.

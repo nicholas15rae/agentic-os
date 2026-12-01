@@ -371,6 +371,15 @@ Every session that touches the Command Center UI follows this rule.
 - **Safety controls can't be hidden or removed:** the trading kill switch, Tony's stop, and send / action confirmation cards. The layout system marks them locked.
 - **Motion and GPU:** canvas / rAF loops use `frameLoop()` from `src/lib/motion.ts`; infinite CSS animations go in the `[data-motion]` pause list in `styles/index.css`.
 
+## Director Suite Rule: Self-Contained, Ships Inside Scene Reader Later
+
+The Director Suite must stay self-contained so it can ship inside a standalone Scene Reader app later.
+
+- **No hard-coded Gabagoul paths** inside the Director Suite (no `G:\ai-hub\...`, no `G:\agentic os\...`, no Gabagoul data folders). Storage roots come from the adapter.
+- **No direct calls to Tony, the gateway or Mortadella** from inside the Director Suite: no `cmd()` / gateway fetches / inbox posts / Tony dispatch / NetBird addresses in Director code.
+- **One small adapter layer, provided by Gabagoul**, is the only way in and out: models (the Director's LLM and the brief assistant), storage (project folders, manifests), media (ingest, thumbnails, renders, ComfyUI), and the brief assistant ("Gemini / Local"). The Director Suite depends on the adapter's interface only; Gabagoul supplies one implementation (desktop and phone), and a standalone Scene Reader supplies its own.
+- New Director work (e.g. the "Talk it through" brief assistant) goes through the adapter from the start. Existing direct dependencies are moved behind it when that code is next touched (known today: the media root `MEDIA_ROOT = G:\ai-hub\media` in `src-tauri/src/commands/os_core.rs`, and the phone's Director inbox path in `src/features/director/remote.ts` / `api.ts`).
+
 ## Setup Instructions for New AI Agents
 
 When you (an AI agent) are dropped into this directory for the first time:

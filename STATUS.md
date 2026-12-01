@@ -9,6 +9,11 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
 - **Upstream PR #6 secret scan** (11 commits, 402 files): no live keys, tokens or private keys. Hits were test fixtures, package-lock hashes and the old droplet's private NetBird IP (100.84.1.36, droplet destroyed). Nothing to rotate.
 - **Curator pass:** `CURATOR_REPORT.md` (every section, evidence paths); the Not started list below is rewritten from it.
 - **9 area branches merged into this branch** (444d1cb to 86ec13e, no-ff, not into main, not pushed): appearance, integrations-misc, small-sections, wallpapers-sidepanel, system-views, snapshots, learned-cues, brainstorm, trading-workspace. Conflicts only in `stores/settings.ts` (snapshots, learned-cues, trading-workspace: new defaults side by side). Each area was built, reviewed and fixed on its own branch first. What landed is in Done; what's left is in Not started. The app isn't rebuilt and the gateway isn't restarted, so none of it is live (the snapshot routes and wallpaper sync need the gateway restart).
+- **Wave 2: 4 more branches merged into this branch** (a599f7d to 9b8de92, no-ff, no conflicts, not into main, not pushed; not live until a rebuild / gateway restart):
+  - `section-pass-just-listen`: item 3b "Just listen" mode. Tony listens without answering, never answers a confirmation card, lets the kill switch through and owns the mic; "Just listening" on the orb / HUD / every voice label, a bar whose Stop is a locked safety control, a Settings card.
+  - `section-pass-never-speak`: sensitive data (card, ID, PIN, account numbers) is never spoken or sent to TTS. Same rule in Rust (`speech_guard.rs`, before ElevenLabs), the webview (`speech-guard.ts`) and the gateway (`speech_guard.py` on `/api/cc/lang/tts`), checked against one shared fixture (`src-tauri/tests/fixtures/speech_guard_cases.json`).
+  - `section-pass-agent-fence`: agents other than Tony can't `fs.read` / `fs.list` / `git.status` into cc.db, the vault, the security folder and files, chat history, scrolls, backups or trading data; new MCP servers start with no grants.
+  - `section-pass-disk-startup-report`: read-only dev-drive cleanup report (`GET /api/dev-drive/report`, monthly reminder that needs a gateway restart) and a read-only startup audit; first runs in `docs/reports/`. Nothing was removed.
 - **UI redesign Phase 1 built** on branch `ui-mobile-pass` (worktree `.claude/worktrees/ui-mobile-pass`, tip 21ff4fb; not merged anywhere, not pushed). Audit + plan: `docs/ui-redesign-phase1-plan.md`. Web side done: separate phone / desktop layouts and themes (Follow the desktop now OFF by default, one-shot Copy with Restore previous, one-time "Keep this phone's layout" notice), no compiled-in mesh IP (unpaired phone shows "Pair this phone"), PC-only gates use `isDesktopApp()`; top-left status pill on every page (tap = orb tap, long-press = Voice settings only when Tony is idle, label Mic off / Standby / Listening / Thinking at every width, carries Tony's stop); draggable / snapping / pinchable Tony bubble that can't be closed or dragged while Tony is busy, caption hides Finance / vault / ID turns; calm Online / Reconnecting / Local cache dot instead of red banners, backoff, pollers pause while down, phone log caps; tap-to-scroll zones, 44 px targets, z-index ladder (confirm cards on top); back-button logic (sub-page → section → home, "press back again to exit", or never); Settings sub-tabs (Business → Signatures and IDs). Tests: tsc clean, vitest 3,953 / 3,953; checked at 375 px and desktop in the browser pane (one overlap found and fixed).
   - **Not done, needs you:** (1) **Kill switch hidden on the phone app** below 768 px (inside `hidden md:flex` in TopBar): an existing bug against the override; fixing it means rerouting the phone's kill switch / compute mode through the gateway (a safety change), so it's parked for your OK. (2) Native Android (not written, needs an APK build): bubble over other apps (overlay service), hardware back plugin (`moveTaskToBack`). Until then the back logic uses Tauri's back event if present. (3) mic-gate / security step-up phone paths, parked. (4) New APK builds start with an empty gateway address unless `VITE_PHONE_GATEWAY_URL` is set at build time (installed phones keep theirs). (5) Phases 2-4 wait for your OK.
 
@@ -165,6 +170,10 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Section pass wave 2: "Just listen" mode (3b) | section-pass-just-listen → claude/gabagoul-section-pass-e3ade8 | 9b8de92 | No |
+| Section pass wave 2: sensitive data never spoken (Rust + webview + gateway guard, shared fixture) | section-pass-never-speak → claude/gabagoul-section-pass-e3ade8 | 4b0bd0c | No |
+| Section pass wave 2: agent fence (non-Tony agents kept out of cc.db, vault, security, trading data; new MCP servers get no grants) | section-pass-agent-fence → claude/gabagoul-section-pass-e3ade8 | a599f7d | No |
+| Section pass wave 2: dev-drive cleanup report + startup audit (read-only, reports in docs/reports/) | section-pass-disk-startup-report → claude/gabagoul-section-pass-e3ade8 | 1a5b771 | No |
 | Phone fixes: lock-screen quick launch. Two launcher entries (Tony quick 1 / 2) for the side key and back-tap, each set in Settings → Appearance → Lock-screen quick launch (Tony voice, Tony Vision, live translate, three-option picker, off; default 1 = Tony, 2 = picker; picker options and order editable). Native picker over the lock screen; the phone stays locked. Lock-screen token (gateway scope `lockscreen`: Tony turns, speech, translate only); lock-screen turns get no tools / delegation / recall on the desktop, and messages, email, calendar, Finance, vault, trading and contacts ask for the fingerprint first (phone, gateway and desktop each check). Vision shows "coming soon"; its stage-then-confirm flow is ready for Section 33. S22 setup: docs/phone-lock-screen-quick-launch.md | claude/lock-screen-quick-launch (on the phone-fixes tip 2c78073) | 66b1460 | No |
 | Tony latency: byte-stable system msg, TURN CONTEXT block | feat/language-hub | 35e30e5 | Yes (4073bd9) |
 | App crash hardening: panic.log, restarts wait for WebView2 to exit, scripts\restart-desktop-app.ps1 | feat/language-hub | 1cd5333 | Yes (4bc4e2d), pushed to origin; live since the 22:26 restart |
@@ -290,7 +299,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Session | Working on | Current step |
 |---|---|---|
-| Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
+| Section pass (claude/gabagoul-section-pass-e3ade8) | 9 area branches merged in (11-30), merge-review fixes; wave 2 (just-listen, never-speak, agent-fence, disk-startup-report) merged 11-30 23:10 | Not merged into main, not pushed; app not rebuilt, gateway not restarted. Next: Nic's go to merge into main |
 | Login, widgets, phone navigation (claude/login-widget-navigation-8ae672) | Merged into main (11-28, your go): bce147b, then Section 28 coins in the next merge; not pushed by this session | Done: Section 25 keypad, widget app icons, hold-to-switch (wheel, magnifier, haptics), page edge handle + swipes, 27.1 share, 27.2 notifications, 27.5 location reminders, 27.6 saver, Mortadella stats, camera + typed pairing code, Gabagoul rename, real map + Tony routes + phone hand-off, floating map. Next: Section 28 coins, then the Section 29 plan (wait for your OK). The S22 runs this branch's APK (8129281); the desktop app and gateway still run the code from before the merge |
 | Tony live-test fixes | All 7 fixes | Merged into main (9d37071). The "Stop Tony parroting" session is rebuilding from main 0418649 and restarting the app; it will check Tony afterwards. Pushed to origin |
 | Gabagoul functional pass (section-pass) | Merged into main (f555484) and pushed, 11-27 | Done. Open items are under Waiting on you (fortune-cookie rerun, pop-out windows, hold-to-switch, Play Place redesign, Brainstorm and Director pages). Clean |
@@ -305,6 +314,8 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
+- **Section pass wave 2 reports ready to read:** `docs/reports/startup-audit-2026-11-30.md` and `docs/reports/dev-drive-report-2026-11-30.md`. Read-only; nothing was removed. Every delete waits for your OK. The monthly dev-drive reminder starts only after a gateway restart.
+- **Stray relative `security/` folders from cargo tests** (e.g. `command center/src-tauri/security/`, untracked, never committed): tests create them because of the startup order; the fix is parked. Safe to delete by hand.
 - **S33 Tony Vision:** live on the desktop (11-29 13:05). Try it by voice; push main? Phone APK installed 13:09. TWS was launched by the gateway restart and may be waiting at its login. Merge `fix/bionic-skip-tony-on-engine`?
 - **S33 receipts:** the Finance approval tiers aren't built yet, so a receipt from Point and ask always asks first ("Log $X at Y?"), saves it unverified, and offers Undo. Keep that until the tiers land?
 - **Tony honesty (11-28):** (1) Tony's live mode is **Learning**, which runs no tools at all, so he can't check mail or calendar until you switch him (Operations / Executive). (2) Google Calendar isn't connected on this PC (Settings → Integrations), so every calendar ask says so. (4) The Gmail connector in Claude's own settings needs reconnecting (not Tony's; only used for testing). (5) Smart end of turn is on by default; if it waits too long, switch it off or try Patient mode off in Voice detection.
@@ -439,6 +450,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| claude/gabagoul-section-pass-e3ade8 after wave 2 (9b8de92) | tsc clean; vitest 4,074/4,074 (325 files); pytest run_all 2,118 OK, 1 skip (99 modules); cargo lib 1,814 pass, 0 fail, 41 ignored. Per merge: agent-fence cargo mcp/os_core/agents/spotify 421 + vitest 692; disk-startup-report pytest 30; never-speak pytest 7, vitest 878, cargo speech_guard/elevenlabs/voice 63; just-listen vitest 1,089 | 11-30 23:14 |
 | claude/gabagoul-section-pass-e3ade8 after all 9 area merges (86ec13e) | tsc clean; vitest 4,002/4,002 (321 files); cargo `taskworker::quality::tests::a_click_probe_works_on_an_svg_shape` failed once in a full parallel run (real-browser timing under load) and passes alone (1/1, 2 s) | 11-30 22:15 |
 | Area branches, after their review fixes (before merging) | appearance: tsc clean, vitest 180 + 4 new. integrations-misc: vitest 69 + 216, cargo frameless 2, memory 11, trips 16 (taskworker::quality 2 real-browser load flakes, 70/70 at 2 threads). small-sections: vitest 55 + 35. wallpapers-sidepanel: pytest test_wallpapers_sync 16, vitest 43. system-views: vitest 420. snapshots: pytest test_system_snapshots 24, vitest 19. learned-cues: vitest 129. brainstorm: vitest 113, cargo brainstorm_memory 4. trading-workspace: vitest 113, test_trading_* 749 OK. tsc clean on every branch | 11-30 |
 | Section 29 step 5 phone (claude/login-widget-navigation-8ae672) | tsc clean; vitest 3,680/3,680; security pytest 17/17; cargo lib 1,780 pass, 2 known CRLF (allm, buildhub); Android target `cargo check` clean; APK build OK (Kotlin compiled) and `adb install -r` Success on the S22 | 11-29 12:02 |
@@ -530,20 +542,21 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-11-30 22:46 by `python scripts/update_status.py`._
+_Refreshed 2026-11-30 23:14 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `claude/gabagoul-section-pass-e3ade8` | 106 | `9b8de92` 2026-11-30 Merge section-pass-just-listen (section pass wave 2) into claude/ga... | 2 files |
+| `section-pass-puzzle-factory` | 87 | `32a4729` 2026-11-30 feat(puzzle): docs/puzzle-factory.md (spec format, queue, fence, gu... | 1 files |
+| `section-pass-never-speak` | 89 | `b87a47b` 2026-11-30 feat(gateway): sensitive data never spoken on /api/cc/lang/tts | no worktree |
+| `section-pass-agent-fence` | 87 | `9b46dd6` 2026-11-30 feat(mcp): new MCP servers default to no grants instead of every agent | no worktree |
 | `ui-mobile-pass` | 40 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | clean |
 | `ui-p1/topbar` | 40 | `21ff4fb` 2026-11-30 fix(ui-p1): phone top bar: compact connection dot, the status pill ... | no worktree |
 | `section-pass-just-listen` | 89 | `9d94a34` 2026-11-30 feat(voice): just listen never answers a card, lets the kill switch... | no worktree |
-| `section-pass-agent-fence` | 86 | `af8441c` 2026-11-30 feat(mcp): fence the live security dir, security files by name, cha... | 5 files |
 | `ui-p1/fix` | 39 | `171e936` 2026-11-30 fix(ui-p1): record why MobileHud keeps isTauri (no display-only ite... | no worktree |
 | `section-pass-disk-startup-report` | 88 | `262668d` 2026-11-30 feat(startup): classify on name before summary; list start-command-... | no worktree |
-| `section-pass-never-speak` | 86 | `70673c1` 2026-11-30 feat(voice): sensitive data never spoken (webview speech guard) | 7 files |
-| `claude/gabagoul-section-pass-e3ade8` | 84 | `65562f2` 2026-11-30 fix(merge): STATUS.md records the 9 section-pass merges and their t... | 3 files |
 | `section-pass-integrations-misc` | 16 | `db8bdfb` 2026-11-30 feat(maps): trips resolve calendar locations that name a saved plac... | no worktree |
 | `ui-p1/u4` | 10 | `7361454` 2026-11-30 feat(ui-p1): Settings sub-tabs (nothing buried), back-button settin... | no worktree |
 | `ui-p1/u3` | 10 | `b3bdfe1` 2026-11-30 feat(ui-p1): poller gating and memory caps (pipeline mirror, thread... | no worktree |

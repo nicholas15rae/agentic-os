@@ -188,6 +188,13 @@ fn any_verified_ledger(cfg: &OsConfig) -> bool {
     std::fs::read_dir(vault_dir(cfg)).into_iter().flatten().flatten().any(|e| load_ledger(cfg, &e.file_name().to_string_lossy()).is_ok_and(|l| l.verified))
 }
 
+/// 16.5: was a harvest verified before? (`lastVerifiedHarvestAt` set, or a verified Memory Book
+/// in the vault). `lifecycle_run` reads it BEFORE this run's harvest writes its own ledger, so
+/// the first verified harvest never flushes or prunes.
+fn prior_verified(cfg: &OsConfig) -> bool {
+    cfg.memory.last_verified_harvest_at > 0 || any_verified_ledger(cfg)
+}
+
 fn valid_month(m: &str) -> bool {
     m.len() == 7 && m.as_bytes()[4] == b'-' && m[..4].chars().all(|c| c.is_ascii_digit()) && m[5..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n))
 }
@@ -675,10 +682,7 @@ pub async fn lifecycle_run(app: &tauri::AppHandle, period: &hygiene::Period, sch
     let bridge = app.state::<BridgeState>();
     let _g = hygiene::begin_harvest()?;
     // 16.5: was a harvest verified BEFORE this run? (read before this run writes its own ledger)
-    let prior_verified = {
-        let cfg = os.snapshot();
-        cfg.memory.last_verified_harvest_at > 0 || any_verified_ledger(&cfg)
-    };
+    let prior_verified = prior_verified(&os.snapshot());
     let res = harvest_period(&state, &os, &bridge, period, Some(app.clone())).await;
     let plan = {
         let cfg = os.snapshot();
@@ -1030,6 +1034,36 @@ mod tests {
         cfg.memory.vault_dir = base.to_string_lossy().into_owned();
         assert!(save_ledger(&cfg, &l).is_ok());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn prior_verified_needs_a_verified_harvest_before_this_run() {
+        let base = std::env::temp_dir().join(format!("aos-prior-verified-{}-{}", std::process::id(), os_core::now_secs()));
+        let mut cfg = OsConfig::default();
+        cfg.memory.vault_dir = base.to_string_lossy().into_owned();
+        cfg.memory.last_verified_harvest_at = 0;
+        // No vault, no ledger.
+        assert!(!prior_verified(&cfg));
+        // An unverified ledger doesn't count.
+        save_ledger(&cfg, &LedgerEntry { month: "2026-10".into(), verified: false, ..Default::default() }).unwrap();
+        assert!(!prior_verified(&cfg));
+        // A verified one does.
+        save_ledger(&cfg, &LedgerEntry { month: "2026-11".into(), verified: true, ..Default::default() }).unwrap();
+        assert!(prior_verified(&cfg));
+        let _ = std::fs::remove_dir_all(&base);
+        // So does a stamped lastVerifiedHarvestAt with an empty vault.
+        cfg.memory.last_verified_harvest_at = 1;
+        assert!(prior_verified(&cfg));
+    }
+
+    #[test]
+    fn lifecycle_run_reads_prior_verified_before_it_harvests() {
+        // Read after harvest_period, this run's own verified ledger would let the FIRST harvest flush.
+        let src = include_str!("memory.rs");
+        let body = &src[src.find("pub async fn lifecycle_run(").unwrap()..];
+        let check = body.find("prior_verified(&os.snapshot())").expect("lifecycle_run computes prior_verified");
+        let harvest = body.find("harvest_period(&state").expect("lifecycle_run harvests");
+        assert!(check < harvest, "prior_verified must be read before harvest_period");
     }
 
     #[test]

@@ -47,6 +47,10 @@ import { isOverLock, startQuickWatch, useQuick } from "@/features/quick/quick-st
 import { QuickMode } from "@/features/quick/QuickMode";
 import { useQuickLaunch } from "@/features/quick/useQuickLaunch";
 import { installAppBack } from "@/lib/android-back-live";
+import { CoinClaimCard } from "@/features/coins/CoinClaimCard";
+import { startCoinsWatch } from "@/features/coins/coins-store";
+import { startGymWatch } from "@/features/coins/gym-runtime";
+import { installCoinsWrapUp } from "@/features/coins/wrap-up";
 
 // Heavier tabs load on demand.
 const SECTION_VIEWS: Record<Section, React.LazyExoticComponent<() => React.JSX.Element> | (() => React.JSX.Element)> = {
@@ -111,11 +115,14 @@ function HudApp() {
   // The HUD clock chip's temperature (decision 35). No WeatherCanvas here: particles stay off on the phone (decision 36).
   useWeatherRefresh();
   useCueScheduler();
+  // Section 28 coins: the gateway's payouts and claim cards reach this screen too.
+  useEffect(startCoinsWatch, []);
   return (
     <>
       <Suspense fallback={<div className="grid h-dvh place-items-center bg-black font-mono text-xs text-ink-3">loading…</div>}>
         <MobileHud />
       </Suspense>
+      <CoinClaimCard />
       <ConfirmCard />
       <Toasts />
     </>
@@ -163,6 +170,11 @@ function MainApp() {
   useEffect(() => installCharacterEvents({ toasts: useToasts, voiceState: () => useVoice.getState().state, section: () => useNav.getState().section }), []);
   // Section 15.5: Tony offers the daily five minutes of language practice (once a day, snoozable, off in Learn).
   useEffect(() => installDailyOffer(), []);
+  // Section 28 coins (fix pass 12-01): payouts from the gateway (toasts, claim cards), and on the
+  // phone the gym check-in (geofence + the check-in notification) and the optional nightly wrap-up.
+  useEffect(startCoinsWatch, []);
+  useEffect(() => (isAndroidApp() ? startGymWatch() : undefined), []);
+  useEffect(() => (isAndroidApp() ? installCoinsWrapUp() : undefined), []);
   return (
     <>
       <WallpaperSlideshow />
@@ -186,6 +198,7 @@ function MainApp() {
       <FloatingMap />
       <CharacterLayer />
       <SystemReportNotice />
+      <CoinClaimCard />
       <ConfirmCard />
       <Toasts />
     </>

@@ -64,8 +64,16 @@ export const cc = {
       lastBackup: BackupInfo | null;
     }>("/api/cc/health", { timeoutMs: 6000 }),
   list: <T>(c: Collection, since = 0) => gateway<{ items: Item<T>[]; now: number }>(`/api/cc/c/${c}?since=${since}`),
-  create: <T>(c: Collection, data: Partial<T> & { id?: string }) => gateway<Item<T>>(`/api/cc/c/${c}`, { method: "POST", ...json(data) }),
-  update: <T>(c: Collection, id: string, patch: Partial<T>) => gateway<Item<T>>(`/api/cc/c/${c}/${id}`, { method: "PATCH", ...json(patch) }),
+  create: <T>(c: Collection, data: Partial<T> & { id?: string }) => gateway<Item<T>>(`/api/cc/c/${c}`, { method: "POST", ...json(data) }).then(coinSourceWrote(c)),
+  update: <T>(c: Collection, id: string, patch: Partial<T>) => gateway<Item<T>>(`/api/cc/c/${c}/${id}`, { method: "PATCH", ...json(patch) }).then(coinSourceWrote(c)),
+  /** Section 28 coins (the gateway owns the ledger: coins_api.py). */
+  coins: () => gateway<CoinsSnapshot>("/api/cc/coins", { timeoutMs: 8000 }),
+  coinsAward: (action: string, opts: { evidence?: string; note?: string; source?: "chat" | "wrapup" | "app" } = {}) =>
+    gateway<CoinOutcome>("/api/cc/coins/award", { method: "POST", ...json({ action, ...opts }) }),
+  coinsClaim: (id: string, yes: boolean) => gateway<CoinOutcome>(`/api/cc/coins/claims/${id}`, { method: "POST", ...json({ yes }) }),
+  coinsGym: (source: "geofence" | "notification", minutes = 0, startedAt = 0) => gateway<CoinOutcome>("/api/cc/coins/gym", { method: "POST", ...json({ source, minutes, startedAt }) }),
+  coinsSpend: (amount: number, what: string) => gateway<{ ok: boolean; coins: number; state: unknown }>("/api/cc/coins/spend", { method: "POST", ...json({ amount, what }) }),
+  coinsDiscover: () => gateway<{ state: unknown }>("/api/cc/coins/discover", { method: "POST" }),
   remove: (c: Collection, id: string) => gateway<{ ok: boolean }>(`/api/cc/c/${c}/${id}`, { method: "DELETE" }),
   kvGet: <T>(key: string) => gateway<{ value: T | null }>(`/api/cc/kv/${key}`),
   kvSet: (key: string, value: unknown) => gateway(`/api/cc/kv/${key}`, { method: "PUT", ...json({ value }) }),
@@ -113,7 +121,51 @@ export const cc = {
   },
 };
 
-type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
+/** A claim card: something the app can't see, paid only on Nic's yes (coins_api `award`). */
+export interface CoinClaim {
+  id: string;
+  kind: string;
+  label: string;
+  note: string;
+  source: string;
+  status: string;
+  created: number;
+}
+
+/** What one award / claim answer / gym check-in did. */
+export interface CoinOutcome {
+  status: "paid" | "duplicate" | "capped" | "off" | "needs_confirm" | "declined" | "closed" | "too_short";
+  gained: number;
+  kind?: string;
+  label?: string;
+  bonuses?: string[];
+  revealed?: boolean;
+  balance?: number;
+  lifetime?: number;
+  claim?: CoinClaim;
+  why?: string;
+  coins?: number;
+}
+
+export interface CoinsSnapshot {
+  state: unknown;
+  today: { day: string; paid: { kind: string; label: string; coins: number; source: string; at: number }[]; balance: number; enabled: boolean };
+  claims: CoinClaim[];
+  actions: { id: string; label: string; coins: number; cap: number; verifiable: boolean }[];
+}
+
+/** The collections whose writes can pay coins (coins_api.on_write). */
+const COIN_SOURCES: ReadonlySet<string> = new Set(["receipts", "projects", "invoices", "ideas"]);
+
+/** After a write that may have paid coins, tell the coins store to look (it toasts what's new). */
+function coinSourceWrote(c: Collection) {
+  return <T>(saved: T): T => {
+    if (COIN_SOURCES.has(c) && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("cc:coin-source", { detail: c }));
+    return saved;
+  };
+}
+
+type DeepPartial<T> ={ [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
 
 export interface CcConfig {
   llm: { baseUrl: string; model: string; visionModel: string; embeddingModel: string; timeoutSecs: number };

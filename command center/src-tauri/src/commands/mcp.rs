@@ -538,7 +538,9 @@ const BROWSER_READ_TOOLS: [&str; 14] = [
 
 /// Whether the model's router may be offered `name`. `tony`: Tony's own turn.
 pub(crate) fn offered_to_router(name: &str, tony: bool) -> bool {
-    if name == TONY_SET_MODE {
+    // Tony's own built-ins: local and allowlisted (`tony.award_coins` names an action, never an
+    // amount, and anything the app can't check waits for Nic's yes on a card).
+    if name == TONY_SET_MODE || name == super::coins_tool::TOOL {
         return tony;
     }
     if name.starts_with("spotify.") {
@@ -612,7 +614,7 @@ fn role_refusal_with(cfg: &os_core::OsConfig, name: &str, agent: &str, grants: b
         return Some(e);
     }
     let ungranted = |a: &str, who: &str| -> Option<String> {
-        if !grants || name == "skills.read" || name == TONY_SET_MODE {
+        if !grants || name == "skills.read" || name == TONY_SET_MODE || name == super::coins_tool::TOOL {
             return None;
         }
         let sid = server_of_tool(name);
@@ -629,6 +631,9 @@ fn role_refusal_with(cfg: &os_core::OsConfig, name: &str, agent: &str, grants: b
     }
     if name == TONY_SET_MODE {
         return Some(format!("{ROLE_PREFIX}{agent} — only Tony switches Tony's mode"));
+    }
+    if name == super::coins_tool::TOOL {
+        return Some(format!("{ROLE_PREFIX}{agent} — only Tony gives Gabagool coins"));
     }
     let a = agent.trim().to_ascii_lowercase();
     let Some(policy) = super::roles::policy_for(&a) else {
@@ -1033,6 +1038,8 @@ pub(crate) fn assemble_tools(cfg: &OsConfig, agent: &str, listed: Vec<ToolInfo>)
     }
     if is_tony {
         all.push(t("tony", TONY_SET_MODE, "Switch your own work mode when the user asks for a different way of working (\"act like my coach\" → coach, \"high-level strategy\" → executive, \"let's just chat\" → surface). mode: surface|builder|operations|coach|brainstorm|executive|development|learning.", &["mode"]));
+        // Fix pass 12-01: coins only through this call (a constant description: the TOOLS line, not the system message).
+        all.push(t("tony", super::coins_tool::TOOL, super::coins_tool::DESCRIPTION, &["action", "evidence?", "note?"]));
     }
     let mut all = role_filter(all, agent);
     // Finance's read tool is never even offered to an agent that would be refused it.
@@ -1575,6 +1582,13 @@ async fn call_tool_from(state: &DispatchState, os: &OsState, bridge: &BridgeStat
     if name == TONY_SET_MODE {
         let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("");
         let r = super::modes::set_mode_by_tool(os, mode);
+        trace_tool(state, os, name, 0, r.as_ref().err().map(String::as_str));
+        return r;
+    }
+    // Gabagool coins: an action of the fixed table, to the gateway that owns the ledger. No MCP
+    // card: a claim the app can't check becomes Nic's own confirm card there.
+    if name == super::coins_tool::TOOL {
+        let r = super::coins_tool::award(state, &cfg, args).await;
         trace_tool(state, os, name, 0, r.as_ref().err().map(String::as_str));
         return r;
     }
@@ -3826,9 +3840,13 @@ mod tests {
         cfg.switchboard.frozen_tools = vec!["spotify".into()];
         cfg.mcps.iter_mut().find(|m| m.id == "weather").unwrap().enabled = false;
         assert_eq!(ids_in(&cfg, &eff("brainstorm"), "general"), ["time", "knowledge-graph", "brave-search", "gmail", "maps", "calendar", "finance", "vault", "vision", "system", "whatsapp"]);
-        // Synthetic tools: the mode switch is always Tony's; skills.read follows skill grants.
+        // Synthetic tools: the mode switch and the coins award are always Tony's; skills.read follows skill grants.
         let set = assemble_tools(&cfg, "general", vec![]);
-        assert_eq!(set.all.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [TONY_SET_MODE]);
+        assert_eq!(set.all.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [TONY_SET_MODE, super::super::coins_tool::TOOL]);
+        assert_eq!(set.offered.len(), 2, "both are offered to Tony's router");
+        assert!(assemble_tools(&cfg, "coder", vec![]).all.iter().all(|t| t.name != super::super::coins_tool::TOOL), "never a sub-agent's");
+        assert!(role_refusal(&cfg, super::super::coins_tool::TOOL, "coder").is_some());
+        assert!(role_refusal(&cfg, super::super::coins_tool::TOOL, "general").is_none());
         assert!(set.all[0].description.contains("surface|builder|operations|coach|brainstorm|executive|development|learning"));
     }
 

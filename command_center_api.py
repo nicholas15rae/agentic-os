@@ -1365,7 +1365,17 @@ def create_item(collection: str, data: dict):
             (item_id, collection, json.dumps(body), now, now),
         )
     _upsert_vault_text(item_id, collection, body, False)
+    _coins_after_write(collection, item_id, None, body)
     return {**body, "id": item_id, "_created": now, "_updated": now, "_deleted": False}
+
+
+def _coins_after_write(collection: str, item_id: str, before: Optional[dict], after: dict) -> None:
+    """Section 28 (fix pass 12-01): a receipt logged, an estimate or invoice sent, a to-do ticked
+    done pays Gabagool coins once (coins_api.on_write; never raises, never changes the write)."""
+    if collection in ("receipts", "projects", "invoices", "ideas"):
+        import coins_api
+
+        coins_api.on_write(collection, item_id, before, after)
 
 
 @router.patch("/c/{collection}/{item_id}")
@@ -1378,10 +1388,12 @@ def update_item(collection: str, item_id: str, patch: dict):
         r = c.execute("SELECT * FROM items WHERE id=? AND collection=?", (item_id, collection)).fetchone()
         if not r:
             raise HTTPException(404, "Not found")
-        merged = _validated(collection, {**json.loads(r["data"]), **_clean(patch)})
+        before = json.loads(r["data"])
+        merged = _validated(collection, {**before, **_clean(patch)})
         now = time.time()
         c.execute("UPDATE items SET data=?, updated=?, deleted=0 WHERE id=?", (json.dumps(merged), now, item_id))
     _upsert_vault_text(item_id, collection, merged, False)
+    _coins_after_write(collection, item_id, before, merged)
     return {**merged, "id": item_id, "_created": r["created"], "_updated": now, "_deleted": False}
 
 
@@ -1517,8 +1529,79 @@ def put_kv(key: str, body: dict):
         raise HTTPException(400, "Bad key")
     if len(json.dumps(body)) > 256 * 1024:
         raise HTTPException(413, "Too large")
+    if key == "gabagool-coins":
+        # The coin ledger is the gateway's (coins_api): a client changes settings only, never a balance.
+        import coins_api
+
+        coins_api.put_settings(body.get("value"))
+        return {"ok": True}
     kv_set(key, body.get("value"))
     return {"ok": True}
+
+
+# ── Gabagool coins (Section 28; fix pass 12-01 item 5): the ledger's only writer is coins_api ──
+
+@router.get("/coins")
+def coins_get():
+    """The ledger, today's payouts, open claim cards and the fixed action table."""
+    import coins_api
+
+    return {"state": coins_api.state(), "today": coins_api.today_summary(), "claims": coins_api.pending_claims(), "actions": coins_api.actions_table()}
+
+
+@router.post("/coins/award")
+def coins_award(body: dict):
+    """{action, evidence?, note?, source?}: one action of the fixed table (never an amount). Pays
+    with checked evidence; otherwise raises a claim card for Nic (status needs_confirm)."""
+    import coins_api
+
+    try:
+        return coins_api.award(str(body.get("action") or ""), str(body.get("evidence") or ""), str(body.get("note") or ""), str(body.get("source") or "app"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/coins/claims/{claim_id}")
+def coins_claim_answer(claim_id: str, body: dict):
+    """Nic's yes / no on a claim card."""
+    import coins_api
+
+    if not re.fullmatch(r"[0-9a-f]{32}", claim_id):
+        raise HTTPException(400, "Bad claim id")
+    try:
+        return coins_api.answer_claim(claim_id, body.get("yes") is True)
+    except KeyError:
+        raise HTTPException(404, "No such claim")
+
+
+@router.post("/coins/gym")
+def coins_gym(body: dict):
+    """The phone's gym check-in: {source: geofence|notification, minutes?, startedAt?}. Once a day."""
+    import coins_api
+
+    try:
+        return coins_api.gym_visit(str(body.get("source") or ""), float(body.get("minutes") or 0), float(body.get("startedAt") or 0))
+    except (TypeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/coins/spend")
+def coins_spend(body: dict):
+    """Spend part of the just-for-me fund: {amount, what}. The app logs the Personal expense."""
+    import coins_api
+
+    try:
+        return coins_api.spend(float(body.get("amount") or 0), str(body.get("what") or ""))
+    except (TypeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/coins/discover")
+def coins_discover():
+    """The Easter egg was found (the secret phrase, Gabagool mode)."""
+    import coins_api
+
+    return {"state": coins_api.discover()}
 
 
 # ── business profiles (Settings → Business; invoices print from these) ───────

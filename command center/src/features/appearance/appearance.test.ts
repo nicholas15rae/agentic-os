@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { BUILTIN_THEMES, DEFAULT_TOKENS, STYLE_KIT_DEFAULTS, contrast, resolveTokens, sanitizePatch, styleKitVars, tokensToCss } from "./theme";
+import { ACCENT_CSS_VARS, BUILTIN_THEMES, DEFAULT_TOKENS, STYLE_KIT_DEFAULTS, contrast, resolveTokens, sanitizePatch, styleKitVars, textShadowCss, tokensToCss } from "./theme";
 import { diffFromDefault, resolvedFor, sanitizeAppearance, useAppearance } from "./appearance-store";
 import { applyUiFile, buildUiFile, parseUiFile } from "./ui-file";
 import { useLayout } from "@/core/widgets/layout-store";
@@ -72,6 +72,37 @@ describe("design tokens", () => {
     // Outline cards show the background: dark text on a light background is fine there.
     const outline = resolveTokens({ cardStyle: "outline", canvas: "#f5f5f5", ink: "#111111" });
     expect(outline.ink).toBe("#111111");
+  });
+
+  it("Section 23.1 / 23.3: text weight, shadow and scrollbar default to the shipped look and stay in range", () => {
+    const v = tokensToCss(DEFAULT_TOKENS);
+    expect([v["--cc-font-weight"], v["--cc-text-shadow"], v["--cc-scrollbar"]]).toEqual(["400", "none", "12px"]);
+    for (const k of ["--cc-font-weight", "--cc-text-shadow", "--cc-scrollbar"]) expect(css).toContain(`${k}: ${v[k]};`);
+    expect(sanitizePatch({ fontWeight: 900, textShadow: -1, scrollbar: 2 })).toEqual({ fontWeight: 700, textShadow: 0, scrollbar: 6 });
+    expect(textShadowCss(0)).toBe("none");
+    expect(textShadowCss(1)).toBe("0 1px 2px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.55)");
+    expect(tokensToCss(resolveTokens({ scrollbar: 16 }))["--cc-scrollbar"]).toBe("16px");
+  });
+
+  it("Section 23.3: the scrollbar follows the token, keeps the 40px thumb, and Chromium keeps the ::-webkit rules", () => {
+    expect(css).toMatch(/::-webkit-scrollbar \{ width: var\(--cc-scrollbar, 12px\); height: var\(--cc-scrollbar, 12px\); \}/);
+    expect(css).toMatch(/::-webkit-scrollbar-thumb \{[^}]*min-height: 40px;/);
+    // scrollbar-color on every element would switch Chromium 121+ to the standard (unsized) scrollbar.
+    const standard = css.indexOf("scrollbar-color:");
+    expect(css.lastIndexOf("@supports not selector(::-webkit-scrollbar)", standard)).toBeGreaterThan(-1);
+  });
+
+  it("Section 23.2: the accent presets are built-in themes and every accent variable is a token output", () => {
+    const names = BUILTIN_THEMES.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["Stitch default", "Teal / amber"]));
+    for (const id of ["stitch", "teal-amber"]) {
+      const t = BUILTIN_THEMES.find((x) => x.id === id)!;
+      // Readable on the cards as written: resolveTokens never had to fall back.
+      expect(resolveTokens(t.tokens)).toMatchObject(t.tokens);
+    }
+    const vars = tokensToCss(resolveTokens(BUILTIN_THEMES.find((x) => x.id === "stitch")!.tokens));
+    for (const name of Object.values(ACCENT_CSS_VARS)) expect(vars[name]).toBeTruthy();
+    expect(vars["--color-amber"]).toBe("#a855f7");
   });
 
   it("inherited names in an import are dropped, not fatal", () => {

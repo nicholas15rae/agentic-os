@@ -85,7 +85,8 @@ function ThemesCard() {
   const [name, setName] = useState("");
   const all = allThemes({ themes });
   return (
-    <Card title="Themes" hint="Applying a theme sets your app-wide changes aside (Undo brings them back). Save the current look as a theme to keep it.">
+    <Card title="Themes" hint="Applying a theme sets your app-wide changes aside (Undo brings them back). Stitch default and Teal / amber swap the accent colours every widget, chart and status pill uses. Save the current look as a theme to keep it.">
+
       <div className="flex flex-wrap gap-2">
         {all.map((t) => (
           <div key={t.id} className={`flex items-center gap-1 r-12 border px-2 py-1 ${t.id === active ? "border-teal/60 bg-teal/10" : "border-white/10"}`}>
@@ -155,9 +156,12 @@ const SLIDERS: [TokenKey, string, number, (v: number) => string][] = [
   ["radius", "Corner radius", 1, (v) => `${v} px`],
   ["shadow", "Shadow depth", 0.1, (v) => `${Math.round(v * 100)} %`],
   ["fontScale", "Text size", 0.05, (v) => `${Math.round(v * 100)} %`],
+  ["fontWeight", "Text weight (bold)", 50, (v) => (v === 400 ? "Regular" : v < 400 ? `Light ${v}` : `Bold ${v}`)],
+  ["textShadow", "Text shadow", 0.05, (v) => (v ? `${Math.round(v * 100)} %` : "None")],
   ["density", "Spacing", 0.05, (v) => `${Math.round(v * 100)} %`],
   ["iconStroke", "Icon line weight", 0.25, (v) => v.toFixed(2)],
 ];
+const SCROLL_SLIDER: [TokenKey, string, number, (v: number) => string] = ["scrollbar", "Scrollbar size", 1, (v) => `${v} px`];
 const CHOICES: [TokenKey, string, Record<string, string>][] = [
   ["cardStyle", "Card style", { glass: "Glass", solid: "Solid", outline: "Outline" }],
   ["font", "Font", { jakarta: "Jakarta", system: "System", rounded: "Rounded", serif: "Serif", mono: "Mono" }],
@@ -198,8 +202,9 @@ function TokenEditor({ page }: { page: string | null }) {
         {CHOICES.slice(1, 2).map(([k, label, opts]) => row(k, label, <Segments k={k} opts={opts} value={tokens[k] as string} page={page} label={label} />))}
         {SLIDERS.slice(6).map(([k, label, step, fmt]) => row(k, label, <Slider k={k} step={step} fmt={fmt} value={tokens[k] as number} page={page} label={label} />))}
       </Group>
-      <Group title="Widgets and motion">
+      <Group title="Widgets, scrollbars and motion">
         {CHOICES.slice(2).map(([k, label, opts]) => row(k, label, <Segments k={k} opts={opts} value={tokens[k] as string} page={page} label={label} />))}
+        {[SCROLL_SLIDER].map(([k, label, step, fmt]) => row(k, label, <Slider k={k} step={step} fmt={fmt} value={tokens[k] as number} page={page} label={label} />))}
       </Group>
     </div>
   );
@@ -250,7 +255,7 @@ function Preview({ page }: { page: string | null }) {
   }, [t]);
   const tokens = JSON.parse(t) as ThemeTokens;
   return (
-    <div ref={box} className="space-y-3 r-18 p-3" style={{ background: tokens.canvas, fontFamily: "var(--font-sans)", color: "var(--color-ink)" }} aria-label="Live preview">
+    <div ref={box} className="space-y-3 r-18 p-3" style={{ background: tokens.canvas, fontFamily: "var(--font-sans)", color: "var(--color-ink)", fontWeight: "var(--cc-font-weight)", textShadow: "var(--cc-text-shadow)" }} aria-label="Live preview">
       <p className="label-caps text-ink-3">Live preview{page ? ` · ${SECTIONS.find((s) => s.id === page)?.label}` : ""}</p>
       <div className="glass r-20 p-4">
         <div className="flex items-center gap-2">
@@ -269,6 +274,11 @@ function Preview({ page }: { page: string | null }) {
       <div className="flex gap-2">
         <div className="well flex-1 r-14 p-2 fs-12 text-ink-2">Recessed tray</div>
         <div className="glass-thin flex-1 r-14 p-2 fs-12 text-teal">Top-bar glass</div>
+      </div>
+      <div className="well h-16 overflow-y-auto r-14 p-2 fs-11 text-ink-2" aria-label="Scrollbar preview" tabIndex={0}>
+        {["A list long enough to scroll,", "so the scrollbar size shows here.", "Drag it or use the wheel.", "Its thumb is never shorter", "than 40 px."].map((l) => (
+          <p key={l}>{l}</p>
+        ))}
       </div>
       {tokens.motion !== "full" && <p className="fs-11 text-ink-3">Motion: {tokens.motion === "off" ? "off (loops stopped)" : "reduced"}.</p>}
       {JSON.stringify(tokens) === JSON.stringify(DEFAULT_TOKENS) && <p className="fs-11 text-ink-3">All defaults.</p>}

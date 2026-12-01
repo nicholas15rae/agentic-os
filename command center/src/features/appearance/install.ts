@@ -34,4 +34,12 @@ export function applyTokens(el: HTMLElement, t: ThemeTokens): void {
   if (t.iconStroke === DEFAULT_TOKENS.iconStroke) delete d.iconStroke;
   else d.iconStroke = String(t.iconStroke);
   d.cardStyle = t.cardStyle;
+  // Section 23.3: Firefox has only thin / auto; anything under 10 px reads as thin there.
+  if (t.scrollbar < 10) d.scrollbar = "thin";
+  else delete d.scrollbar;
+  // Section 23.1: body text weight / shadow only apply once changed (styles/index.css).
+  if (t.fontWeight === DEFAULT_TOKENS.fontWeight) delete d.textWeight;
+  else d.textWeight = String(t.fontWeight);
+  if (t.textShadow > 0) d.textShadow = String(t.textShadow);
+  else delete d.textShadow;
 }

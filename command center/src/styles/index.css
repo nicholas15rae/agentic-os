@@ -87,6 +87,9 @@
     --cc-radius-scale: 1;
     --cc-font-scale: 1;
     --cc-icon-stroke: 2;
+    --cc-font-weight: 400;
+    --cc-text-shadow: none;
+    --cc-scrollbar: 12px;
   }
   html, body, #root { height: 100%; }
   /* Canvas colour on <html> only: a <body> background would paint over the -z-10 wallpaper. */
@@ -99,14 +102,27 @@
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }
+  /* Section 23.1: Appearance → Text weight / Text shadow. Only set when changed (install.ts marks
+     <html>), so the shipped look is untouched; text with its own weight or shadow keeps it. */
+  :root[data-text-weight] body { font-weight: var(--cc-font-weight); }
+  :root[data-text-shadow] body { text-shadow: var(--cc-text-shadow); }
   ::selection { background: color-mix(in oklab, var(--color-amber) 40%, transparent); }
   :focus-visible { outline: 2px solid var(--color-teal); outline-offset: 2px; }
-  /* Section pass: wider, easier to grab (both directions); WebView2 / Chromium use the ::-webkit rules. */
-  * { scrollbar-width: auto; scrollbar-color: #3a4256 transparent; }
-  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  /*
+   * Section pass: wider, easier to grab (both directions). Section 23.3: the thickness is the
+   * Appearance → Scrollbar size token (--cc-scrollbar, 12px by default); the thumb's inset scales
+   * with it (3px at 12px) and it is never shorter than 40px. WebView2 / Chromium use the ::-webkit
+   * rules; Chromium 121+ ignores those as soon as `scrollbar-color` / `scrollbar-width` is set, so
+   * the standard properties only go to browsers without ::-webkit-scrollbar (Firefox).
+   */
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: auto; scrollbar-color: #3a4256 transparent; }
+    :root[data-scrollbar="thin"] * { scrollbar-width: thin; }
+  }
+  ::-webkit-scrollbar { width: var(--cc-scrollbar, 12px); height: var(--cc-scrollbar, 12px); }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #3a4256; border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; min-height: 40px; }
-  ::-webkit-scrollbar-thumb:hover { background: #56607a; background-clip: padding-box; border: 2px solid transparent; }
+  ::-webkit-scrollbar-thumb { background: #3a4256; border-radius: 999px; border: calc(var(--cc-scrollbar, 12px) / 4) solid transparent; background-clip: padding-box; min-height: 40px; min-width: 40px; }
+  ::-webkit-scrollbar-thumb:hover { background: #56607a; background-clip: padding-box; border: calc(var(--cc-scrollbar, 12px) / 6) solid transparent; }
   ::-webkit-scrollbar-corner { background: transparent; }
 }
 
@@ -481,6 +497,9 @@ html:is([data-motion="calm"], [data-motion="off"])
   --cc-radius-scale: 1;
   --cc-font-scale: 1;
   --cc-icon-stroke: 2;
+  --cc-font-weight: 400;
+  --cc-text-shadow: none;
+  --cc-scrollbar: 12px;
   visibility: visible !important;
   pointer-events: auto !important;
   filter: none !important;
@@ -489,3 +508,10 @@ html:is([data-motion="calm"], [data-motion="off"])
 }
 /* Opacity isn't forced (that would also kill the E-stop's last-click pulse and the cards' fade-in);
    themes and looks never set it on these controls: Appearance tokens skip [data-safety]. */
+/* Section 23.1: body text weight and shadow are inherited values, not variables, so while one is
+   changed a safety control gets the shipped one back. In the base layer, so the control's own
+   classes still win. */
+@layer base {
+  :root[data-text-weight] [data-safety] { font-weight: 400; }
+  :root[data-text-shadow] [data-safety] { text-shadow: none; }
+}

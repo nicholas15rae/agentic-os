@@ -54,15 +54,7 @@ export function MantraModeCard() {
         <div className="mt-3 space-y-2">
           <label className="flex items-center gap-2 fs-12 text-ink-2">
             Change every
-            <input
-              type="number"
-              min={ROTATE_MIN_SEC}
-              max={ROTATE_MAX_SEC}
-              className="field !h-8 !w-24 !py-0 fs-12"
-              value={m.rotateSec}
-              onChange={(e) => patch({ rotateSec: rotateSeconds(Number(e.target.value)) })}
-              aria-label="Seconds per mantra set"
-            />
+            <SecondsInput value={m.rotateSec} onCommit={(rotateSec) => patch({ rotateSec })} />
             seconds
           </label>
           <p className="fs-11 text-ink-3">First the three lines above, then:</p>
@@ -106,6 +98,35 @@ function ModeRow({ id, name, value, fallback, onCommit }: { id: string; name: st
       </span>
       <LinesInput value={value ?? fallback} label={`Mantra for ${name}`} onCommit={onCommit} />
     </>
+  );
+}
+
+/**
+ * Seconds per set: typed freely, clamped and saved on blur / Enter (clamping each keystroke turned
+ * "3" on the way to "30" into 10). An empty or non-number draft goes back to the saved value.
+ */
+function SecondsInput({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    const n = draft.trim() === "" ? Number.NaN : Number(draft);
+    if (!Number.isFinite(n)) return setDraft(String(value));
+    const v = rotateSeconds(n);
+    setDraft(String(v));
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <input
+      type="number"
+      min={ROTATE_MIN_SEC}
+      max={ROTATE_MAX_SEC}
+      className="field !h-8 !w-24 !py-0 fs-12"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+      aria-label="Seconds per mantra set"
+    />
   );
 }
 

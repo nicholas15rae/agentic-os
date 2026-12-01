@@ -382,7 +382,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 ## 4. Not started
 
-**Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.txt`; per-item evidence in **`CURATOR_REPORT.md`**, checked against the code 11-30). Sections 1-4, 6, 12, 22, 24, 25, 28, 33 are done; 6 and 23 are NOT "not started" (6 done bar 6.5 by design and 6.11; 23 partial, its tokens / themes landed as Layout step 2). What's left, by section:
+**Section-by-Section Pass** (master list: `docs/gabagoul-section-by-section-pass.md`, old text copy `.txt.old`; per-item evidence in **`CURATOR_REPORT.md`**, checked against the code 11-30). Sections 1-4, 6, 12, 22, 24, 25, 28, 33 are done; 6 and 23 are NOT "not started" (6 done bar 6.5 by design and 6.11; 23 partial, its tokens / themes landed as Layout step 2). What's left, by section:
 - 5 rest: 5.5 one pipeline + 5.10-5.15 (Play Place redesign, parked until Nic sees the plan), 5.8 Designer + ComfyUI (GPU), 5.12 variations
 - 6.11 builder picks frameless itself; 6.5 Audition auto-fill (waits on routing, by design)
 - 7.2 default assistant, 7.4 pre-warm + ready buzz, 7.5 tile / home widget (Android)

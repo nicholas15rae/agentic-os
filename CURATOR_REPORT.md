@@ -1,6 +1,6 @@
 # Curator report: Gabagoul Section-by-Section Pass vs the code
 
-Checked 2026-11-30 at main 12872cf (+ 99ced12), against `docs/gabagoul-section-by-section-pass.txt` and STATUS.md.
+Checked 2026-11-30 at main 12872cf (+ 99ced12), against the old `docs/gabagoul-section-by-section-pass.txt` (now `.txt.old`; the master doc is `docs/gabagoul-section-by-section-pass.md` since 11-30) and STATUS.md.
 Paths: `cc/` = `command center/`. **done** = built and tested, **partial** = some items or parts missing, **not started** = nothing in the code.
 
 ## Summary

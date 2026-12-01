@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
-import { useSettings } from "@/stores/settings";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, MicOff, Play, Send, Square, X } from "lucide-react";
+import { ChevronDown, ChevronUp, MicOff, Play, X } from "lucide-react";
 import { VoiceOrb } from "./VoiceOrb";
 import { useNav } from "@/stores/nav";
 import { isTauri, onNativeEvent } from "@/lib/platform";
-import { STATE_LABEL, useVoice } from "./voice-store";
+import { STATE_LABEL, useVoice, voiceLabel } from "./voice-store";
 import { lockedToggleStops } from "./voice-status";
 import { Waveform } from "./Waveform";
-import { resumeHold, sendJustListen, startListening, stopJustListen, stopVoice, toggleListening, voiceCaps } from "./voice-controller";
-import { JUST_LISTENING_LABEL, justListenCaption, timeLeftLabel } from "./just-listen";
+import { resumeHold, startListening, stopVoice, toggleListening, voiceCaps } from "./voice-controller";
+import { JUST_LISTENING_LABEL, justListenCaption } from "./just-listen";
+import { JustListenBar } from "./JustListenBar";
 import { CommandInput, MicButton, STATE_DOT, Transcript, useTonyThread } from "./VoiceParts";
 import { ListenControls } from "./ListenControls";
 import { useOsName } from "@/features/os/os-store";
@@ -54,7 +54,7 @@ export function VoiceHUD() {
         <div className="flex items-center gap-3 px-4 pt-3">
           <span className={`size-2 rounded-full ${STATE_DOT[state]}`} />
           <span className="label-caps text-ink">{osLabel} voice</span>
-          <span className="label-caps rounded-full border border-amber/30 px-2 py-0.5 text-amber-soft">{justListen ? JUST_LISTENING_LABEL : STATE_LABEL[state]}</span>
+          <span className="label-caps rounded-full border border-amber/30 px-2 py-0.5 text-amber-soft">{voiceLabel({ state, justListen })}</span>
           <MicLockBadge variant="chip" onlyWhenOff />
           <div className="ml-auto flex items-center gap-1">
             <IconBtn label={expanded ? "Collapse" : "Expand"} onClick={() => setExpanded(!expanded)}>
@@ -123,7 +123,7 @@ function FloatingOrb() {
   const hasDock = useNav((s) => s.section === "command");
   const caption =
     error ??
-    (partial ? `“${partial}”` : justListen ? justListenCaption(justListen.parts) : held?.length ? `Holding · “${held.join(" ")}”` : state === "speaking" ? lastAgent : state !== "idle" ? STATE_LABEL[state] : null);
+    (partial ? (justListen ? `${JUST_LISTENING_LABEL} · “${partial}”` : `“${partial}”`) : justListen ? justListenCaption(justListen.parts) : held?.length ? `Holding · “${held.join(" ")}”` : state === "speaking" ? lastAgent : state !== "idle" ? STATE_LABEL[state] : null);
 
   return (
     <div className={`pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-50 flex flex-col items-center gap-2 ${hasDock ? "md:bottom-[5.25rem]" : "md:bottom-3"}`}>
@@ -186,40 +186,6 @@ function HoldBar() {
       <button onClick={resumeHold} className="pill-glass !h-8 shrink-0 text-xs" aria-label={held.length ? "Send what's held" : "Resume"}>
         <Play size={12} /> {held.length ? "Send" : "Resume"}
       </button>
-    </div>
-  );
-}
-
-/**
- * "Just listen" (fix list 3b): what you've said so far, the end cue to say, the time left before
- * the safety cap, and Send / Stop (Stop is Tony's stop for this mode: nothing is sent).
- */
-function JustListenBar() {
-  const jl = useVoice((s) => s.justListen);
-  const cue = useSettings((s) => s.justListen?.endCues?.[0] ?? "go ahead");
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!jl) return;
-    const t = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(t);
-  }, [jl]);
-  if (!jl) return null;
-  return (
-    <div className="mx-4 mb-2 flex items-start gap-3 r-14 border border-teal/25 bg-teal/[0.06] px-3 py-2">
-      <div className="min-w-0 flex-1" aria-live="polite">
-        <p className="label-caps text-teal">
-          {JUST_LISTENING_LABEL} — say “{cue}” when you're done · {timeLeftLabel(jl.endsAt - now)} left
-        </p>
-        {jl.parts.length ? <p className="mt-1 max-h-32 overflow-y-auto text-sm text-ink">{jl.parts.join(" ")}</p> : <p className="mt-1 text-sm italic text-ink-3">Go on, I'm listening…</p>}
-      </div>
-      <div className="flex shrink-0 flex-col gap-1">
-        <button onClick={sendJustListen} className="pill-glass !h-8 text-xs" aria-label="Send what you've said to Tony">
-          <Send size={12} /> Send
-        </button>
-        <button {...safety("tony-stop")} onClick={stopJustListen} className="pill-glass !h-8 text-xs" aria-label="Stop listening, send nothing">
-          <Square size={12} /> Stop
-        </button>
-      </div>
     </div>
   );
 }

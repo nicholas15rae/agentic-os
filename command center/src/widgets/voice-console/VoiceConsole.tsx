@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { WidgetProps } from "@/core/widgets/types";
-import { STATE_LABEL, useThreadTurns, useVoice } from "@/features/voice/voice-store";
+import { useThreadTurns, useVoice, voiceLabel } from "@/features/voice/voice-store";
 import { useOsName } from "@/features/os/os-store";
 import { Waveform } from "@/features/voice/Waveform";
 import { CommandInput, MicButton, STATE_DOT, useTonyThread } from "@/features/voice/VoiceParts";
@@ -11,6 +11,7 @@ import { isMicOff } from "@/features/voice/mic-indicator";
 /** The docked voice HUD — anchored centre stage on the Command board. */
 export default function VoiceConsole({ size }: WidgetProps) {
   const { state, partial, error } = useVoice();
+  const stateLabel = useVoice(voiceLabel);
   // Tony's own thread (where voice writes), never whichever Agents tab is open.
   const tonyThread = useTonyThread();
   const turns = useThreadTurns(tonyThread);
@@ -45,7 +46,7 @@ export default function VoiceConsole({ size }: WidgetProps) {
         <span className="label-caps hidden rounded-full border border-amber/30 px-2 py-0.5 text-amber-soft sm:inline">{voiceCaps.sttName}</span>
         <span className="ml-auto flex items-center gap-2">
           <MicLockBadge variant="chip" onlyWhenOff />
-          <span className="label-caps text-teal">{STATE_LABEL[state]}</span>
+          <span className="label-caps text-teal">{stateLabel}</span>
         </span>
       </header>
 

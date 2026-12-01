@@ -13,6 +13,7 @@ const MARKED: [file: string, id: string][] = [
   ["features/hud/MobileHud.tsx", "kill-switch"],
   ["features/trading/KillButton.tsx", "trading-estop"],
   ["features/voice/VoiceHUD.tsx", "tony-stop"],
+  ["features/voice/JustListenBar.tsx", "tony-stop"],
   ["features/voice/MicLockBadge.tsx", "tony-stop"],
   ["features/orchestrator/ConfirmCard.tsx", "confirm-card"],
   ["features/cloud/PushConfirmCard.tsx", "confirm-card"],

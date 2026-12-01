@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { AgentRole } from "@/features/dispatcher/agents";
 import type { ActionPlan } from "@/features/orchestrator/plan";
 import type { Section } from "@/stores/nav";
+import { JUST_LISTENING_LABEL } from "./just-listen";
 
 /**
  * The conversation store. The floating HUD, the Voice Console widget, the
@@ -272,3 +273,7 @@ export const STATE_LABEL: Record<VoiceState, string> = {
   holding: "Holding",
   error: "Fault",
 };
+
+/** The voice state's label everywhere it shows (top-bar pill, HUD chip, console, Quick mode):
+ * "Just listening" for the whole of that mode (fix list 3b), whatever the listen is doing. */
+export const voiceLabel = (s: { state: VoiceState; justListen: unknown }): string => (s.justListen ? JUST_LISTENING_LABEL : STATE_LABEL[s.state]);

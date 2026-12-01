@@ -143,3 +143,14 @@ describe("v10: live captions off by default", () => {
     expect(migrateSettings({ vad: { partialMs: 600 } }, 10).vad.partialMs).toBe(600); // already migrated
   });
 });
+
+describe("just listen settings (fix list 3b)", () => {
+  it("an older install without them gets the defaults; Nic's own phrases are kept", () => {
+    const fresh = useSettings.getInitialState?.() ?? useSettings.getState();
+    const old = deepMergeDefaults({ osName: "Tony" } as never, fresh);
+    expect(old.justListen).toEqual({ enabled: true, triggers: ["just listen", "hear me out", "let me think out loud"], endCues: fresh.justListen.endCues, maxMinutes: 15 });
+    const mine = deepMergeDefaults({ justListen: { endCues: ["over and out"] } } as never, fresh);
+    expect(mine.justListen).toMatchObject({ enabled: true, endCues: ["over and out"], maxMinutes: 15 });
+    expect(mine.justListen.triggers).toEqual(fresh.justListen.triggers);
+  });
+});

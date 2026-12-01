@@ -4,7 +4,7 @@ import { ClipboardPaste, Eraser, FileUp, History, Loader2, Maximize2, Send, X } 
 import { useToasts } from "@/features/reminders/notify";
 import { clearHistory, countLabel, insertText, isPromptFile, loadHistory, pushHistory } from "@/lib/prompt-drafts";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { promptMaxHeight, promptOverflow } from "./prompt-box-fit";
+import { promptMaxHeight, promptOverflow, promptScrollGated } from "./prompt-box-fit";
 import { useOverlay } from "@/stores/overlays";
 
 export interface PromptBoxProps {
@@ -48,12 +48,14 @@ export function PromptBox(p: PromptBoxProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [drag, setDrag] = useState(false);
-  // UI redesign Phase 1: the box scrolls inside only while it has focus, so a thumb drag over a
-  // long draft scrolls the page instead of the text.
+  // UI redesign Phase 1: on touch / compact screens the box scrolls inside only while it has focus,
+  // so a thumb drag over a long draft scrolls the page instead of the text. Desktop is unchanged.
+  const coarse = useMediaQuery("(pointer: coarse)");
+  const gated = promptScrollGated(phone, coarse);
   const [focused, setFocused] = useState(false);
   const sendable = !busy && !disabled && (p.allowEmpty || !!value.trim());
 
-  useLayoutEffect(() => fit(ref.current, maxHeight, focused), [value, maxHeight, focused]);
+  useLayoutEffect(() => fit(ref.current, maxHeight, focused, gated), [value, maxHeight, focused, gated]);
 
   const submit = () => {
     if (!sendable) return;
@@ -82,7 +84,7 @@ export function PromptBox(p: PromptBoxProps) {
         autoFocus={p.autoFocus}
         spellCheck
         className={`block w-full resize-none bg-transparent px-3 pt-2 pb-1 leading-relaxed text-ink outline-none placeholder:text-ink-3 ${text}`}
-        style={{ maxHeight, ...(focused ? { overscrollBehavior: "contain" } : { touchAction: "pan-y" }) }}
+        style={{ maxHeight, ...(gated ? (focused ? { overscrollBehavior: "contain" } : { touchAction: "pan-y" }) : {}) }}
       />
       <div className="flex flex-wrap items-center gap-1 px-1.5 pb-1.5">
         {p.adornment}
@@ -113,13 +115,13 @@ export function PromptBox(p: PromptBoxProps) {
   );
 }
 
-/** Grow `el` to its content, up to `max`, then scroll inside (only while focused). */
-function fit(el: HTMLTextAreaElement | null, max: number, focused: boolean) {
+/** Grow `el` to its content, up to `max`, then scroll inside (touch / compact: only while focused). */
+function fit(el: HTMLTextAreaElement | null, max: number, focused: boolean, gated: boolean) {
   if (!el) return;
   el.style.height = "auto";
   const h = Math.min(el.scrollHeight + 2, max);
   el.style.height = `${h}px`;
-  el.style.overflowY = promptOverflow(el.scrollHeight + 2, max, focused);
+  el.style.overflowY = promptOverflow(el.scrollHeight + 2, max, focused, gated);
 }
 
 /** Ctrl/⌘+Enter sends; Ctrl+Shift+E opens the big editor. Everything else (Ctrl+A/C/V/X/Z/Y, plain

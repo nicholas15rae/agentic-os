@@ -126,6 +126,10 @@ interface VoiceStore {
   error: string | null;
   /** Hold mode: what you've said since the hold began (live in the HUD); null when not holding. */
   held: string[] | null;
+  /** "Just listen" mode (fix list 3b): what you've said so far and when the safety cap ends the
+   * session (ms epoch); null when not in it. The orb / HUD show "Just listening" while set. */
+  justListen: { parts: string[]; endsAt: number } | null;
+  setJustListen: (j: { parts: string[]; endsAt: number } | null) => void;
   /** When each thread was last cleared: Agent Conversation cards older than that aren't re-added
    * by a restart's rebuild. */
   clearedAt: Partial<Record<ThreadId, number>>;
@@ -182,8 +186,10 @@ export const useVoice = create<VoiceStore>()(
       pending: null,
       error: null,
       held: null,
+      justListen: null,
       clearedAt: {},
       setHeld: (held) => set({ held }),
+      setJustListen: (justListen) => set({ justListen }),
       // While holding, the interrupted turn keeps running quietly; its state changes
       // ("speaking", "thinking"…) must not knock HOLDING off the orb/HUD/header.
       setState: (state) => {

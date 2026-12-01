@@ -556,20 +556,29 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 11:32 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 11:56 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `mobile/sysmap-zoom` | 2 | `69c0301` 2026-12-01 fix(sysmap): diagnostics starts closed; pinch-zoom and pan on the f... | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 1 files |
+| `mobile/agents-header` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 9 files |
+| `mobile/copy-blocks` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 7 files |
+| `mobile/killswitch` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | clean |
+| `mobile/mic-pill` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 5 files |
+| `mobile/operations-sync` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 3 files |
+| `mobile/settings-swipe` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | 6 files |
+| `mobile/widget-dragdrop` | 1 | `9434f34` 2026-12-01 docs: mobile UI pass spec (12-01) with the MIC and phone kill-switc... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `81a42f1` 2026-12-01 docs(status): Phase 1 merged into main and live on the desktop and the S22
 - `7ed72ef` 2026-12-01 fix(settings): deep links land on the sub-tab that holds their card
 - `d6088ab` 2026-12-01 Merge ui-mobile-pass (UI redesign Phase 1) into claude/gabagoul-section-pass-e3ade8
 - `96fdca3` 2026-12-01 docs(status): main pushed to the fork (2aa58d8)
 - `2aa58d8` 2026-12-01 docs(status): startup pop-up fixes live (main 7915a52), no console flashes, one gateway
 - `7915a52` 2026-12-01 Merge fix/startup-popups (no console flashes, one gateway at boot) into claude/gabagoul-section-pass-e3ade8
-- `f99eb06` 2026-12-01 docs(status): startup pop-ups: G:\ai-startup fixes applied, tasks re-registered headless
 <!-- /AUTO:BRANCHES -->

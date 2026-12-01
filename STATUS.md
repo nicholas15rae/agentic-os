@@ -202,6 +202,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Phone UI (S22): solid bottom nav + <main> pads by the measured bar height (last card clears it on every page); status word fits whole at 360 px (no more 'MIC OF'); plain words on screen (no 'populate_shot_list action', raw ids/JSON/traces only in Dev mode) | urgent/phone-ui | c649dcd | No |
 | Remote readiness 1/5/8 review: away-mode restart restore bounded to 24 h since the last desktop or phone activity (a snapshot left by quitting no longer signs back in forever; phone activity now saved into it); token keeper no longer re-mints the lock-screen token on a Keystore read error | remote/session-tokens-review | see branch | No |
 | Remote readiness 1/5/8: desktop stays signed in while away (setting, default on; step-ups, ID / Finance vaults keep their own timers); phone use counts as activity when it's off; phone token keeper (silent check on resume / 5 min, Pair this phone only on a real 401), GET /api/devices/me | remote/session-tokens | 89cbae7 | No |
 | Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
@@ -491,6 +492,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| urgent/phone-ui vitest + tsc | 369 files / 4644 tests pass, tsc clean; checked at 360 px in a browser (not on the S22) | worktree, 12-01 |
 | remote/session-tokens-review | cargo security:: 56/56, session 34/34, gate 75/75, timeout 13/13, presence 2/2 (new away-restore test); pytest remote_readiness + lockscreen 18/18; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | remote/session-tokens | cargo security:: 49/49 + id_vault 6/6; pytest remote_readiness + device_registry + security_layer + lockscreen 40/40; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | feat/trading-heartbeat-review | test_trading_heartbeat 30/30 + test_trading_watch (gateway Python); trading/.venv test_trading_rules + engines + heartbeat 189 pass (route test needs httpx there); vitest trading + notify 169/169; tsc clean. Live read-only smoke 13:47 ET: same line, no limit blocker (P&L 0, no positions) | worktree, 12-01 |
@@ -590,20 +592,21 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 15:37 by `python scripts/update_status.py`._
+_Refreshed 2026-12-01 16:36 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
+| `urgent/phone-ui` | 3 | `c649dcd` 2026-12-01 fix(ui): plain words on screen; raw action/tool ids, traces and JSO... | 1 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `f92c51c` 2026-12-01 docs(status): remote readiness live on the desktop and the S22; 30-min test skipped at Nic's request
 - `9f1a33b` 2026-12-01 docs: mask the paper account id in the trading report before it goes to the public fork
 - `b831acc` 2026-12-01 docs(status): remote readiness merged on the section-pass branch, all suites green
 - `fe959cf` 2026-12-01 test: the unittest gate isolates the phone-presence file like pytest's conftest
 - `650c08c` 2026-12-01 Merge branch 'remote/tws-check' into claude/gabagoul-section-pass-e3ade8
 - `8a6dbf9` 2026-12-01 Merge branch 'remote/crash-watchdog-review' into claude/gabagoul-section-pass-e3ade8
-- `9657966` 2026-12-01 Merge branch 'remote/no-idle-unload-review' into claude/gabagoul-section-pass-e3ade8
 <!-- /AUTO:BRANCHES -->

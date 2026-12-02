@@ -45,6 +45,8 @@ interface PhoneJob {
   file: File;
   role: AssetRole;
   ctrl: AbortController;
+  /** Sending right now (Cancel aborts it); false while queued or after a stop. */
+  running?: boolean;
 }
 const phoneJobs = new Map<string, PhoneJob>();
 let phoneSeq = 0;
@@ -58,6 +60,7 @@ async function runPhoneJob(key: string): Promise<MediaAsset | null> {
   const { slug, file, role, ctrl } = job;
   const adapter = directorAdapter();
   setUpload(key, { name: file.name, received: useDirector.getState().uploads[key]?.received ?? 0, total: file.size, phone: true });
+  job.running = true;
   try {
     if (!adapter) throw new Error(NOT_CONNECTED_MESSAGE);
     const a = await adapter.media.uploadForStaging(slug, file, role, (sent, total) => {
@@ -77,6 +80,8 @@ async function runPhoneJob(key: string): Promise<MediaAsset | null> {
     setUpload(key, { name: file.name, received: cur?.received ?? 0, total: file.size, phone: true, error: msg });
     useToasts.getState().push({ title: `Couldn't stage ${file.name}`, body: msg, tone: "error" });
     return null;
+  } finally {
+    job.running = false;
   }
 }
 
@@ -110,6 +115,9 @@ export function cancelPhoneUpload(key: string): void {
   phoneJobs.delete(key);
   job?.ctrl.abort();
   setUpload(key, null);
+  // Stopped earlier (a lost connection, a refusal): nothing is sending, so the abort reaches no
+  // one. Drop the half-sent file the PC still holds for it.
+  if (job && !job.running) void directorAdapter()?.media.dropUploadForStaging(job.slug, job.file).catch(() => undefined);
 }
 
 /** Retry tap: carry on from what the PC already has. */

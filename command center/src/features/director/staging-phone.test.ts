@@ -34,13 +34,14 @@ const { registerDirectorAdapter } = await import("./adapter");
 const asset = (id: string, name: string): MediaAsset => ({ id, project: "p", kind: "video", role: "clip", name, path: `G:/x/${id}`, readOnly: true, sizeBytes: 10, addedAt: "2026-12-02T00:00:00Z", tags: [], moments: [], flags: [] }) as unknown as MediaAsset;
 const file = (name: string, bytes = 100, type = "video/mp4") => new File([new Uint8Array(bytes)], name, { type, lastModified: 1 });
 
+const drop = vi.fn(async (_slug: string, _f: File) => undefined);
 type Upload = (slug: string, f: File, role: AssetRole, onProgress?: (s: number, t: number) => void, signal?: AbortSignal) => Promise<MediaAsset>;
 function fakeAdapter(upload: Upload): DirectorAdapter {
   return {
     briefAssistant: { provider: () => "gemini", turn: vi.fn(), maxAttachBytes: () => 0 },
     model: { turn: vi.fn() },
     storage: { createProject: vi.fn(), saveManifest: vi.fn(), saveBrief: vi.fn(), fillShotList: vi.fn() },
-    media: { useDictation: vi.fn(), uploadForStaging: vi.fn(upload) },
+    media: { useDictation: vi.fn(), uploadForStaging: vi.fn(upload), dropUploadForStaging: drop },
     notify: vi.fn(),
   } as unknown as DirectorAdapter;
 }
@@ -162,6 +163,22 @@ describe("Staging Bin on the phone", () => {
     expect(await run).toEqual([]);
     expect(store.useDirector.getState().uploads).toEqual({});
     expect(pushToast).not.toHaveBeenCalled();
+    // Mid-upload the abort itself drops the PC's copy (the adapter's job), not a second call.
+    expect(drop).not.toHaveBeenCalled();
+  });
+
+  it("Cancel on a stopped upload drops the half-sent file on the PC", async () => {
+    const upload = vi.fn<Upload>(async () => {
+      throw new Error("Lost the connection to the PC. Tap Retry to carry on from where it stopped.");
+    });
+    registerDirectorAdapter(fakeAdapter(upload));
+    const f = file("stopped.mp4");
+    await dnd.stageFromPhone("self-tape", [f], "clip");
+    const [key] = Object.keys(store.useDirector.getState().uploads);
+    dnd.cancelPhoneUpload(key);
+    expect(store.useDirector.getState().uploads).toEqual({});
+    expect(drop).toHaveBeenCalledTimes(1);
+    expect(drop).toHaveBeenCalledWith("self-tape", f);
   });
 
   it("the desktop's drop path is unchanged", async () => {

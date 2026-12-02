@@ -93,6 +93,7 @@ function fake(answer: (req: BriefTurnRequest) => Promise<string> | string, provi
       uploadForStaging: async () => {
         throw new Error("not in these tests");
       },
+      dropUploadForStaging: async () => undefined,
     },
     notify: (m) => void f.calls.push(`notify:${m}`),
   };

@@ -163,6 +163,25 @@ export function uploadClientKey(slug: string, f: Pick<File, "name" | "size" | "l
   return `k1-${f.size}-${f.lastModified || 0}-${h.toString(16)}`;
 }
 
+/** The extensions the PC stages (director_upload_api.py / media.rs lists). */
+const STAGEABLE_EXT = new Set(["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "jpg", "jpeg", "png", "webp", "bmp", "tif", "wav", "mp3", "m4a", "aac", "ogg", "opus", "flac", "wma"]);
+const EXT_FOR_MIME: Record<string, string> = {
+  "video/mp4": "mp4", "video/quicktime": "mov", "video/x-m4v": "m4v", "video/x-matroska": "mkv", "video/webm": "webm", "video/x-msvideo": "avi", "video/mp2t": "mts",
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/bmp": "bmp", "image/tiff": "tif",
+  "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/ogg": "ogg", "audio/opus": "opus", "audio/flac": "flac", "audio/x-flac": "flac",
+};
+
+/** The name the PC gets: a phone picker can hand over a file named without its extension (a
+ * gallery id such as "1000012345"); the PC goes by the extension, so add the one its type says. Pure. */
+export function uploadName(f: Pick<File, "name" | "type">): string {
+  const name = f.name.trim() || "media";
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  if (STAGEABLE_EXT.has(ext)) return name;
+  const fromType = EXT_FOR_MIME[(f.type || "").split(";")[0].trim().toLowerCase()];
+  return fromType ? `${name}.${fromType}` : name;
+}
+
 /** A refusal from the gateway in plain words (the gateway's own sentence when it gave one). Pure. */
 export function uploadErrorMessage(status: number, body: Record<string, unknown> | null): string {
   const detail = body?.detail;
@@ -275,7 +294,7 @@ export async function phoneUploadForStaging(slug: string, file: File, role: Asse
       } else deps.store.del(clientKey);
     }
     if (!uploadId) {
-      const r = await call("POST", UPLOAD_PATH, { slug, name: file.name, size: total, mime: file.type || "", role, clientKey }, (s) => s === 200);
+      const r = await call("POST", UPLOAD_PATH, { slug, name: uploadName(file), size: total, mime: file.type || "", role, clientKey }, (s) => s === 200);
       const id = r.body?.uploadId;
       if (typeof id !== "string" || !UPLOAD_ID.test(id)) throw new Error(PC_TROUBLE_MESSAGE);
       uploadId = id;
@@ -297,8 +316,17 @@ export async function phoneUploadForStaging(slug: string, file: File, role: Asse
         if ("failed" in r || transient(r.status)) {
           await backoff();
           // Ask how much arrived before the drop, and carry on from there.
+          const lost: number | null = lostSince;
+          const t = tries;
           const st = await call("GET", `${UPLOAD_PATH}/${id}`, undefined, (s) => s === 200);
-          received = receivedOf(st.body) ?? received;
+          const got = receivedOf(st.body) ?? received;
+          // The status answered but no piece got through: the retry window keeps running, or a
+          // piece that never arrives (too slow a link, a busy gateway) would be retried forever.
+          if (got <= from) {
+            lostSince = lost;
+            tries = t;
+          }
+          received = got;
           onProgress?.(received, total);
           continue;
         }
@@ -336,10 +364,31 @@ export async function phoneUploadForStaging(slug: string, file: File, role: Asse
   }
 }
 
+/**
+ * Cancel tapped on an upload that already stopped (nothing is sending, so no signal to abort):
+ * drop the half-sent file the PC still holds for it and forget it here. Best effort; never throws.
+ */
+export async function phoneDropUpload(slug: string, file: File, deps: UploadDeps = defaultDeps): Promise<void> {
+  const clientKey = uploadClientKey(slug, file);
+  const id = deps.store.get(clientKey);
+  deps.store.del(clientKey);
+  if (!id || !UPLOAD_ID.test(id)) return;
+  try {
+    const { base, token } = await deps.base();
+    if (base) await send(deps, "DELETE", `${base}${UPLOAD_PATH}/${id}`, token, null, { timeoutMs: 15_000 });
+  } catch {
+    /* the PC drops an abandoned upload by itself after two days */
+  }
+}
+
 /** The phone's way to stage a file (the PC stages through its own Rust: dialog paths and drops). */
 function uploadForStaging(slug: string, file: File, role: AssetRole, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<MediaAsset> {
   if (!directorViaDesktop()) return Promise.reject(new Error(PC_ONLY_UPLOAD_MESSAGE));
   return phoneUploadForStaging(slug, file, role, onProgress, signal);
+}
+
+function dropUploadForStaging(slug: string, file: File): Promise<void> {
+  return directorViaDesktop() ? phoneDropUpload(slug, file) : Promise.resolve();
 }
 
 export const gabagoulDirectorAdapter: DirectorAdapter = {
@@ -371,7 +420,7 @@ export const gabagoulDirectorAdapter: DirectorAdapter = {
       return flushSave();
     },
   },
-  media: { useDictation: useGabagoulDictation, uploadForStaging },
+  media: { useDictation: useGabagoulDictation, uploadForStaging, dropUploadForStaging },
   notify: (message) => useToasts.getState().push({ title: "Talk it through", body: message, tone: "error" }),
 };
 

@@ -72,6 +72,9 @@ export interface DirectorAdapter {
      * gets bytes sent and the total. `signal` cancels (the half-sent file is dropped). Rejects
      * with a plain sentence. */
     uploadForStaging(slug: string, file: File, role: AssetRole, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<MediaAsset>;
+    /** Cancel on an upload that already stopped (nothing is sending): drop what the other machine
+     * holds for this file. Best effort; never rejects. */
+    dropUploadForStaging(slug: string, file: File): Promise<void>;
   };
   /** A short note the host shows outside the panel (a toast): used when the panel has already
    * closed because the project opened, so a later failure is never silent. */

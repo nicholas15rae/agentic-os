@@ -200,6 +200,68 @@ describe("phone upload for staging", () => {
     expect(d.stage).not.toHaveBeenCalled();
   });
 
+  it("a piece that never gets through ends with the Retry sentence even though the status answers", async () => {
+    // A link too slow for a piece (or a gateway that keeps saying busy): every PUT times out,
+    // every status probe answers with no progress. The retry window must still run out.
+    const f = file(MB + 1);
+    const g = gateway(f.size);
+    let putCount = 0;
+    const { d, sleeps } = deps((r) => {
+      if (r.method === "PUT") return ++putCount > 200 ? { status: 500 } : "timeout";
+      return g.handle(r);
+    });
+    await expect(phoneUploadForStaging("self-tape", f, "clip", undefined, undefined, d)).rejects.toThrow(LOST_CONNECTION_MESSAGE);
+    expect(putCount).toBeLessThan(20);
+    expect(sleeps.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(RETRY_WINDOW_MS - 15_000);
+  });
+
+  it("a status probe that shows progress starts the retry window again", async () => {
+    // Every other piece's answer is lost, but each one arrives: the upload must carry on.
+    const f = file(6 * MB);
+    const g = gateway(f.size);
+    let n = 0;
+    const { d, log } = deps((r) => {
+      if (r.method === "PUT" && ++n % 2 === 0) {
+        g.handle(r);
+        return "timeout";
+      }
+      return g.handle(r);
+    }, { sleep: async () => undefined, now: (() => { let t = 0; return () => (t += 50_000); })() });
+    await phoneUploadForStaging("self-tape", f, "clip", undefined, undefined, d);
+    expect(puts(log)).toEqual([0, MB, 2 * MB, 3 * MB, 4 * MB, 5 * MB]);
+    expect(d.stage).toHaveBeenCalledTimes(1);
+  });
+
+  it("a picked file with no extension gets the one its type says", async () => {
+    expect(up.uploadName({ name: "1000012345", type: "video/mp4" })).toBe("1000012345.mp4");
+    expect(up.uploadName({ name: "IMG_1", type: "image/jpeg" })).toBe("IMG_1.jpg");
+    expect(up.uploadName({ name: "take.MOV", type: "video/quicktime" })).toBe("take.MOV");
+    expect(up.uploadName({ name: "notes", type: "" })).toBe("notes");
+    const f = new File([new Uint8Array(10)], "1000012345", { type: "video/quicktime", lastModified: 1 });
+    const g = gateway(f.size);
+    const { d, log } = deps(g.handle);
+    await phoneUploadForStaging("self-tape", f, "clip", undefined, undefined, d);
+    expect(JSON.parse(log[0].body as string).name).toBe("1000012345.mov");
+  });
+
+  it("Cancel on a stopped upload drops the remembered upload on the PC", async () => {
+    const f = file(10);
+    const g = gateway(f.size);
+    const { d, log, mem } = deps(g.handle);
+    mem.set(uploadClientKey("self-tape", f), ID);
+    await up.phoneDropUpload("self-tape", f, d);
+    expect(log.map((r) => [r.method, r.url])).toEqual([["DELETE", `https://pc.test:8443/api/director/uploads/${ID}`]]);
+    expect(mem.size).toBe(0);
+    // Nothing remembered: nothing sent; a dead connection never throws.
+    await up.phoneDropUpload("self-tape", f, d);
+    expect(log).toHaveLength(1);
+    mem.set(uploadClientKey("self-tape", f), ID);
+    const dead = deps(() => "network", { store: d.store });
+    await expect(up.phoneDropUpload("self-tape", f, dead.d)).resolves.toBeUndefined();
+    expect((dead.log as Req[]).map((r) => r.method)).toEqual(["DELETE"]);
+    expect(mem.size).toBe(0);
+  });
+
   it("Retry (or picking the same file again) resumes the remembered upload", async () => {
     const f = file(2 * MB);
     const g = gateway(f.size);

@@ -17,10 +17,10 @@ use tauri::{AppHandle, Manager};
 
 use super::dispatch::DispatchState;
 use super::os_core::OsState;
-use super::{director, director_style, media, scene_reader};
+use super::{director, director_brief, director_style, media, scene_reader};
 
 /// Keep in step with os_api.py `DIRECTOR_PHONE_CMDS` and remote.ts (a Python test compares all three).
-pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 20] = [
+pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 21] = [
     "media_projects",
     "media_project_create",
     "media_project_get",
@@ -41,6 +41,7 @@ pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 20] = [
     "media_note_add",
     "media_note_resolve",
     "media_asset_update",
+    "director_brief_turn",
 ];
 
 /// The refusal for anything outside the allowlist (the phone shows it as is).
@@ -100,6 +101,12 @@ pub(crate) async fn run(app: &AppHandle, p: &Value) -> Result<Value, String> {
             let h = app.clone();
             wrap(director::director_turn(app, h.state::<DispatchState>(), h.state::<OsState>(), req).await)
         }
+        // "Talk it through" from the phone: the PC calls Gemini with its own key (never the phone).
+        "director_brief_turn" => {
+            let req: director_brief::BriefTurnRequest = arg(&a, "req")?;
+            let h = app.clone();
+            wrap(director_brief::director_brief_turn(h.state::<DispatchState>(), h.state::<OsState>(), req).await)
+        }
         "media_review_get" => wrap(media::media_review_get(app, arg(&a, "slug")?).await),
         "media_review_write" => wrap(media::media_review_write(app, arg(&a, "slug")?, arg(&a, "round")?, arg(&a, "summary")?, arg(&a, "openDecisions")?).await),
         "media_deliverables_get" => wrap(media::media_deliverables_get(app, arg(&a, "slug")?).await),
@@ -147,6 +154,9 @@ mod tests {
         assert!(arg::<String>(&a, "title").unwrap_err().starts_with("title:"));
         let req: director::DirectorTurnRequest = arg(&json!({ "req": { "text": "Draft a shot list", "history": [], "context": "", "streamId": "x" } }), "req").unwrap();
         assert_eq!(req.text, "Draft a shot list");
+        let b: director_brief::BriefTurnRequest = arg(&json!({ "req": { "provider": "gemini", "system": "s", "messages": [{ "role": "user", "text": "a TikTok" }], "schema": {}, "attachment": null } }), "req").unwrap();
+        assert_eq!((b.provider.as_str(), b.attachment.is_none()), ("gemini", true));
+        assert!(parse(&json!({ "cmd": "director_brief_turn", "args": { "req": {} } })).is_ok());
     }
 
     #[test]

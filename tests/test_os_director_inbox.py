@@ -60,6 +60,13 @@ class DirectorPayloadTests(unittest.TestCase):
         ):
             self.assertEqual(refused(p), 400, p)
 
+    def test_the_brief_assistant_turn_passes_so_the_gemini_key_stays_on_the_pc(self):
+        # The phone's "Talk it through" sends Nic's words only; the PC calls Gemini with its key.
+        p = {"cmd": "director_brief_turn", "args": {"req": {"provider": "gemini", "system": "s", "messages": [{"role": "user", "text": "a 30-second TikTok"}], "schema": {}, "attachment": None}}}
+        self.assertEqual(refused(p), 0)
+        self.assertIn("director_brief_turn", os_api.DIRECTOR_PHONE_CMDS)
+        self.assertEqual(refused({**p, "key": "AIza-should-never-be-sent"}), 400)
+
     def test_director_is_a_short_lived_kind_gateway_tony_never_takes(self):
         self.assertIn("director", os_api._QUEUE_KINDS)
         self.assertEqual(os_api.QUEUE_TTL["director"], 300.0)
@@ -94,6 +101,14 @@ class DirectorPostTests(GatewayCase):
         self.assertEqual(s, 200, d)
         huge = "x" * (os_api._DIRECTOR_PAYLOAD_MAX + 10)
         s, d = self.api("POST", "/api/os/inbox", {"kind": "director", "payload": {"cmd": "director_turn", "args": {"req": {"text": "go", "history": [], "context": huge, "streamId": "s"}}}})
+        self.assertEqual(s, 413, d)
+
+    def test_a_brief_turn_queues_but_a_big_attachment_is_refused(self):
+        msg = [{"role": "user", "text": "a self-tape audition for a drama"}]
+        s, d = self.api("POST", "/api/os/inbox", {"kind": "director", "payload": {"cmd": "director_brief_turn", "args": {"req": {"provider": "gemini", "system": "s", "messages": msg, "schema": {}, "attachment": None}}}})
+        self.assertEqual(s, 200, d)
+        big = {"name": "x.jpg", "mime": "image/jpeg", "dataBase64": "A" * (os_api._DIRECTOR_PAYLOAD_MAX + 10)}
+        s, d = self.api("POST", "/api/os/inbox", {"kind": "director", "payload": {"cmd": "director_brief_turn", "args": {"req": {"provider": "gemini", "system": "s", "messages": msg, "schema": {}, "attachment": big}}}})
         self.assertEqual(s, 413, d)
 
 

@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DirectorAdapter, ShotListSlot } from "./adapter";
 import { registerDirectorAdapter, directorAdapter, NO_ADAPTER_MESSAGE } from "./adapter";
 import { BRIEF_SCHEMA, BriefContractError, MAX_QUESTIONS, briefRequest, cleanBrief, extractJson, parseBriefReply, questionsAsked, type BriefChatLine, type BriefPlan, type BriefTurnRequest } from "./brief-contract";
-import { CONFUSED_MESSAGE, FALLBACK_HINT, NO_KEY_MESSAGE, OFFLINE_MESSAGE, PC_MODEL_MESSAGE, TIMEOUT_MESSAGE, runBriefTurn } from "./brief-assistant";
+import { BUSY_MESSAGE, CONFUSED_MESSAGE, FALLBACK_HINT, NO_KEY_MESSAGE, OFFLINE_MESSAGE, PC_MODEL_MESSAGE, TIMEOUT_MESSAGE, runBriefTurn } from "./brief-assistant";
 import { applyPlanOutputs, briefToPlan, blankBrief, defaultShots, sendBriefToDirector } from "./brief-plan";
 import { BriefEditor, addShotRow, briefProblem, moveShotRow, removeShotRow, withFormat, withShot } from "./BriefEditor";
 import { SEND_PARTIAL_MESSAGE, TalkItThrough, afterSend, briefNotice, readAttachment } from "./TalkItThrough";
@@ -148,10 +148,12 @@ describe("runBriefTurn", () => {
     expect(f.turns[0].messages).toEqual([{ role: "user", text: TIKTOK_WORDS }]);
   });
 
-  it("falls back with a plain message: no key, offline, timeout, nonsense, questions past the cap", async () => {
+  it("falls back with a plain message: no key, offline, busy, timeout, nonsense, questions past the cap", async () => {
     const cases: [() => Promise<string> | string, string][] = [
       [() => Promise.reject(new Error("NO_KEY: add a Gemini API key in Settings")), NO_KEY_MESSAGE],
       [() => Promise.reject(new Error("OFFLINE: error sending request")), OFFLINE_MESSAGE],
+      // 12-02: every Flash model the key can use answered 503 (the PC's exact error).
+      [() => Promise.reject(new Error("BUSY: Gemini is busy right now")), BUSY_MESSAGE],
       [() => new Promise<string>(() => undefined), TIMEOUT_MESSAGE],
       [() => "Sure! Here's a brief: moody pendant", CONFUSED_MESSAGE],
     ];

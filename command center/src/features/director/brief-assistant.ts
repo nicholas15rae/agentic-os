@@ -12,6 +12,8 @@ import { withTimeout } from "./with-timeout";
 export const BRIEF_TIMEOUT_MS: Record<BriefProvider, number> = { gemini: 60_000, local: 200_000 };
 
 export const FALLBACK_HINT = "Use the typed start below: pick a preset and give it a title.";
+/** Every Gemini model the key can use was busy (Google's 503 / 429), 12-02. */
+export const BUSY_MESSAGE = "Gemini is busy right now. Try again in a minute.";
 export const NO_KEY_MESSAGE = "There's no Gemini key yet (Settings → Integrations → AI & models → Director).";
 export const OFFLINE_MESSAGE = "Gemini didn't answer: the PC may be offline.";
 export const TIMEOUT_MESSAGE = "The brief assistant took too long to answer.";
@@ -28,6 +30,7 @@ export function briefErrorText(e: unknown, provider: BriefProvider): string {
   const msg = (e instanceof Error ? e.message : typeof e === "string" ? e : "").trim();
   if (msg === TIMEOUT_MESSAGE) return TIMEOUT_MESSAGE;
   if (/^NO_KEY/.test(msg)) return NO_KEY_MESSAGE;
+  if (/^BUSY/.test(msg)) return BUSY_MESSAGE;
   if (msg.includes(PC_MODEL_MESSAGE)) return PC_MODEL_MESSAGE;
   // Already a sentence from the adapter (the phone's "Couldn't reach the PC. Check the connection…"):
   // checked before the network words, which would otherwise match "connection" and blame the model.

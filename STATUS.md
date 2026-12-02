@@ -23,6 +23,7 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
     - **4 Trading watch:** gateway watcher (read-only GETs to the bridge, no model, no trading tools on Tony) sends fills, stops and the day's P&L to the phone ('Trading watch' notification category). Off by default: Settings â†’ Comms â†’ Trading watch, or say "watch the trades" / "watch mode off".
     - **5 Coins:** audit `docs/reports/coins-audit-2026-12-01.md` (before: a chat-regex loop, no Tony tool, live balance 0). Now: the gateway owns the ledger (`coins_api.py`, idempotent payouts for receipts, estimates, invoices sent, to-dos done, streaks); `tony.award_coins` with a fixed table (Settings â†’ Business â†’ Coins); unbacked "I awarded" claims are corrected; unverifiable claims raise a confirm card; gym = 20+ min geofence once a day, backup LA Fitness notification listener (needs Notification access on the S22); optional nightly wrap-up, off by default.
     - Tests: tsc clean; vitest 4,589/4,589; Python gate 2,282 OK; cargo lib 1,838/1,838.
+  - **Gabagoul app icon 12-02** (branch `feat/gabagoul-icon`, 823c20b): our own cartoon capicola roll (tied end, a slice curling off, fat marbling) on a dark rounded square with an orange rim; source `command center/src-tauri/icons/icon-source.svg`, all desktop sizes from `npx tauri icon`, Android adaptive icon on the dark colour (no white ring on the S22). Shows after the next desktop rebuild and APK. Scene Reader's icon belongs to the Scene Reader chat.
   - **Director Talk it through LIVE with Gemini 12-02 09:51** (branch `fix/director-gemini-model`, desktop app rebuilt + swapped 09:47, pid 48696; pairing unchanged): Google retired `gemini-2.5-flash` for new keys and most Flash models were 503, so the brief assistant now picks from the key's own model list (skips retired, moves on when busy, remembers the one that answered, plain "Gemini is busy right now" when none can). Reviewed. Live through the phone's inbox path: TikTok, self-tape and a vague idea (one question asked) each made a brief, and Send to Director created the project with its shot list on the PC (`zz-live-tiktok-pendant-reveal`, `zz-live-selftape-nurse-night-shift-audit`, `zz-live-vague-the-pendant`: test projects, delete when you like). Not yet in main; the 15 s per-model cap (d2b8f5d) isn't in the running app yet (next rebuild). Not tried: mic, attachment, the S22 itself.
   - **LIVE 12-02 02:20 (Nic's 'finish everything up'):** main 62f283d pushed to the fork. Desktop app rebuilt and restarted 02:17 (pid 14596; came back signed in, `session_restored`); gateway restarted 01:40 for the Director phone change; pairing unchanged (same token, 6 active devices); Tony over the phone path 2.3 s. Phone: APK from 957fff8 installed on the S22 01:48 (pairing fix, Director fix + Talk it through, phone UI), running, no crash. **Newer APK from 62f283d (built 02:20) installed on the S22 12-02 09:11** (adds the 'stays on this PC' wording): app up, crash buffer empty; pairing unchanged after install (same token, 6 active devices), Tony over the phone path 0.8 s. Not tried yet: a real Gemini brief turn (needs Nic's key in Settings), Talk it through on the phone by hand.
   - **Director Local = this PC only 12-02** (Nic's call; built + reviewed, merged aa02c14): Local uses `run_chat_pc_only` (dispatch.rs: only local providers on a literal loopback address or `localhost`; never the droplet, a cloud model, a LAN/mesh host, the Agentic OS gateway or AnythingLLM), else "The PC's model isn't available right now." + the typed start. Notice and Settings say it stays on this PC. Review fixed: `127.example.com`-style hosts no longer count as the PC; an unreachable PC no longer reads as "model off". Tests: tsc clean; vitest 4,702/4,702; Playwright Director 6/6; Python gate 2,359 OK; cargo lib 1,884/1,884. Open for Nic: AnythingLLM is excluded from Local (its workspace model could be cloud); say if yours is always local.
@@ -617,13 +618,16 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-02 09:52 by `python scripts/update_status.py`._
+_Refreshed 2026-12-02 10:04 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/director-gemini-model` | 3 | `d2b8f5d` 2026-12-02 fix(director): 15 s per Gemini model but the last; live Talk it thr... | 3 files |
+| `feat/gabagoul-icon` | 5 | `823c20b` 2026-12-02 feat(app): Gabagoul's own icon, a cartoon capicola roll | 2 files |
+| `feat/phone-director-upload` | 4 | `9aad3de` 2026-12-02 docs(director): Talk it through live with Gemini, model-pick fix | 11 files |
+| `fix/director-gemini-model` | 4 | `9aad3de` 2026-12-02 docs(director): Talk it through live with Gemini, model-pick fix | no worktree |
+| `fix/director-media-readiness` | 4 | `9aad3de` 2026-12-02 docs(director): Talk it through live with Gemini, model-pick fix | 11 files |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

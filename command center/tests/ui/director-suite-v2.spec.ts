@@ -87,9 +87,9 @@ test.describe("Director Suite v2 panels", () => {
     await page.goto("/#/director");
 
     // Top-bar pill: honest label, count in the tooltip.
-    const pill = page.getByRole("status").filter({ hasText: "MCP ready · Shotcut + MediaForge" });
+    const pill = page.getByRole("status").filter({ hasText: "Media tools ready" });
     await expect(pill).toBeVisible();
-    await expect(pill).toHaveAttribute("title", /^8 tools listed/);
+    await expect(pill).toHaveAttribute("title", /^The render tool is ready \(4 tools\)/);
 
     // Brief: guessed chip, then Nic approves.
     await expect(page.getByText("Dance reel for the showcase")).toBeVisible();

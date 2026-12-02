@@ -2,12 +2,15 @@ import { AlertTriangle, Clapperboard, Cpu, Loader2, PencilLine } from "lucide-re
 import type { RenderPlan } from "./contract";
 import { approvePlan, canRender, modifyPlan, useDirector } from "./director-store";
 import { timecode } from "./manifest";
+import { renderOffReason } from "./readiness";
+
+const RENDER_OFF = "Rendering is off until the render tool on the PC is ready.";
 
 /** The Render Plan card: the ONLY place a render starts (Approve & Render → approved: true). Props only.
  * It shows exactly what the approved render does: each clip's framing (crop / fit, decided in Rust
  * when the plan was built) and the plan's warnings (e.g. a clip that pads because black bars
  * couldn't be measured). Both are optional: plans from older builds have neither. */
-export function RenderPlanView({ plan, busy, renderReady, onApprove, onModify }: { plan: RenderPlan; busy: boolean; renderReady: boolean; onApprove: () => void; onModify: () => void }) {
+export function RenderPlanView({ plan, busy, renderReady, offReason, onApprove, onModify }: { plan: RenderPlan; busy: boolean; renderReady: boolean; offReason?: string | null; onApprove: () => void; onModify: () => void }) {
   const warnings = (plan.warnings ?? []).filter((w) => typeof w === "string" && w.trim());
   return (
     <section className="glass r-20 border-amber/50 p-4 ring-1 ring-amber/40" aria-label="Render plan">
@@ -67,14 +70,14 @@ export function RenderPlanView({ plan, busy, renderReady, onApprove, onModify }:
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button onClick={onApprove} disabled={busy || !renderReady} className="pill-primary !h-9 text-xs disabled:opacity-50" title={renderReady ? "Render this plan on the CPU" : "Rendering needs media-forge ready and ffmpeg found"}>
+        <button onClick={onApprove} disabled={busy || !renderReady} className="pill-primary !h-9 text-xs disabled:opacity-50" title={renderReady ? "Render this plan on the CPU" : (offReason ?? RENDER_OFF)}>
           {busy ? <Loader2 size={13} className="animate-spin" /> : <Clapperboard size={13} />} Approve &amp; Render
         </button>
         <button onClick={onModify} className="pill-glass !h-9 text-xs">
           <PencilLine size={13} /> Modify Plan
         </button>
       </div>
-      {!renderReady && <p className="mt-2 fs-11 text-amber-soft">Rendering is off until media-forge is green.</p>}
+      {!renderReady && <p className="mt-2 fs-11 text-amber-soft">{offReason ?? RENDER_OFF}</p>}
     </section>
   );
 }
@@ -84,5 +87,5 @@ export function RenderPlanCard() {
   const busy = useDirector((s) => s.planBusy);
   const readiness = useDirector((s) => s.readiness);
   if (!plan) return null;
-  return <RenderPlanView plan={plan} busy={busy} renderReady={canRender(readiness)} onApprove={() => void approvePlan()} onModify={() => modifyPlan("timeline")} />;
+  return <RenderPlanView plan={plan} busy={busy} renderReady={canRender(readiness)} offReason={renderOffReason(readiness)} onApprove={() => void approvePlan()} onModify={() => modifyPlan("timeline")} />;
 }

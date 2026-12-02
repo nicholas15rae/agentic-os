@@ -1404,6 +1404,32 @@ pub(crate) async fn warm_live(app: &tauri::AppHandle) {
     }
 }
 
+/// Pure: should a status check (the Director's readiness) start a background listing of
+/// `s`, whose cached status is `status`? Only an enabled stdio server nobody has listed
+/// lately ("unknown": never listed, or its listing went stale), and never while MCP is set
+/// to Deny or the kill switch is on (the same gate as `warm_live`). A server that is
+/// already starting, failed recently or is fine is left alone.
+pub(crate) fn should_warm(cfg: &os_core::OsConfig, s: &McpServer, status: &str) -> bool {
+    cfg.permissions.mcp != super::bridge::Tier::Deny && !cfg.privacy.kill_switch && s.enabled && s.transport == "stdio" && status == "unknown"
+}
+
+/// Start a background listing of each server in `ids` that `should_warm` allows, given
+/// `statuses` from `cached_statuses`. Never waits for the listing (zero wait), and
+/// `start_or_join_listing` joins one already running, so repeated calls never spawn twice.
+/// Returns the ids it kicked.
+pub(crate) async fn warm_ids(state: &DispatchState, os: &OsState, ids: &[&str], statuses: &[Value]) -> Vec<String> {
+    let cfg = os.snapshot();
+    let mut kicked = Vec::new();
+    for s in cfg.mcps.iter().filter(|s| ids.contains(&s.id.as_str())) {
+        let status = statuses.iter().find(|v| v["id"] == s.id.as_str()).and_then(|v| v["status"].as_str()).unwrap_or("unknown");
+        if should_warm(&cfg, s, status) {
+            let _ = tools_of(state, os, s, false, Duration::ZERO).await;
+            kicked.push(s.id.clone());
+        }
+    }
+    kicked
+}
+
 /// Each server's state as far as it is known *without a network call*: off, the
 /// builtin's local readiness, a missing token, a cached failure or a cached success.
 /// `"unknown"` = not listed in the last 10 minutes. Error text only, never tokens.
@@ -3251,6 +3277,31 @@ mod tests {
         let json = serde_json::to_value(&cfg.mcps[1]).unwrap();
         assert!(json.get("readOnly").is_none());
         assert_eq!(serde_json::to_value(&cfg.mcps[0]).unwrap()["readOnly"], true);
+    }
+
+    #[test]
+    fn readiness_warms_only_unknown_enabled_stdio_servers_and_never_past_the_gates() {
+        use super::super::bridge::Tier;
+        let mut cfg = OsConfig::default();
+        cfg.permissions.mcp = Tier::Ask;
+        cfg.privacy.kill_switch = false;
+        let stdio = McpServer { id: "shotcut".into(), transport: "stdio".into(), command: "x".into(), enabled: true, ..Default::default() };
+        assert!(should_warm(&cfg, &stdio, "unknown"));
+        // Already starting, fine, recently failed, or off: no new spawn.
+        for st in ["starting", "ok", "error", "off", "needs_token"] {
+            assert!(!should_warm(&cfg, &stdio, st), "{st}");
+        }
+        assert!(!should_warm(&cfg, &McpServer { enabled: false, ..stdio.clone() }, "unknown"), "disabled");
+        assert!(!should_warm(&cfg, &McpServer { transport: "http".into(), url: "http://127.0.0.1:9/mcp".into(), ..stdio.clone() }, "unknown"), "http is never warmed");
+        cfg.permissions.mcp = Tier::Allow;
+        assert!(should_warm(&cfg, &stdio, "unknown"));
+        // MCP set to Deny: never spawns.
+        cfg.permissions.mcp = Tier::Deny;
+        assert!(!should_warm(&cfg, &stdio, "unknown"), "deny");
+        // Kill switch on: never spawns.
+        cfg.permissions.mcp = Tier::Allow;
+        cfg.privacy.kill_switch = true;
+        assert!(!should_warm(&cfg, &stdio, "unknown"), "kill switch");
     }
 
     #[test]

@@ -6,6 +6,7 @@ import { addNote, approvePlan, canRender, discardRevision, requestPlan, resolveN
 import { timecode } from "./manifest";
 import { previewSource } from "./PreviewPlayer";
 import { latestRound, notePlacement, noteTarget, sortNotes } from "./review-ui";
+import { renderOffReason } from "./readiness";
 
 export interface ReviewPanelViewProps {
   notes: Note[];
@@ -17,6 +18,8 @@ export interface ReviewPanelViewProps {
   renderName: (id: string) => string;
   hasPlan: boolean;
   renderReady: boolean;
+  /** Why rendering is off, in plain words (shown under the revision when it is). */
+  renderOffReason?: string | null;
   planBusy: boolean;
   onAdd: (text: string) => Promise<boolean>;
   onSeek: (note: Note) => void;
@@ -81,7 +84,7 @@ export function ReviewPanelView(p: ReviewPanelViewProps) {
           {p.revision.summary && <p className="mt-1 fs-12 text-ink-2">{p.revision.summary}</p>}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {p.hasPlan ? (
-              <button onClick={p.onApproveRevision} disabled={p.planBusy || !p.renderReady} className="pill-primary !h-8 !px-3 text-xs disabled:opacity-50" title={p.renderReady ? "Approve the plan and render it on the CPU" : "Rendering needs media-forge ready and ffmpeg found"}>
+              <button onClick={p.onApproveRevision} disabled={p.planBusy || !p.renderReady} className="pill-primary !h-8 !px-3 text-xs disabled:opacity-50" title={p.renderReady ? "Approve the plan and render it on the CPU" : (p.renderOffReason ?? "Rendering is off until the render tool on the PC is ready.")}>
                 {p.planBusy ? <Loader2 size={12} className="animate-spin" /> : <Clapperboard size={12} />} Approve plan
               </button>
             ) : (
@@ -93,6 +96,7 @@ export function ReviewPanelView(p: ReviewPanelViewProps) {
               <X size={12} /> Discard
             </button>
           </div>
+          {p.hasPlan && !p.renderReady && p.renderOffReason && <p className="mt-1.5 fs-11 text-amber-soft">{p.renderOffReason}</p>}
         </div>
       )}
 
@@ -182,6 +186,7 @@ export function ReviewPanel() {
       }}
       hasPlan={!!plan}
       renderReady={canRender(readiness)}
+      renderOffReason={renderOffReason(readiness)}
       planBusy={planBusy}
       onAdd={async (text) => !!(await addNote(text, placement))}
       onSeek={(n) => {

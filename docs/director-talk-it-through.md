@@ -19,6 +19,14 @@ app: one live Gemini turn with Nic's key, the local-model path on Bionic, and th
 | Phone | Done (untested on device) | `director_brief_turn` on the phone allowlist in `os_api.py:1788`, `director_remote.rs:44` and `remote.ts`, kept in sync by `tests/test_os_director_inbox.py`; the key stays on the PC. |
 | Key safety | Done | header only, scrubbed from errors (`director_brief.rs:149`), unit tests can't read real keys (`live_cloud()`, `:198`); mocked-Gemini Rust tests. |
 
+**Independent review 12-02 (branch `feat/director-talk-it-through-review`, commit `cde435d`):**
+- Fixed: a recording ended by the mic's 90 s safety cap was dropped. It is now transcribed and sent (`adapter-gabagoul.ts` `useGabagoulDictation`, `TalkItThrough.tsx` `useDictation(onAutoStop)`).
+- Fixed: Whisper had no timeout (endless mic spinner). It now stops after 45 s with a plain message (`TRANSCRIBE_TIMEOUT_MS`).
+- Fixed: once the project opens it replaces the first screen and the panel unmounts, so a failure saving the outputs, brief or shot list after that was silent. The adapter now has `notify` (Gabagoul shows a toast), used by `afterSend` in `TalkItThrough.tsx`.
+- Fixed: the Local notice and Settings hint said the chat "stays on your PC". Local uses the Director's model chain, which can fall back past the PC, so they now promise only "not Google".
+- Checked and fine: no forbidden calls or Gabagoul paths in the new Director files (boundary test); only Nic's words, the assistant's questions and a file Nic attached on purpose go to Google; the key is sent only in a header, scrubbed from errors and never reaches the WebView or the phone; at most 3 questions; a typed plan fills the shot list through `populate_shot_list`; the phone path is allowlisted in all three places; no overflow at 360 px (Playwright).
+- Open (not fixed, small): over 12 chat lines the oldest (Nic's first words) drop out of the model's view; the idea saved in the brief still keeps all of them.
+
 **Rule (AGENTS.md "Director Suite Rule"):** the Director Suite stays self-contained so it can ship inside a
 standalone Scene Reader later. The brief assistant (Gemini / Local), the Director's model, storage and media
 are reached only through the small adapter layer Gabagoul provides; no hard-coded Gabagoul paths and no

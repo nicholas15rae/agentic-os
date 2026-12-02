@@ -607,13 +607,14 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-02 01:08 by `python scripts/update_status.py`._
+_Refreshed 2026-12-02 01:20 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `feat/director-talk-it-through` | 2 | `37bfaab` 2026-12-02 feat(director): "Talk it through" brief assistant behind a new Dire... | 2 files |
+| `feat/director-talk-it-through-review` | 5 | `656a7cd` 2026-12-02 docs(status): Talk it through review: 4 fixes, suites green | clean |
+| `feat/director-talk-it-through` | 3 | `deeaa90` 2026-12-02 docs(status): Director "Talk it through" built on feat/director-tal... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

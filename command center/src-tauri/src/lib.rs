@@ -712,6 +712,7 @@ pub fn run() {
             media::media_ingest_begin,
             media::media_ingest_chunk,
             media::media_ingest_finish,
+            media::media_ingest_upload,
             media::media_voiceover_save,
             media::media_manifest_save,
             media::media_render_snapshot,

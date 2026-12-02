@@ -1454,6 +1454,90 @@ pub(crate) fn ingest_finish(state: &MediaState, cfg: &os_core::OsConfig, upload_
     finalize_asset(state, cfg, &up.slug, &dst, &up.name, &up.role, true).inspect_err(|_| remove_staged(&dst))
 }
 
+// ── Phone uploads (gateway director_upload_api.py → raw/) ──────────────────────
+
+/// `<gateway data>/director-uploads`: where the gateway keeps the phone's finished uploads
+/// (`<id>.part` + `<id>.json`). The caller passes the gateway's data folder (gateway.workdir).
+pub(crate) fn phone_uploads_dir(cc_data_dir: &Path) -> PathBuf {
+    cc_data_dir.join("director-uploads")
+}
+
+fn is_upload_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Stage one finished phone upload into the project's `raw/` (Director command
+/// `media_ingest_upload`). Only an upload id comes from the phone, never a path: the files are
+/// looked up in `uploads_dir` by that id. The upload must be complete (the gateway checked its
+/// size and first bytes), for this project, and its size on disk must match. The file is moved
+/// (same drive), or copied byte-checked when it can't be, then finished exactly like
+/// `ingest_finish`. The gateway's copy is gone afterwards.
+pub(crate) fn ingest_upload(state: &MediaState, cfg: &os_core::OsConfig, uploads_dir: &Path, slug: &str, upload_id: &str, role: &str) -> Result<MediaAsset, String> {
+    if !is_upload_id(upload_id) {
+        return Err("that upload id isn't valid".into());
+    }
+    check_role(role)?;
+    if !valid_slug(slug) {
+        return Err(format!("no media project {slug:?}"));
+    }
+    let part = uploads_dir.join(format!("{upload_id}.part"));
+    let meta_path = uploads_dir.join(format!("{upload_id}.json"));
+    let meta: Value = std::fs::read_to_string(&meta_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or("That upload isn't on the PC any more. Add the file again.")?;
+    if meta["state"].as_str() != Some("complete") {
+        return Err("That upload hasn't finished yet.".into());
+    }
+    if meta["slug"].as_str() != Some(slug) {
+        return Err("That upload belongs to another project.".into());
+    }
+    let size = meta["size"].as_u64().ok_or("That upload's details are damaged. Add the file again.")?;
+    let on_disk = std::fs::metadata(&part).map(|m| m.len()).map_err(|_| "That upload isn't on the PC any more. Add the file again.".to_string())?;
+    if on_disk != size {
+        return Err(format!("That upload is the wrong size on the PC ({on_disk} of {size} bytes). Add the file again."));
+    }
+    let name = safe_file_name(meta["name"].as_str().unwrap_or(""));
+    if kind_for_ext(&ext_of(&name)).is_none() {
+        return Err(format!("{name}: not a supported video, photo or audio file"));
+    }
+    load_project(state, slug)?;
+    let raw = project_root(state, slug)?.join("raw");
+    std::fs::create_dir_all(&raw).map_err(|e| format!("create {}: {e}", raw.display()))?;
+    let dst = unique_path(&raw, &name);
+    let moved = std::fs::rename(&part, &dst).is_ok();
+    if !moved {
+        copy_byte_checked(&part, &dst)?;
+    }
+    match finalize_asset(state, cfg, slug, &dst, &name, role, true) {
+        Ok(a) => {
+            if !moved {
+                let _ = std::fs::remove_file(&part);
+            }
+            let _ = std::fs::remove_file(&meta_path);
+            Ok(a)
+        }
+        Err(e) => {
+            // Put a moved file back so a Retry can stage it again (ffprobe missing is transient).
+            if moved {
+                if let Ok(m) = std::fs::metadata(&dst) {
+                    let mut perm = m.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    perm.set_readonly(false);
+                    let _ = std::fs::set_permissions(&dst, perm);
+                }
+                if std::fs::rename(&dst, &part).is_err() {
+                    remove_staged(&dst);
+                    let _ = std::fs::remove_file(&meta_path);
+                }
+            } else {
+                remove_staged(&dst);
+            }
+            Err(e)
+        }
+    }
+}
+
 pub(crate) fn voiceover_save(state: &MediaState, cfg: &os_core::OsConfig, slug: &str, bytes: &[u8], mime: &str) -> Result<MediaAsset, String> {
     let ext = match mime {
         "audio/webm" => "webm",
@@ -3956,6 +4040,18 @@ pub async fn media_ingest_finish(app: tauri::AppHandle, upload_id: String) -> Re
     .await
 }
 
+/// Stage a file the phone uploaded through the gateway (director_upload_api.py) by its upload id.
+/// The phone's Staging Bin "Add" (allowlisted in director_remote.rs).
+#[tauri::command]
+pub async fn media_ingest_upload(app: tauri::AppHandle, slug: String, upload_id: String, role: String) -> Result<MediaAsset, String> {
+    blocking(move || {
+        let cfg = app.state::<OsState>().snapshot();
+        let dir = phone_uploads_dir(&super::maps::cc_data_dir(&app.state::<super::dispatch::DispatchState>()));
+        ingest_upload(&app.state::<MediaState>(), &cfg, &dir, &slug, &upload_id, &role)
+    })
+    .await
+}
+
 /// Raw body = the recording; headers `x-slug`, `x-mime`.
 #[tauri::command]
 pub async fn media_voiceover_save(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<MediaAsset, String> {
@@ -5589,6 +5685,83 @@ mod tests {
         v.scenes = Some(vec![1.0, 2.5]);
         save_asset(&st, &v).unwrap();
         assert_eq!(load_asset(&st, &p.slug, "v").unwrap().scenes, Some(vec![1.0, 2.5]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn put_phone_upload(dir: &Path, id: &str, slug: &str, name: &str, bytes: &[u8], size: u64, state: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(format!("{id}.part")), bytes).unwrap();
+        std::fs::write(dir.join(format!("{id}.json")), json!({ "id": id, "slug": slug, "name": name, "size": size, "received": bytes.len(), "state": state }).to_string()).unwrap();
+    }
+
+    const UP_ID: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn phone_upload_refuses_bad_ids_unfinished_wrong_size_and_other_projects() {
+        let root = tmp_root();
+        let st = MediaState::in_memory(&root);
+        let cfg = os_core::OsConfig::default();
+        let p = create_project(&st, "Phone", None).unwrap();
+        let dir = phone_uploads_dir(&root.join("cc"));
+        // Only a 32-hex id: never a path, never upper case.
+        for bad in ["", "..\\..\\secret", "../0123456789abcdef0123456789abcd", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcde", "0123456789abcdef0123456789abcdef0"] {
+            assert!(ingest_upload(&st, &cfg, &dir, &p.slug, bad, "clip").unwrap_err().contains("isn't valid"), "{bad}");
+        }
+        assert!(ingest_upload(&st, &cfg, &dir, &p.slug, UP_ID, "director").unwrap_err().contains("unknown asset role"));
+        assert!(ingest_upload(&st, &cfg, &dir, &p.slug, UP_ID, "clip").unwrap_err().contains("isn't on the PC"));
+        put_phone_upload(&dir, UP_ID, &p.slug, "take.mp4", b"abc", 10, "open");
+        assert!(ingest_upload(&st, &cfg, &dir, &p.slug, UP_ID, "clip").unwrap_err().contains("hasn't finished"));
+        put_phone_upload(&dir, UP_ID, &p.slug, "take.mp4", b"abc", 10, "complete");
+        assert!(ingest_upload(&st, &cfg, &dir, &p.slug, UP_ID, "clip").unwrap_err().contains("wrong size"));
+        put_phone_upload(&dir, UP_ID, "another-project", "take.mp4", b"abc", 3, "complete");
+        assert!(ingest_upload(&st, &cfg, &dir, &p.slug, UP_ID, "clip").unwrap_err().contains("another project"));
+        put_phone_upload(&dir, UP_ID, &p.slug, "notes.exe", b"abc", 3, "complete");
+        assert!(ingest_upload(&st, &cfg, &dir, &p.slug, UP_ID, "clip").unwrap_err().contains("not a supported"));
+        put_phone_upload(&dir, UP_ID, "no-such", "take.mp4", b"abc", 3, "complete");
+        assert!(ingest_upload(&st, &cfg, &dir, "no-such", UP_ID, "clip").unwrap_err().contains("no media project"));
+        // Nothing reached raw/.
+        assert_eq!(std::fs::read_dir(project_root(&st, &p.slug).unwrap().join("raw")).map(|d| d.count()).unwrap_or(0), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn phone_upload_that_cant_be_read_stays_for_a_retry() {
+        let root = tmp_root();
+        let st = MediaState::in_memory(&root);
+        let p = create_project(&st, "Phone junk", None).unwrap();
+        let dir = phone_uploads_dir(&root.join("cc"));
+        put_phone_upload(&dir, UP_ID, &p.slug, "junk.mp4", b"\0\0\0\x18ftypnot really a video", 26, "complete");
+        // ffprobe can't read it (or isn't installed): refused, and the upload is put back.
+        assert!(ingest_upload(&st, &os_core::OsConfig::default(), &dir, &p.slug, UP_ID, "clip").is_err());
+        assert!(dir.join(format!("{UP_ID}.part")).exists() && dir.join(format!("{UP_ID}.json")).exists());
+        assert_eq!(std::fs::read_dir(project_root(&st, &p.slug).unwrap().join("raw")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn phone_upload_stages_into_raw_and_leaves_nothing_behind() {
+        let root = tmp_root();
+        let st = MediaState::in_memory(&root);
+        let p = create_project(&st, "Phone take", None).unwrap();
+        let scratch = root.join("scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let Some(clip) = make_clip(&scratch, "c.mp4", "testsrc=size=160x120:rate=15", Some("sine=frequency=440:sample_rate=48000"), 1.0) else {
+            eprintln!("ffmpeg not found: skipping the phone upload staging test");
+            return;
+        };
+        let bytes = std::fs::read(&clip).unwrap();
+        let dir = phone_uploads_dir(&root.join("cc"));
+        put_phone_upload(&dir, UP_ID, &p.slug, "My take: 1.mp4", &bytes, bytes.len() as u64, "complete");
+        let a = ingest_upload(&st, &os_core::OsConfig::default(), &dir, &p.slug, UP_ID, "clip").unwrap();
+        assert_eq!((a.kind.as_str(), a.role.as_str(), a.name.as_str(), a.read_only, a.size_bytes), ("video", "clip", "My take_ 1.mp4", true, bytes.len() as u64));
+        let raw = project_root(&st, &p.slug).unwrap().join("raw");
+        assert!(Path::new(&a.path).starts_with(dunce_canon(&raw).unwrap_or(raw.clone())) || a.path.contains("raw"), "{}", a.path);
+        assert_eq!(std::fs::read(&a.path).unwrap(), bytes);
+        assert!(!dir.join(format!("{UP_ID}.part")).exists() && !dir.join(format!("{UP_ID}.json")).exists());
+        assert_eq!(list_assets(&st, &p.slug).unwrap().len(), 1);
+        // Staging the same id again finds nothing (no double asset).
+        assert!(ingest_upload(&st, &os_core::OsConfig::default(), &dir, &p.slug, UP_ID, "clip").unwrap_err().contains("isn't on the PC"));
+        remove_staged(Path::new(&a.path));
         let _ = std::fs::remove_dir_all(&root);
     }
 

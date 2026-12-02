@@ -7,8 +7,10 @@
 //! gateway checks the same allowlist (os_api.py `DIRECTOR_PHONE_CMDS`) and this runs it with the
 //! desktop's own command functions, so the project, shot list and Director turn are the desktop's.
 //!
-//! Only planning and bookkeeping commands. Rendering, Approve final, path ingest, file reveal,
-//! version restore and ComfyUI never run from the phone: those stay clicks on the PC.
+//! Only planning and bookkeeping commands, plus staging a file the phone already uploaded to the
+//! gateway (`media_ingest_upload`: an upload id, never a path). Rendering, Approve final, PC path
+//! ingest, file reveal, version restore and ComfyUI never run from the phone: those stay clicks on
+//! the PC.
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -20,7 +22,7 @@ use super::os_core::OsState;
 use super::{director, director_brief, director_style, media, scene_reader};
 
 /// Keep in step with os_api.py `DIRECTOR_PHONE_CMDS` and remote.ts (a Python test compares all three).
-pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 21] = [
+pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 22] = [
     "media_projects",
     "media_project_create",
     "media_project_get",
@@ -42,6 +44,8 @@ pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 21] = [
     "media_note_resolve",
     "media_asset_update",
     "director_brief_turn",
+    // Staging Bin "Add" on the phone: a finished gateway upload, named by its id only.
+    "media_ingest_upload",
 ];
 
 /// The refusal for anything outside the allowlist (the phone shows it as is).
@@ -122,6 +126,7 @@ pub(crate) async fn run(app: &AppHandle, p: &Value) -> Result<Value, String> {
         "media_render_plan" => wrap(media::media_render_plan(app, arg(&a, "slug")?, arg(&a, "proposedBy")?).await),
         "media_note_add" => wrap(media::media_note_add(app, arg(&a, "slug")?, arg(&a, "note")?).await),
         "media_note_resolve" => wrap(media::media_note_resolve(app, arg(&a, "slug")?, arg(&a, "noteId")?, arg(&a, "manual")?).await),
+        "media_ingest_upload" => wrap(media::media_ingest_upload(app, arg(&a, "slug")?, arg(&a, "uploadId")?, arg(&a, "role")?).await),
         "media_asset_update" => wrap(media::media_asset_update(app, arg(&a, "slug")?, arg(&a, "assetId")?, arg(&a, "tags")?, arg(&a, "moments")?, arg(&a, "slotId")?).await),
         _ => Err(DESKTOP_ONLY.into()),
     }
@@ -137,7 +142,7 @@ mod tests {
         let (cmd, args) = parse(&p).unwrap();
         assert_eq!((cmd, args["title"].as_str()), ("media_project_create", Some("Self-tape")));
         assert_eq!(parse(&json!({ "cmd": "media_projects" })).unwrap().1, json!({}));
-        for bad in ["media_render_execute", "media_approve_final", "media_ingest_paths", "media_reveal", "media_manifest_restore", "comfy_enqueue", "security_lock"] {
+        for bad in ["media_render_execute", "media_approve_final", "media_ingest_paths", "media_ingest_begin", "media_ingest_chunk", "media_ingest_finish", "media_reveal", "media_manifest_restore", "comfy_enqueue", "security_lock"] {
             assert_eq!(parse(&json!({ "cmd": bad, "args": {} })).unwrap_err(), DESKTOP_ONLY, "{bad}");
         }
         assert!(parse(&json!({ "args": {} })).is_err());
@@ -157,6 +162,15 @@ mod tests {
         let b: director_brief::BriefTurnRequest = arg(&json!({ "req": { "provider": "gemini", "system": "s", "messages": [{ "role": "user", "text": "a TikTok" }], "schema": {}, "attachment": null } }), "req").unwrap();
         assert_eq!((b.provider.as_str(), b.attachment.is_none()), ("gemini", true));
         assert!(parse(&json!({ "cmd": "director_brief_turn", "args": { "req": {} } })).is_ok());
+    }
+
+    #[test]
+    fn a_finished_phone_upload_stages_by_id() {
+        let p = json!({ "cmd": "media_ingest_upload", "args": { "slug": "s", "uploadId": "0123456789abcdef0123456789abcdef", "role": "clip" } });
+        let (cmd, a) = parse(&p).unwrap();
+        assert_eq!(cmd, "media_ingest_upload");
+        assert_eq!(arg::<String>(&a, "uploadId").unwrap(), "0123456789abcdef0123456789abcdef");
+        assert_eq!(arg::<String>(&a, "role").unwrap(), "clip");
     }
 
     #[test]

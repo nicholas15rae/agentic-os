@@ -23,6 +23,8 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
     - **4 Trading watch:** gateway watcher (read-only GETs to the bridge, no model, no trading tools on Tony) sends fills, stops and the day's P&L to the phone ('Trading watch' notification category). Off by default: Settings â†’ Comms â†’ Trading watch, or say "watch the trades" / "watch mode off".
     - **5 Coins:** audit `docs/reports/coins-audit-2026-12-01.md` (before: a chat-regex loop, no Tony tool, live balance 0). Now: the gateway owns the ledger (`coins_api.py`, idempotent payouts for receipts, estimates, invoices sent, to-dos done, streaks); `tony.award_coins` with a fixed table (Settings â†’ Business â†’ Coins); unbacked "I awarded" claims are corrected; unverifiable claims raise a confirm card; gym = 20+ min geofence once a day, backup LA Fitness notification listener (needs Notification access on the S22); optional nightly wrap-up, off by default.
     - Tests: tsc clean; vitest 4,589/4,589; Python gate 2,282 OK; cargo lib 1,838/1,838.
+  - **Director 'Talk it through' 12-02** (`docs/director-talk-it-through.md`; built + reviewed, merged here b2690b6): button on the Director's first screen, chat panel with mic + text, at most 3 questions, editable one-screen brief, Send to Director fills the shot list from a typed plan (no Director turn, nothing to guess), 'Brief assistant: Gemini / Local' (Settings > Integrations > AI & models > Director; reuses the `gemini` key, PC only), Google notice, no media unless attached on purpose, plain fallback to the typed start. First use of the **Director adapter** (`features/director/adapter.ts` + `adapter-gabagoul.ts`, boundary test). Review fixed: 90 s recording dropped, endless STT spinner, silent Send failure, Local notice overpromised. Tests: tsc clean; vitest 4,701/4,701; Python gate 2,359 OK; cargo lib 1,880/1,880; Playwright Director 6/6 (1440 + 360 px, mocked model). Not tried: a live Gemini turn (needs Nic's key), the phone. Open for Nic: should Local stay on the PC only (no droplet/cloud fallback)?
+  - **Scene Reader:** handed to the Scene Reader chat 12-02 (handoff on Scene-Reader `scene/plan-takes`); this chat does Gabagoul only.
   - **URGENT pass 12-01 (Nic):** each fix built and independently reviewed, merged here (6e268f7).
     - **Pairing never expires.** No single token timeout; the phone kept asking because (1) the phone app's OWN session locked after 15 min idle / 60 min re-verify and on every cold start (persistence off on Android; 'Stay signed in' was desktop-only), (2) the companion QR pairing never completed (needed an approval within 120 s that nothing sent: 10 `companion_pair_qr` events, all `replaced:false`), (3) any 401 (e.g. a call before the Keystore read finished: 18 today) showed 'Pair this phone', plus latent paths (keychain error rotated the shared token, decrypt error deleted the phone token, gateway URL only in localStorage, unreadable devices.json = no devices). Fixed: phone base session never locks and survives restarts (step-ups unchanged); 401s carry TOKEN_MISSING/REVOKED/UNKNOWN and only REVOKED unpairs; 503 GATEWAY_BUSY instead of 401 while files are rewritten; token never rotates on its own; pairing record in the Keystore with a versioned silent migration; QR pairing confirms itself; per-phone 'Unpair this phone' in desktop Settings > Devices. Note: the S22 uses the SHARED token, so unpairing it rotates that token for every device on it.
     - **Director self-tape stuck.** The phone ran the full Director studio itself (the Android app is Tauri too) and tried to create the project under G:i-hub\media on Android: 'Read-only file system'; the Start form swallowed the error (dead button). Fixed: the phone sends Director steps to the PC through the inbox (kind `director`, 20-command allowlist in Python/Rust/TS; render, approve-final, ingest, uploads stay PC-only); Director items run beside Tony's turns; Start shows Starting..., plain error + Retry, 90 s timeout.
@@ -607,13 +609,14 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-02 01:20 by `python scripts/update_status.py`._
+_Refreshed 2026-12-02 01:28 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `feat/director-talk-it-through-review` | 5 | `656a7cd` 2026-12-02 docs(status): Talk it through review: 4 fixes, suites green | clean |
+| `claude/gabagoul-section-pass-e3ade8` | 8 | `f570f83` 2026-12-02 test(director): Part 6 check expects the preset line in plain words... | 2 files |
+| `feat/director-talk-it-through-review` | 6 | `2bf0bda` 2026-12-02 docs(status): refresh branch block | clean |
 | `feat/director-talk-it-through` | 3 | `deeaa90` 2026-12-02 docs(status): Director "Talk it through" built on feat/director-tal... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 

@@ -59,6 +59,28 @@ app: one live Gemini turn with Nic's key, the local-model path on Bionic, and th
   the cloud (e.g. an Ollama `-cloud` model or LiteLLM on loopback) can't be told apart from a real PC model;
   none is in today's chain.
 
+**Live with Nic's Gemini key (12-02, branch `fix/director-gemini-model`):** the first real turn failed:
+Google retired `gemini-2.5-flash` for new keys (404 "no longer available to new users") and answered 503 on
+most Flash models. Fixed in `src-tauri/src/commands/director_brief.rs`: no model name is hard-coded any more;
+`rank_brief_models` ranks the key's own model list (two newest stable Flash, the Flash alias, the newest
+preview, the newest Flash-Lite, the Lite alias, one Lite preview; no TTS / image / live models),
+`gemini_turn` tries them in order inside 50 s (15 s per model but the last), skips a 404 model for the run,
+moves on after 408 / 429 / 5xx / timeouts / a dropped connection, stops at once on a key problem or any other
+4xx (Google's own words), remembers the model that answered, and says "Gemini is busy right now. Try again in a
+minute." (`BUSY_MESSAGE`) when every model was busy. Reviewed (branch commit `afc95dd`: busy vs permanent 4xx,
+reset connections, one name per version, plain names only in the URL path, aliases when every listed model is
+gone). Rust 15/15 in the file.
+Live run (desktop app rebuilt 09:47, real page in Edge with every Director command sent through the PC inbox,
+the phone's path: `command center/tests/live/talk-it-through-live.mjs`):
+- TikTok ("a 30-second TikTok about my new pendant, moody, close-ups"): no question needed, brief "Pendant
+  Reveal" TikTok 9:16, 3 close-up shots, captions on; Send to Director made project `zz-live-tiktok-pendant-reveal`
+  on the PC with the 3 shots in its shot list. 33 s (busy models first; the 15 s cap came after).
+- Self-tape (nurse, night shift, ~2 min): brief in 1.6 s, self_tape 16:9, Slate + Scene Take (medium), captions off.
+- Vague ("I want to make a video about my pendant"): one question ("Which platform are you posting this on, and
+  what is the tone?"), then the brief: TikTok 9:16, 20 s, 4 shots.
+- Answered by `gemini-3.5-flash-lite` (the others were 503). Not tried: the mic and an attachment live, and
+  the panel on the S22 itself (same inbox path, tested from the PC).
+
 **Rule (AGENTS.md "Director Suite Rule"):** the Director Suite stays self-contained so it can ship inside a
 standalone Scene Reader later. The brief assistant (Gemini / Local), the Director's model, storage and media
 are reached only through the small adapter layer Gabagoul provides; no hard-coded Gabagoul paths and no

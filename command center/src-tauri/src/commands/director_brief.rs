@@ -493,6 +493,15 @@ mod tests {
         let mut lan = by("lmstudio");
         lan.base_url = "http://192.168.1.20:1234/v1".into();
         assert!(!is_pc_model(&lan, &os));
+        // Host NAMES that only look local are resolved by DNS and can point anywhere.
+        for url in ["http://127.example.com:1235/v1", "http://lmstudio.localhost:1235/v1", "http://0.0.0.0:1235/v1", "not a url"] {
+            lan.base_url = url.into();
+            assert!(!is_pc_model(&lan, &os), "{url}");
+        }
+        for url in ["http://localhost:1235/v1", "http://LOCALHOST:1235/v1", "http://127.0.0.2:1235/v1", "http://[::1]:1235/v1"] {
+            lan.base_url = url.into();
+            assert!(is_pc_model(&lan, &os), "{url}");
+        }
         // Anything named the droplet is never the PC, even on a loopback tunnel.
         let mut tunnel = by("lmstudio");
         tunnel.id = "droplet".into();

@@ -1197,7 +1197,19 @@ pub(crate) const PC_MODEL_UNAVAILABLE: &str = "The PC's model isn't available ri
 /// Agentic OS gateway (its CLIs reach cloud models) or the AnythingLLM shim (its workspace model can
 /// be anywhere). Pure.
 pub(crate) fn is_pc_model(p: &Provider, os: &os_core::OsConfig) -> bool {
-    p.kind == Kind::Local && !os_core::is_remote(p) && !os_core::is_droplet(p, os) && !is_allm_shim(p)
+    p.kind == Kind::Local && on_this_pc(&p.base_url) && !os_core::is_droplet(p, os) && !is_allm_shim(p)
+}
+
+/// Strict loopback for the PC-only promise (pure): a loopback IP literal or exactly `localhost`.
+/// Stricter than `os_core::is_loopback_host`, which also takes a host NAME starting "127." (e.g.
+/// `127.example.com`) or ending ".localhost"; both are resolved by DNS and can point anywhere.
+pub(crate) fn on_this_pc(base_url: &str) -> bool {
+    match url::Url::parse(base_url).ok().as_ref().and_then(url::Url::host) {
+        Some(url::Host::Ipv4(a)) => a.is_loopback(),
+        Some(url::Host::Ipv6(a)) => a.is_loopback(),
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        None => false,
+    }
 }
 
 /// The PC-only plan (pure): the chain's PC models in order, then `primary_local` if it is one and

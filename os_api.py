@@ -1777,7 +1777,8 @@ def _validate_action_payload(payload: dict) -> None:
 # phone, where the Director's projects (G:\ai-hub\media) and its model don't exist, so the phone's
 # Director page sends each JSON command here and the desktop runs it (pipeline.rs
 # InboxAction::Director -> director_remote.rs, which keeps the same allowlist). Only planning and
-# bookkeeping commands: nothing renders, approves a final, ingests a path or opens a file.
+# bookkeeping commands, plus staging a finished phone upload: nothing renders, approves a final,
+# ingests a PC path or opens a file.
 DIRECTOR_PHONE_CMDS = frozenset({
     "media_projects", "media_project_create", "media_project_get", "media_project_update",
     "media_manifest_save", "media_chat_log", "director_turn", "media_review_get",
@@ -1786,6 +1787,9 @@ DIRECTOR_PHONE_CMDS = frozenset({
     "media_render_plan", "media_note_add", "media_note_resolve", "media_asset_update",
     # "Talk it through": the PC calls the brief model (Gemini with its own key, or the local model).
     "director_brief_turn",
+    # Staging Bin "Add" on the phone: the file was uploaded to the gateway first
+    # (director_upload_api.py); the PC moves that finished upload into the project by its id only.
+    "media_ingest_upload",
 })
 _DIRECTOR_KEYS = {"cmd", "args"}
 # A Director turn carries the project's context (brief, assets, timeline, transcript lines).

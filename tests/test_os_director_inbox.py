@@ -49,6 +49,9 @@ class DirectorPayloadTests(unittest.TestCase):
             {"cmd": "media_render_execute", "args": {"slug": "a", "planId": "p"}},
             {"cmd": "media_approve_final", "args": {"slug": "a", "renderIds": []}},
             {"cmd": "media_ingest_paths", "args": {"slug": "a", "paths": ["C:\\Users"], "role": "footage"}},
+            {"cmd": "media_ingest_begin", "args": {"slug": "a", "name": "a.mp4", "sizeBytes": 3, "role": "clip"}},
+            {"cmd": "media_ingest_chunk", "args": {"uploadId": "u", "offset": 0}},
+            {"cmd": "media_ingest_finish", "args": {"uploadId": "u"}},
             {"cmd": "media_reveal", "args": {"path": "C:\\"}},
             {"cmd": "media_manifest_restore", "args": {"slug": "a"}},
             {"cmd": "comfy_enqueue", "args": {}},
@@ -66,6 +69,15 @@ class DirectorPayloadTests(unittest.TestCase):
         self.assertEqual(refused(p), 0)
         self.assertIn("director_brief_turn", os_api.DIRECTOR_PHONE_CMDS)
         self.assertEqual(refused({**p, "key": "AIza-should-never-be-sent"}), 400)
+
+    def test_a_finished_phone_upload_stages_by_id_only(self):
+        # Staging Bin "Add" on the phone: the bytes went to /api/director/uploads; the PC moves that
+        # upload into the project by its id (never a PC path from the phone).
+        p = {"cmd": "media_ingest_upload", "args": {"slug": "self-tape-sam", "uploadId": "0" * 32, "role": "clip"}}
+        self.assertEqual(refused(p), 0)
+        self.assertIn("media_ingest_upload", os_api.DIRECTOR_PHONE_CMDS)
+        for cmd in ("media_ingest_paths", "media_ingest_begin", "media_ingest_chunk", "media_ingest_finish"):
+            self.assertNotIn(cmd, os_api.DIRECTOR_PHONE_CMDS)
 
     def test_director_is_a_short_lived_kind_gateway_tony_never_takes(self):
         self.assertIn("director", os_api._QUEUE_KINDS)

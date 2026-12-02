@@ -88,7 +88,13 @@ function fake(answer: (req: BriefTurnRequest) => Promise<string> | string, provi
       saveBrief: async (b) => (f.calls.push("brief"), (f.brief = b), true),
       fillShotList: async (slots) => (f.calls.push("shots"), (f.slots = slots), true),
     },
-    media: { useDictation: () => ({ state: "idle", level: 0, start: async () => undefined, stop: async () => null }) },
+    media: {
+      useDictation: () => ({ state: "idle", level: 0, start: async () => undefined, stop: async () => null }),
+      uploadForStaging: async () => {
+        throw new Error("not in these tests");
+      },
+      dropUploadForStaging: async () => undefined,
+    },
     notify: (m) => void f.calls.push(`notify:${m}`),
   };
   return f;

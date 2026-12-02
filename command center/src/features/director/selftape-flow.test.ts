@@ -227,8 +227,20 @@ describe("the phone's failure paths say what happened", () => {
     await expect(api.renderExecute({ slug: "s", planId: "p" } as never)).rejects.toThrow(remote.DESKTOP_ONLY_MESSAGE);
     await expect(api.reveal({ path: "C:\\" })).rejects.toThrow(remote.DESKTOP_ONLY_MESSAGE);
     await expect(api.voiceoverSave({ slug: "s", bytes: new Uint8Array(1), mime: "audio/webm" })).rejects.toThrow(remote.DESKTOP_ONLY_MESSAGE);
+    // PC paths and the PC's own in-memory upload stay off the phone (it stages by upload id).
+    await expect(api.ingestPaths({ slug: "s", paths: ["C:\\x.mp4"], role: "clip" })).rejects.toThrow(remote.DESKTOP_ONLY_MESSAGE);
+    await expect(api.ingestBegin({ slug: "s", name: "a.mp4", sizeBytes: 3, role: "clip" })).rejects.toThrow(remote.DESKTOP_ONLY_MESSAGE);
+    await expect(api.ingestFinish({ uploadId: "u" })).rejects.toThrow(remote.DESKTOP_ONLY_MESSAGE);
     expect(posted).toEqual([]);
     expect(native).not.toHaveBeenCalled();
+  });
+
+  it("staging a phone upload is allowed and waits longer for the PC", () => {
+    expect(remote.isPhoneDirectorCmd("media_ingest_upload")).toBe(true);
+    expect(remote.remoteCapMs("media_ingest_upload")).toBe(remote.REMOTE_STAGE_CAP_MS);
+    expect(remote.REMOTE_STAGE_CAP_MS).toBeGreaterThanOrEqual(120_000);
+    expect(remote.remoteCapMs("director_turn")).toBe(remote.REMOTE_TURN_CAP_MS);
+    expect(remote.remoteCapMs("media_projects")).toBe(remote.REMOTE_CAP_MS);
   });
 
   it("an unreachable gateway and a refused command map to plain sentences", async () => {

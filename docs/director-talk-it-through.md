@@ -1,7 +1,23 @@
-# Director: "Talk it through" brief assistant (QUEUED 12-01)
+# Director: "Talk it through" brief assistant (BUILT 12-02, branch `feat/director-talk-it-through`)
 
-Status: **Queued.** Starts after the current work, and only once the Director first-screen bug fix
-(urgent pass 12-01) is tested end to end. Gemini for now, local model later.
+Status: **Done in the branch, Partial overall** (not merged, not live; no rebuild). Built and tested
+against mocks only: nothing was sent to Google and no live model was called. Still to do on the real
+app: one live Gemini turn with Nic's key, the local-model path on Bionic, and the phone APK.
+
+## Build status (12-02, file evidence; paths under `command center/`)
+
+| Spec point | Status | Where |
+|---|---|---|
+| Adapter (AGENTS.md rule) | Done | `src/features/director/adapter.ts:40` (interface: briefAssistant, model, storage, media), `adapter-gabagoul.ts` (Gabagoul's implementation: desktop native command, phone via the PC inbox, Whisper dictation), registered at `src/sections/DirectorSuiteSection.tsx:35`. Boundary test `adapter-boundary.test.ts` greps features/director: only `adapter-gabagoul.ts` and a frozen legacy list (older files, moved behind the adapter when next touched) may reach the host. |
+| 1. Button, chat panel, mic + text box | Done | `EmptyState.tsx:169` (next to Presets), `TalkItThrough.tsx:40`; mic at `TalkItThrough.tsx:160` uses the app's tap-to-record + Whisper through the adapter (never Tony's turn path). Checked at 1440 and 360 px (`tests/ui/director-talk-it-through.spec.ts`). |
+| 2. At most 2-3 questions, only if something important is missing | Done | `brief-contract.ts:21` (`MAX_QUESTIONS = 3` over the whole chat), prompt and cap in `briefRequest` (`:163`) and `parseBriefReply` (`:257`); questions past the cap fall back. |
+| 3. One-screen editable brief, Send to Director | Done | `BriefEditor.tsx:36`: format + aspect, length, tone, shot rows (add, remove, move up/down), captions, music / style notes. |
+| 4. Structured plan, shot list filled deterministically | Done | `brief-plan.ts:82` `briefToPlan` (typed `DirectorPlan`: preset, template, outputs, aspect, captions, CreativeBrief with Nic's own words as the idea, slots with phone tips from framing), `:131` `sendBriefToDirector` (create project, outputs, brief, then `fillShotList` = `applyDirectorActions` with a `populate_shot_list`, `adapter-gabagoul.ts:80`). No Director turn is sent, so the local model has nothing to guess. |
+| 5. Setting "Brief assistant: Gemini / Local" + key | Done | `src/sections/settings/DirectorSettings.tsx` (Settings → Integrations → AI & models → Director, `SettingsSection.tsx:217`), stored in `stores/settings.ts:197` (default Gemini). The key reuses the existing `gemini` keychain entry / `GEMINI_API_KEY` (desktop only; never in localStorage or logs). Local uses the Director's local chat chain with the same JSON schema (`src-tauri/src/commands/director_brief.rs:193`). |
+| 6. Google notice, no media unless attached | Done | `TalkItThrough.tsx:126` (role=note), explicit attach button only for Gemini (`:165`, photo or PDF, 4 MB desktop / 150 KB phone), request carries `attachment: null` otherwise; Rust refuses other types and any file for Local (`director_brief.rs:76`). |
+| 7. Offline / fails / no key → plain message + typed start | Done | `brief-assistant.ts:12` timeouts (Gemini 60 s, Local 200 s; Rust caps 30 s / 120 s), plain messages, "Use the typed start" opens the matching preset with the title filled (`EmptyState.tsx`). |
+| Phone | Done (untested on device) | `director_brief_turn` on the phone allowlist in `os_api.py:1788`, `director_remote.rs:44` and `remote.ts`, kept in sync by `tests/test_os_director_inbox.py`; the key stays on the PC. |
+| Key safety | Done | header only, scrubbed from errors (`director_brief.rs:149`), unit tests can't read real keys (`live_cloud()`, `:198`); mocked-Gemini Rust tests. |
 
 **Rule (AGENTS.md "Director Suite Rule"):** the Director Suite stays self-contained so it can ship inside a
 standalone Scene Reader later. The brief assistant (Gemini / Local), the Director's model, storage and media

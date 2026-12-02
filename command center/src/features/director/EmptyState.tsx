@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { Clapperboard, Film, Images, ListChecks, Loader2, Scissors } from "lucide-react";
+import { Clapperboard, Film, Images, ListChecks, Loader2, MessagesSquare, Scissors } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, Empty } from "@/components/ui";
 import { QUICK_STARTS, type QuickStart } from "./manifest";
 import { LAUNCHER_PRESETS, type LauncherPresetId } from "./presets";
 import { withTimeout } from "./with-timeout";
 import { shownText } from "@/lib/plain-words";
+import type { DirectorAdapter } from "./adapter";
+import { TalkItThrough } from "./TalkItThrough";
 
 export const GREETING = "Hey Nic, what do you want to create today?";
 
@@ -92,10 +94,13 @@ export function StartCard({ label, hint, icon: Icon, open, busy, title, note, er
 /** No project open: greeting, the four quick starts and the six launcher presets (inline title
  * prompt each), then the projects board (passed in as `board`). A preset's Start also sends its
  * first Director line, shown under the form before the click. Props only. */
-/** `dev`: Dev mode shows the exact line sent (with its action id); otherwise it reads in plain words. */
-export function EmptyStateView({ onQuickStart, onPreset, board, dev = false }: { onQuickStart: (q: QuickStart, title: string) => Promise<unknown>; onPreset?: (id: LauncherPresetId, title: string) => Promise<unknown>; board: ReactNode; dev?: boolean }) {
+/** `dev`: Dev mode shows the exact line sent (with its action id); otherwise it reads in plain words.
+ * `talkAdapter` given = the "Talk it through" button shows next to the presets; it is the Director
+ * adapter the brief panel talks through (null: none registered, the panel shows the fallback). */
+export function EmptyStateView({ onQuickStart, onPreset, board, dev = false, talkAdapter }: { onQuickStart: (q: QuickStart, title: string) => Promise<unknown>; onPreset?: (id: LauncherPresetId, title: string) => Promise<unknown>; board: ReactNode; dev?: boolean; talkAdapter?: DirectorAdapter | null }) {
   const [pick, setPick] = useState<Pick | null>(null);
   const [title, setTitle] = useState("");
+  const [talking, setTalking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async () => {
@@ -140,9 +145,31 @@ export function EmptyStateView({ onQuickStart, onPreset, board, dev = false }: {
         <h2 className="mt-3 text-2xl font-semibold text-ink">{GREETING}</h2>
         <p className="mt-1 text-sm text-ink-3">Pick a starting point. The Director plans, you approve, and renders run on the CPU.</p>
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{QUICK_STARTS.map((q) => card({ kind: "quick", id: q.id }, q.label, q.hint, ICON[q.id]))}</div>
+        {talkAdapter !== undefined && talking && (
+          <div className="mt-5">
+            <TalkItThrough
+              adapter={talkAdapter}
+              onClose={() => setTalking(false)}
+              onFallback={(preset, t) => {
+                // The typed flow: the matching preset (else the first) opens with the brief's title.
+                setTalking(false);
+                setError(null);
+                if (onPreset) setPick({ kind: "preset", id: preset ?? LAUNCHER_PRESETS[0].id });
+                setTitle(t);
+              }}
+            />
+          </div>
+        )}
         {onPreset && (
           <div className="mt-5" role="group" aria-label="Presets">
-            <p className="label-caps text-ink-3">Presets</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="label-caps text-ink-3">Presets</p>
+              {talkAdapter !== undefined && (
+                <button type="button" onClick={() => !busy && setTalking((v) => !v)} aria-expanded={talking} className="pill-glass ml-auto !h-8 !px-3 text-xs">
+                  <MessagesSquare size={13} /> Talk it through
+                </button>
+              )}
+            </div>
             <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{LAUNCHER_PRESETS.map((p) => card({ kind: "preset", id: p.id }, p.label, p.hint, undefined, `Start sends the Director: "${shownText(p.firstLine, dev)}"`))}</div>
           </div>
         )}

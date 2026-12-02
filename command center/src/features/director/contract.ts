@@ -1,6 +1,8 @@
 // src/features/director/contract.ts — v2, LOCKED after approval (docs/proposals/director-suite-v2-contract.md, 2026-11-26).
 // v1 projects, manifests and asset rows still load: Rust (media.rs) and manifest.ts upgrade them on read.
 
+import type { BriefTurnRequest, BriefTurnResult } from "./brief-contract";
+
 export type MediaKind = "video" | "image" | "audio";
 export type AssetRole = "clip" | "photo" | "slate" | "outro" | "voiceover" | "music" | "sfx";
 /** v2. v1 → v2 on read: intake→brief, awaiting_media→shooting, editing→editing, rendering→editing, ready→review. */
@@ -270,6 +272,9 @@ export interface DirectorCommands {
   media_reveal: { args: { path: string }; result: void };   // opens Explorer at a file inside projects/ only
   /** v2 §1.0: the Director's own chat turn (director.rs), not a Tony turn through os_turn. */
   director_turn: { args: { req: DirectorTurnRequest }; result: DirectorTurnResult };
+  /** "Talk it through" (director_brief.rs): one brief-model turn, Gemini (key on the PC) or the
+   * local model, same JSON contract (brief-contract.ts). Reached only through the Director adapter. */
+  director_brief_turn: { args: { req: BriefTurnRequest }; result: BriefTurnResult };
   // ── v2 (§8) ──
   media_project_update: { args: { slug: string; title?: string; brief?: CreativeBrief; status?: ProjectStatus; speed?: MediaProject["speed"] }; result: MediaProject };
   media_asset_update: { args: { slug: string; assetId: string; tags?: string[]; moments?: Moment[]; slotId?: string | null }; result: MediaAsset };

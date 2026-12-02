@@ -191,6 +191,10 @@ export interface SettingsState {
    * Settings → Voice & Triggers → Just listen. Backfilled by `merge` for older installs.
    */
   justListen: JustListenSettings;
+  /** Director Suite (Settings → Integrations → AI & models → Director). `briefAssistant`: which
+   * model "Talk it through" uses (Gemini, whose key stays on the PC, or the Director's local model).
+   * Backfilled by `merge` for older installs. */
+  director: { briefAssistant: "gemini" | "local" };
   /**
    * Nic's style library (Settings → Voice & Triggers): slang and nicknames (what he says → the plain
    * words, applied before cue matching) and the reply style he prefers from Tony (one short line,
@@ -294,6 +298,7 @@ const defaults: Omit<SettingsState, "set"> = {
   learnedCues: { ...LEARNED_CUES_DEFAULTS },
   justListen: { ...JUST_LISTEN_DEFAULTS, triggers: [...JUST_LISTEN_DEFAULTS.triggers], endCues: [...JUST_LISTEN_DEFAULTS.endCues] },
   styleLibrary: { ...STYLE_LIBRARY_DEFAULTS, slang: [], nicknames: [] },
+  director: { briefAssistant: "gemini" },
   systemMapMode: "streamlined",
   systemMapFlowOpen: null,
   dailyLessonOffer: true,

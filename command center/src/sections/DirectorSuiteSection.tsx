@@ -26,7 +26,13 @@ import { SceneReaderCard } from "@/features/director/SceneReaderCard";
 import { AuditionCard } from "@/features/director/AuditionCard";
 import { useDevMode } from "@/features/modes/dev-mode";
 import { shownText } from "@/lib/plain-words";
+import { directorAdapter } from "@/features/director/adapter";
+import { registerGabagoulDirectorAdapter } from "@/features/director/adapter-gabagoul";
 import "@/features/director/director.css";
+
+// The host's side of the Director adapter (AGENTS.md "Director Suite Rule"): Gabagoul's
+// implementation, registered when the Director page loads, before anything renders.
+registerGabagoulDirectorAdapter();
 
 /**
  * Director Suite: stage media, shape a timeline with the Director, approve a CPU render and get a
@@ -77,6 +83,7 @@ function DirectorStudio() {
           onQuickStart={(q, title) => createProject(title, q)}
           onPreset={(id, title) => startFromPreset(id, title)}
           dev={dev}
+          talkAdapter={directorAdapter()}
           board={
             <>
               <SceneReaderCard />

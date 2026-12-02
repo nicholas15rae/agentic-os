@@ -181,6 +181,32 @@ describe("phone thumbnails: the cache", () => {
     expect([1, 2, 3, 4, 5].filter((i) => c.peek(thumbKey(asset(`a-${i}`))) !== null)).toEqual([3, 4, 5]);
   });
 
+  it("never evicts a thumbnail that is on screen (held); it goes once let go", async () => {
+    const fetch = vi.fn(async () => JPEG);
+    const c = createThumbCache(fetch, { max: 2 });
+    const k1 = thumbKey(asset("a-1"));
+    const release = c.hold(k1);
+    const again = c.hold(k1);
+    c.request(asset("a-1"));
+    await flush();
+    for (let i = 2; i <= 5; i++) {
+      c.request(asset(`a-${i}`));
+      await flush();
+    }
+    // a-1 is still shown (and never asked again); the unheld oldest went instead.
+    expect(c.peek(k1)).toBe(JPEG);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect([2, 3, 4, 5].filter((i) => c.peek(thumbKey(asset(`a-${i}`))) !== null)).toEqual([5]);
+    release();
+    release(); // a second release by the same holder is ignored
+    expect(c.peek(k1)).toBe(JPEG); // the other holder still shows it
+    again();
+    expect(c.peek(k1)).toBe(JPEG); // let go, but the cache isn't over its bound
+    c.request(asset("a-6"));
+    await flush();
+    expect(c.peek(k1)).toBeNull(); // now it is the oldest settled one, and goes first
+  });
+
   it("a fetch that throws synchronously is a failure, not a crash", async () => {
     const c = createThumbCache(() => {
       throw new Error("boom");
@@ -313,9 +339,13 @@ describe("re-check on return: which reads", () => {
   it("leaves a real refusal alone (the work failed, not the connection)", () => {
     expect(recheckReads({ slug: "s", loading: false, manifest: null, error: "no media project \"s\"" }, conn)).toEqual({ project: null, projects: false });
   });
-  it("reloads the project list when it failed so with no project open", () => {
-    expect(recheckReads({ slug: null, loading: false, manifest: null, error: UNSURE }, conn)).toEqual({ project: null, projects: true });
-    expect(recheckReads({ slug: null, loading: false, manifest: null, error: null }, conn)).toEqual({ project: null, projects: false });
+  it("reloads the project list when its own read failed so, project open or not", () => {
+    expect(recheckReads({ slug: null, loading: false, manifest: null, error: UNSURE, projectsError: UNSURE }, conn)).toEqual({ project: null, projects: true });
+    expect(recheckReads({ slug: "s", loading: false, manifest: {}, error: null, projectsError: UNSURE }, conn)).toEqual({ project: null, projects: true });
+    expect(recheckReads({ slug: null, loading: false, manifest: null, error: null, projectsError: null }, conn)).toEqual({ project: null, projects: false });
+    expect(recheckReads({ slug: null, loading: false, manifest: null, error: null, projectsError: "media root is not a folder" }, conn).projects).toBe(false);
+    // The shared error alone (a project's) never re-reads the list.
+    expect(recheckReads({ slug: null, loading: false, manifest: null, error: UNSURE }, conn).projects).toBe(false);
   });
 });
 
@@ -346,7 +376,7 @@ describe("re-check on return: when", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    store.useDirector.setState({ slug: "self-tape", loading: false, manifest: null, error: UNSURE });
+    store.useDirector.setState({ slug: "self-tape", loading: false, manifest: null, error: UNSURE, projectsError: null });
   });
 
   it("back in front: readiness at once (after the debounce), thumbnails retried, the failed project reloaded", () => {
@@ -398,7 +428,7 @@ describe("re-check on return: when", () => {
   });
 
   it("the project list reloads when it failed so on the board", () => {
-    store.useDirector.setState({ slug: null, error: UNSURE });
+    store.useDirector.setState({ slug: null, error: UNSURE, projectsError: UNSURE });
     const { deps, doc } = setup();
     doc.fire();
     vi.advanceTimersByTime(RECHECK_DEBOUNCE_MS);

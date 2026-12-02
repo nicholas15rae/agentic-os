@@ -101,6 +101,9 @@ export interface PendingRevision {
 export interface DirectorState {
   projects: MediaProject[];
   projectsLoaded: boolean;
+  /** Why the last project list read failed (null when it worked). Kept apart from `error`, which an
+   * open project shares and clears: the phone's re-check reloads a list that failed to connect. */
+  projectsError: string | null;
   slug: string | null;
   project: MediaProject | null;
   assets: MediaAsset[];
@@ -185,6 +188,7 @@ export const isStaleError = (e: unknown) => /stale|revision/i.test(errText(e));
 const initial: DirectorState = {
   projects: [],
   projectsLoaded: false,
+  projectsError: null,
   slug: null,
   project: null,
   assets: [],
@@ -242,9 +246,9 @@ export async function loadProjects(): Promise<void> {
   try {
     const projects = await api.projects();
     // With no project open, an earlier list failure is over now (a project's own error stays).
-    set({ projects: [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), projectsLoaded: true, ...(get().slug ? {} : { error: null }) });
+    set({ projects: [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), projectsLoaded: true, projectsError: null, ...(get().slug ? {} : { error: null }) });
   } catch (e) {
-    set({ projectsLoaded: true, error: errText(e) });
+    set({ projectsLoaded: true, projectsError: errText(e), error: errText(e) });
   }
 }
 
@@ -255,7 +259,7 @@ export async function openProject(slug: string): Promise<void> {
     resetIntake();
     useChatDraft.setState({ draft: null });
   }
-  set({ slug, loading: true, error: null, plan: null, selection: null, previewMode: "working", playhead: 0, previewTime: 0, seek: null, chat: same ? get().chat : [], ...(same ? {} : PROJECT_V2_BLANK) });
+  set({ slug, loading: true, error: null, plan: null, selection: null, previewMode: "working", playhead: 0, previewTime: 0, seek: null, chat: same ? get().chat : [], ...(same ? {} : { ...PROJECT_V2_BLANK, ...PROJECT_CONTENT_BLANK }) });
   rememberSlug(slug);
   try {
     const [data, log, review, deliverables] = await Promise.all([api.projectGet({ slug }), api.chatLog({ slug }).catch(() => []), loadReview(slug), loadDeliverables(slug)]);
@@ -287,6 +291,11 @@ export function closeProject() {
   useChatDraft.setState({ draft: null });
   set({ slug: null, project: null, assets: [], manifest: null, renders: [], chat: [], plan: null, selection: null, error: null, ...PROJECT_V2_BLANK });
 }
+
+/** The open project's own content, cleared when another project opens: until it loads, nothing of
+ * the previous project stays on screen under the new slug (no save can write it there, and the
+ * phone's re-check sees "never loaded" when the open fails). */
+const PROJECT_CONTENT_BLANK: Partial<DirectorState> = { project: null, assets: [], manifest: null, renders: [] };
 
 /** Per-project v2 state, cleared when another project opens. */
 const PROJECT_V2_BLANK: Partial<DirectorState> = { review: null, openDecisions: [], matchSuggestions: [], momentSuggestions: [], briefDraft: null, revision: null, deliverables: [], undo: null, briefIdea: null, autoFixed: [], compare: null };

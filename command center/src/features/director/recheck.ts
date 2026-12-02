@@ -26,15 +26,18 @@ export interface RecheckState {
   loading: boolean;
   manifest: unknown;
   error: string | null;
+  /** The project list's own failure (kept apart from `error`, which an open project clears). */
+  projectsError?: string | null;
 }
 
 /** Which reads to repeat (pure): the open project when it never loaded (no manifest: nothing on
- * screen to lose) and failed for a connection reason; the project list when it failed so. */
+ * screen to lose; switching projects clears the previous one's) and failed for a connection
+ * reason; the project list whenever its last read failed so, project open or not. */
 export function recheckReads(s: RecheckState, isConnectionError: (message: string) => boolean): { project: string | null; projects: boolean } {
   const connErr = !!s.error && isConnectionError(s.error);
   return {
     project: s.slug && !s.loading && !s.manifest && connErr ? s.slug : null,
-    projects: !s.slug && connErr,
+    projects: !!s.projectsError && isConnectionError(s.projectsError),
   };
 }
 

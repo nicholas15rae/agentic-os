@@ -15,7 +15,8 @@ import { directorAdapter } from "./adapter";
 import type { MediaAsset } from "./contract";
 
 export const THUMB_CONCURRENCY = 2;
-/** Entries kept (a ~15 KB thumbnail each: a few MB at most). The oldest settled ones go first. */
+/** Entries kept (a ~15 KB thumbnail each: a few MB at most). The oldest settled ones go first, but
+ * never one that is on screen (held): a mounted Thumb never drops back to the icon. */
 export const THUMB_CACHE_MAX = 300;
 
 type Fetch = (slug: string, assetId: string) => Promise<string | null>;
@@ -32,6 +33,8 @@ export interface ThumbCache {
   request(a: Pick<MediaAsset, "project" | "id" | "thumbPath">): void;
   /** Queue every failed entry once more. */
   retryFailed(): void;
+  /** On screen: this key is never evicted until every holder lets go (returns the release). */
+  hold(key: string): () => void;
   subscribe(fn: () => void): () => void;
   /** Tests: how many requests are running / waiting. */
   pending(): { running: number; queued: number };
@@ -44,6 +47,7 @@ export function createThumbCache(fetchThumb: Fetch, opts: { concurrency?: number
   const entries = new Map<string, Entry>();
   const queue: string[] = [];
   const listeners = new Set<() => void>();
+  const held = new Map<string, number>();
   let running = 0;
 
   const emit = () => {
@@ -60,7 +64,7 @@ export function createThumbCache(fetchThumb: Fetch, opts: { concurrency?: number
     if (entries.size <= max) return;
     for (const [k, e] of entries) {
       if (entries.size <= max) break;
-      if (e.state === "done" || e.state === "failed") entries.delete(k);
+      if ((e.state === "done" || e.state === "failed") && !held.get(k)) entries.delete(k);
     }
   };
 
@@ -125,6 +129,18 @@ export function createThumbCache(fetchThumb: Fetch, opts: { concurrency?: number
       }
       if (any) pump();
     },
+    hold: (key) => {
+      held.set(key, (held.get(key) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const n = (held.get(key) ?? 1) - 1;
+        if (n > 0) held.set(key, n);
+        else held.delete(key);
+        evict();
+      };
+    },
     subscribe: (fn) => {
       listeners.add(fn);
       return () => void listeners.delete(fn);
@@ -165,7 +181,10 @@ export function useRemoteThumb(asset: Pick<MediaAsset, "project" | "id" | "thumb
     () => (key ? remoteThumbs.peek(key) : null),
   );
   useEffect(() => {
-    if (key) remoteThumbs.request(asset);
+    if (!key) return;
+    const release = remoteThumbs.hold(key);
+    remoteThumbs.request(asset);
+    return release;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return url;

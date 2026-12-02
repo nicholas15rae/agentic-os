@@ -161,13 +161,19 @@ describe("runBriefTurn", () => {
     }
     const past = await runBriefTurn(fake(() => JSON.stringify({ questions: ["More?"], brief: null })).a, [nic("x"), asst("a?\nb?\nc?"), nic("y")]);
     expect(past).toEqual({ kind: "failed", message: CONFUSED_MESSAGE });
-    // Never a key in what the panel shows.
     // Local: the PC says its model isn't available (it never falls back off the PC); a refused
     // connection to the PC's model reads the same. Both end at the typed start.
     for (const err of ["The PC's model isn't available right now.", "error sending request for url (http://127.0.0.1:1235/v1)"]) {
       const out = await runBriefTurn(fake(() => Promise.reject(new Error(err)), "local").a, [nic("a reel")]);
       expect(out).toEqual({ kind: "failed", message: PC_MODEL_MESSAGE });
     }
+    // The phone couldn't reach the PC at all: say that (its "connection" is not a model problem).
+    const unreachable = "Couldn't reach the PC. Check the connection, then try again.";
+    for (const provider of ["local", "gemini"] as const) {
+      const out = await runBriefTurn(fake(() => Promise.reject(new Error(unreachable)), provider).a, [nic("a reel")]);
+      expect(out, provider).toEqual({ kind: "failed", message: unreachable });
+    }
+    // Never a key in what the panel shows.
     const keyed = await runBriefTurn(fake(() => Promise.reject(new Error("Gemini 403: key AIzaSECRET denied"))).a, [nic("x")]);
     expect(keyed.kind === "failed" && keyed.message).not.toMatch(/AIza/);
   });

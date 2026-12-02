@@ -29,9 +29,10 @@ export function briefErrorText(e: unknown, provider: BriefProvider): string {
   if (msg === TIMEOUT_MESSAGE) return TIMEOUT_MESSAGE;
   if (/^NO_KEY/.test(msg)) return NO_KEY_MESSAGE;
   if (msg.includes(PC_MODEL_MESSAGE)) return PC_MODEL_MESSAGE;
-  if (/^OFFLINE|error sending request|connect|dns|network|unreachable/i.test(msg)) return provider === "gemini" ? OFFLINE_MESSAGE : PC_MODEL_MESSAGE;
-  // Already a sentence from the adapter (the phone's "Couldn't reach the PC…").
+  // Already a sentence from the adapter (the phone's "Couldn't reach the PC. Check the connection…"):
+  // checked before the network words, which would otherwise match "connection" and blame the model.
   if (/^[A-Z][^:]*[.!?]$/.test(msg)) return msg;
+  if (/^OFFLINE|error sending request|connect|dns|network|unreachable/i.test(msg)) return provider === "gemini" ? OFFLINE_MESSAGE : PC_MODEL_MESSAGE;
   return FAILED_MESSAGE;
 }
 

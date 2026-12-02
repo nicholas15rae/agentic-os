@@ -30,6 +30,7 @@ import {
 import { versionLabel } from "./versions";
 import { recordStyle } from "./style";
 import { useChatDraft } from "./gaps";
+import { renderOffReason } from "./readiness";
 
 export type Readiness = DirectorCommands["media_readiness"]["result"];
 export type RenderJob = DirectorEvents["media-render"];
@@ -1131,5 +1132,6 @@ export function seekTo(sel: Selection, sec: number) {
 }
 export const setReadiness = (readiness: Readiness | null, readinessError: string | null) => set({ readiness, readinessError });
 
-/** Rendering needs media-forge green (enabled, healthy, listing tools) and ffmpeg. */
-export const canRender = (r: Readiness | null) => !!r && r.mediaForge.enabled && r.mediaForge.healthy && r.mediaForge.tools > 0 && r.ffmpegFound;
+/** Render needs the render tool listed (ok, with tools) and ffmpeg. While it is still starting it stays
+ * off with a plain reason; the readiness check starts it in the background, so a later poll turns it on. */
+export const canRender = (r: Readiness | null) => renderOffReason(r) === null;

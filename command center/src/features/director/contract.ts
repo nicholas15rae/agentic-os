@@ -348,7 +348,11 @@ export interface SidesFile { name: string; path: string; sizeBytes: number }
 export interface RenderSnapshot { renderId: string; planId: string; manifest: TimelineManifest | null; createdAt: string }
 export interface DirectorTurnRequest { text: string; history: { role: "user" | "assistant"; content: string }[]; context: string; streamId: string | null }
 export interface DirectorTurnResult { answer: string; providerId: string; latencyMs: number; answeredBy: "director" }
-export type McpReady = { enabled: boolean; healthy: boolean; tools: number; error: string | null };
+/** A media server's state. "starting" also covers one the readiness check just started in the background;
+ * "blocked" = not started because tool use is set to Deny or the kill switch is on (the plain reason is in `error`). */
+export type McpReadyStatus = "ok" | "starting" | "unknown" | "error" | "off" | "blocked";
+/** `status` is absent from a PC on an older build: readiness.ts derives it from the other fields. */
+export type McpReady = { enabled: boolean; healthy: boolean; tools: number; error: string | null; status?: McpReadyStatus };
 
 /** Events (onNativeEvent). */
 export type DirectorEvents = {

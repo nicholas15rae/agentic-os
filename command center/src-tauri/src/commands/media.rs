@@ -514,6 +514,43 @@ pub struct McpReady {
     pub healthy: bool,
     pub tools: u32,
     pub error: Option<String>,
+    /// ok | starting | unknown | error | off | blocked: what the readiness pill shows.
+    /// "starting" also covers a server this check just started listing in the background;
+    /// "blocked" = not listed and the readiness check may not start it (tool use set to
+    /// Deny, or the kill switch), with the plain reason in `error`.
+    pub status: &'static str,
+}
+
+/// Pure: why the readiness check may not start a media server in the background (the same
+/// gate as `mcp::should_warm` / `warm_live`), in plain words; `None` = it may.
+pub(crate) fn warm_gate(cfg: &os_core::OsConfig) -> Option<&'static str> {
+    if cfg.privacy.kill_switch {
+        Some("The kill switch is on, so the media tools on the PC aren't started.")
+    } else if cfg.permissions.mcp == super::bridge::Tier::Deny {
+        Some("Tool use is turned off in Settings (set to Deny), so the media tools on the PC aren't started.")
+    } else {
+        None
+    }
+}
+
+/// Pure: the readiness status of one media server from its `cached_statuses` entry.
+/// `kicked` = this call just started a background listing of it; `gated` = `warm_gate`
+/// stops it from starting one, so a never-listed server would otherwise read "unknown"
+/// (shown as "starting") forever.
+pub(crate) fn ready_status(enabled: bool, raw: Option<&str>, kicked: bool, gated: bool) -> &'static str {
+    if !enabled {
+        return "off";
+    }
+    match raw {
+        Some("ok") => "ok",
+        Some("starting") => "starting",
+        _ if kicked => "starting",
+        Some("unknown") | None if gated => "blocked",
+        Some("off") => "off",
+        Some("unknown") | None => "unknown",
+        // error, needs_token, auth_failed: a real failure.
+        Some(_) => "error",
+    }
 }
 
 // ── Schema / state ─────────────────────────────────────────────────────────────
@@ -4375,12 +4412,19 @@ pub async fn media_render_cancel(app: tauri::AppHandle, job_id: String) -> Resul
 pub async fn media_readiness(app: tauri::AppHandle, os: State<'_, OsState>, dispatch: State<'_, super::dispatch::DispatchState>) -> Result<Value, String> {
     let cfg = os.snapshot();
     let statuses = super::mcp::cached_statuses(&dispatch, &os);
+    // Nobody listed the media tools lately (e.g. a mode that doesn't use the Director's
+    // tools, or after a restart): start them in the background, as boot warming would.
+    // Never waits; the next poll reads "ok". Deny / kill switch: nothing is started.
+    let kicked = super::mcp::warm_ids(&dispatch, &os, &["shotcut", "media-forge"], &statuses).await;
+    let gate = warm_gate(&cfg);
     let ready = |id: &str| -> McpReady {
         let enabled = cfg.mcps.iter().any(|m| m.id == id && m.enabled);
         let s = statuses.iter().find(|s| s["id"] == id);
-        let status = s.and_then(|s| s["status"].as_str()).unwrap_or("unknown");
+        let raw = s.and_then(|s| s["status"].as_str());
+        let status = ready_status(enabled, raw, kicked.iter().any(|k| k == id), gate.is_some());
         let tools = s.and_then(|s| s["tools"].as_u64().or_else(|| s["tools"].as_array().map(|a| a.len() as u64))).unwrap_or(0) as u32;
-        McpReady { enabled, healthy: enabled && status == "ok", tools, error: s.and_then(|s| s["error"].as_str()).map(String::from) }
+        let error = if status == "blocked" { gate.map(String::from) } else { s.and_then(|s| s["error"].as_str()).map(String::from) };
+        McpReady { enabled, healthy: enabled && status == "ok", tools, error, status }
     };
     let ffmpeg_found = {
         let cfg2 = cfg.clone();
@@ -4531,6 +4575,56 @@ pub async fn media_reveal(app: tauri::AppHandle, path: String) -> Result<(), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readiness_status_mapping() {
+        // Disabled always reads off.
+        assert_eq!(ready_status(false, Some("ok"), false, false), "off");
+        assert_eq!(ready_status(false, None, true, false), "off");
+        assert_eq!(ready_status(false, None, false, true), "off");
+        assert_eq!(ready_status(true, Some("ok"), false, false), "ok");
+        assert_eq!(ready_status(true, Some("starting"), false, false), "starting");
+        // Never listed: unknown, or starting once this check kicked a background listing.
+        assert_eq!(ready_status(true, Some("unknown"), false, false), "unknown");
+        assert_eq!(ready_status(true, None, false, false), "unknown");
+        assert_eq!(ready_status(true, Some("unknown"), true, false), "starting");
+        // Never listed and the check may not start it (Deny / kill switch): blocked, not "starting" forever.
+        assert_eq!(ready_status(true, Some("unknown"), false, true), "blocked");
+        assert_eq!(ready_status(true, None, false, true), "blocked");
+        // A fresh listing, or a real failure, still reads as itself.
+        assert_eq!(ready_status(true, Some("ok"), false, true), "ok");
+        assert_eq!(ready_status(true, Some("error"), false, true), "error");
+        // Real failures.
+        for raw in ["error", "needs_token", "auth_failed"] {
+            assert_eq!(ready_status(true, Some(raw), false, false), "error", "{raw}");
+        }
+        assert_eq!(ready_status(true, Some("off"), false, false), "off");
+        // Serialised camelCase with the status field the pill reads.
+        let v = serde_json::to_value(McpReady { enabled: true, healthy: false, tools: 0, error: None, status: "starting" }).unwrap();
+        assert_eq!(v["status"], "starting");
+        assert!(v["error"].is_null());
+    }
+
+    #[test]
+    fn readiness_gate_matches_the_warm_gate_in_plain_words() {
+        use super::super::bridge::Tier;
+        let mut cfg = os_core::OsConfig::default();
+        cfg.permissions.mcp = Tier::Ask;
+        cfg.privacy.kill_switch = false;
+        assert_eq!(warm_gate(&cfg), None);
+        cfg.permissions.mcp = Tier::Deny;
+        assert!(warm_gate(&cfg).unwrap().contains("set to Deny"));
+        cfg.permissions.mcp = Tier::Allow;
+        cfg.privacy.kill_switch = true;
+        assert!(warm_gate(&cfg).unwrap().contains("kill switch"));
+        // Same gate as the background start: whenever it blocks, should_warm never spawns, and vice versa.
+        let s = os_core::McpServer { id: "media-forge".into(), transport: "stdio".into(), command: "x".into(), enabled: true, ..Default::default() };
+        for (tier, kill) in [(Tier::Deny, false), (Tier::Allow, true), (Tier::Ask, false), (Tier::Allow, false)] {
+            cfg.permissions.mcp = tier;
+            cfg.privacy.kill_switch = kill;
+            assert_eq!(warm_gate(&cfg).is_some(), !super::super::mcp::should_warm(&cfg, &s, "unknown"), "{tier:?} {kill}");
+        }
+    }
 
     fn tmp_root() -> PathBuf {
         let d = std::env::temp_dir().join(format!("media-test-{}", short_id("t")));

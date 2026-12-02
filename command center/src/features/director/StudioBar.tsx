@@ -5,8 +5,8 @@ import { usePoll } from "@/lib/use-poll";
 import { useNav } from "@/stores/nav";
 import { requestSettingsTab } from "@/sections/settings/settings-tab";
 import { api } from "./api";
-import type { McpReady } from "./contract";
-import { closeProject, createProject, openProject, setReadiness, useDirector, type Readiness, type RenderJob } from "./director-store";
+import { closeProject, createProject, openProject, setReadiness, useDirector, type RenderJob } from "./director-store";
+import { readinessPill, type PillTone } from "./readiness";
 import { BatonPill } from "./BatonPill";
 import { COMFY_STATUS_POLL_MS, refreshComfy } from "./comfy-store";
 
@@ -14,28 +14,7 @@ export const READINESS_POLL_MS = 10_000;
 /** The project Select's "All projects…" entry (closes the project: the board shows). */
 const ALL_PROJECTS = "__all_projects__";
 
-export type PillTone = "green" | "amber" | "red" | "violet" | "unknown";
-
-/** MCP readiness → pill tone + label (pure). */
-export function readinessPill(r: Readiness | null, err: string | null): { tone: PillTone; label: string; detail: string | null } {
-  if (err) return { tone: "red", label: "Media tools offline", detail: err };
-  if (!r) return { tone: "unknown", label: "Checking media tools…", detail: null };
-  const servers: [string, McpReady][] = [
-    ["shotcut", r.shotcut],
-    ["media-forge", r.mediaForge],
-  ];
-  const broken = servers.find(([, s]) => s.enabled && (s.error || !s.healthy));
-  if (broken) return { tone: "red", label: `${broken[0]} error`, detail: broken[1].error ?? "not healthy" };
-  const off = servers.filter(([, s]) => !s.enabled || s.tools === 0).map(([n]) => n);
-  if (off.length) return { tone: "amber", label: `${off.join(" + ")} off`, detail: "Enable it in Settings → Integrations" };
-  if (!r.ffmpegFound) return { tone: "amber", label: "ffmpeg not found", detail: "Install ffmpeg (on PATH) to render" };
-  // The count is the two media servers' listings, not the Director's tool set: it lives in the tooltip.
-  return {
-    tone: "green",
-    label: "MCP ready · Shotcut + MediaForge",
-    detail: `${r.shotcut.tools + r.mediaForge.tools} tools listed (Shotcut ${r.shotcut.tools}, MediaForge ${r.mediaForge.tools}). These are the media servers' tools, not the Director's full tool set.`,
-  };
-}
+export { readinessPill, type PillTone } from "./readiness";
 
 const TONE: Record<PillTone, string> = {
   green: "border-teal/50 text-teal-soft",
@@ -160,6 +139,12 @@ export function StudioBar() {
           </button>
         )}
       </div>
+      {/* The plain explanation, also on the phone (no hover tooltips there). */}
+      {(pill.tone === "amber" || pill.tone === "red") && pill.detail && (
+        <p className={`basis-full fs-11 ${pill.tone === "red" ? "text-alert" : "text-amber-soft"}`} data-testid="readiness-detail">
+          {pill.detail}
+        </p>
+      )}
     </header>
   );
 }

@@ -140,5 +140,9 @@ describe("render events", () => {
     expect(store.canRender({ shotcut: ok, mediaForge: ok, ffmpegFound: true })).toBe(true);
     expect(store.canRender({ shotcut: ok, mediaForge: { ...ok, healthy: false }, ffmpegFound: true })).toBe(false);
     expect(store.canRender({ shotcut: ok, mediaForge: ok, ffmpegFound: false })).toBe(false);
+    // Shotcut never blocks rendering; starting turns on once the listing is ok.
+    expect(store.canRender({ shotcut: { ...ok, healthy: false, error: "boom", status: "error" }, mediaForge: ok, ffmpegFound: true })).toBe(true);
+    expect(store.canRender({ shotcut: ok, mediaForge: { ...ok, healthy: false, tools: 0, status: "starting" }, ffmpegFound: true })).toBe(false);
+    expect(store.canRender({ shotcut: ok, mediaForge: { ...ok, status: "ok" }, ffmpegFound: true })).toBe(true);
   });
 });

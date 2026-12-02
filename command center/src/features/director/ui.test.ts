@@ -11,6 +11,7 @@ const { EmptyStateView, DesktopOnlyView, GREETING } = await import("./EmptyState
 const { ProjectsBoardView, NO_PROJECTS_FILTER } = await import("./ProjectsBoard");
 const { RenderPlanView } = await import("./RenderPlanCard");
 const { readinessPill } = await import("./StudioBar");
+const { renderOffReason } = await import("./readiness");
 const { previewSource } = await import("./PreviewPlayer");
 const { chatHistory, directorRequest } = await import("./director-chat");
 const { buildDirectorContext } = await import("./context");
@@ -52,20 +53,97 @@ describe("Render Plan card", () => {
   it("Approve is disabled until media-forge is green", () => {
     const html = renderToStaticMarkup(createElement(RenderPlanView, { plan, busy: false, renderReady: false, onApprove: noop, onModify: noop }));
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Approve/);
-    expect(html).toContain("Rendering is off until media-forge is green.");
+    expect(html).toContain("Rendering is off until the render tool on the PC is ready.");
+  });
+  it("shows the plain reason rendering is off", () => {
+    const html = renderToStaticMarkup(createElement(RenderPlanView, { plan, busy: false, renderReady: false, offReason: "Rendering turns on in a few seconds, once the render tool on the PC has started.", onApprove: noop, onModify: noop }));
+    expect(html).toContain("Rendering turns on in a few seconds");
   });
 });
 
 describe("readiness pill", () => {
-  const ok = { enabled: true, healthy: true, tools: 4, error: null };
-  it("green / amber names the off server / red shows the error", () => {
-    expect(readinessPill({ shotcut: ok, mediaForge: ok, ffmpegFound: true }, null)).toMatchObject({ tone: "green", label: "MCP ready · Shotcut + MediaForge" });
-    expect(readinessPill({ shotcut: ok, mediaForge: ok, ffmpegFound: true }, null).detail).toMatch(/^8 tools listed \(Shotcut 4, MediaForge 4\)/);
-    expect(readinessPill({ shotcut: { ...ok, enabled: false, tools: 0 }, mediaForge: ok, ffmpegFound: true }, null)).toMatchObject({ tone: "amber", label: "shotcut off" });
-    expect(readinessPill({ shotcut: ok, mediaForge: { ...ok, healthy: false, error: "spawn failed" }, ffmpegFound: true }, null)).toMatchObject({ tone: "red", detail: "spawn failed" });
-    expect(readinessPill({ shotcut: ok, mediaForge: ok, ffmpegFound: false }, null)).toMatchObject({ tone: "amber" });
-    expect(readinessPill(null, "not registered")).toMatchObject({ tone: "red" });
+  const ok = { enabled: true, healthy: true, tools: 4, error: null, status: "ok" as const };
+  const starting = { enabled: true, healthy: false, tools: 0, error: null, status: "starting" as const };
+  const unknown = { enabled: true, healthy: false, tools: 0, error: null, status: "unknown" as const };
+  const failed = (error: string) => ({ enabled: true, healthy: false, tools: 0, error, status: "error" as const });
+  const noMcp = (p: { label: string; detail: string | null }) => expect(`${p.label} ${p.detail ?? ""}`).not.toMatch(/\bMCP\b|not healthy/);
+
+  it("ok: green, plain words", () => {
+    const p = readinessPill({ shotcut: ok, mediaForge: ok, ffmpegFound: true }, null);
+    expect(p).toMatchObject({ tone: "green", label: "Media tools ready" });
+    expect(p.detail).toContain("render tool is ready (4 tools)");
+    noMcp(p);
+    // Shotcut off is fine: nothing needs it.
+    expect(readinessPill({ shotcut: { ...ok, enabled: false, tools: 0, status: "off" }, mediaForge: ok, ffmpegFound: true }, null).tone).toBe("green");
+  });
+
+  it("starting / unknown: neutral, never red", () => {
+    for (const s of [starting, unknown]) {
+      const p = readinessPill({ shotcut: s, mediaForge: s, ffmpegFound: true }, null);
+      expect(p).toMatchObject({ tone: "unknown", label: "Starting media tools…" });
+      noMcp(p);
+    }
+    // The live PC answer before this fix (no status field, error null, healthy false): neutral too.
+    const old = { enabled: true, healthy: false, tools: 0, error: null };
+    expect(readinessPill({ shotcut: old, mediaForge: old, ffmpegFound: true }, null).tone).toBe("unknown");
+    // Shotcut still starting while the render tool is ready: green.
+    expect(readinessPill({ shotcut: unknown, mediaForge: ok, ffmpegFound: true }, null).tone).toBe("green");
+  });
+
+  it("a Shotcut-only problem is a calm note, never red", () => {
+    const p = readinessPill({ shotcut: failed("melt crashed"), mediaForge: ok, ffmpegFound: true }, null);
+    expect(p.tone).toBe("amber");
+    expect(p.detail).toContain("Shotcut isn't running. Nothing in the Director needs it.");
+    expect(readinessPill({ shotcut: failed("x"), mediaForge: starting, ffmpegFound: true }, null).tone).toBe("unknown");
+  });
+
+  it("render tool failure: red with a plain explanation", () => {
+    const p = readinessPill({ shotcut: ok, mediaForge: failed("spawn failed"), ffmpegFound: true }, null);
+    expect(p).toMatchObject({ tone: "red", label: "Render tool didn't start" });
+    expect(p.detail).toMatch(/^The render tool on the PC didn't start, so transcripts and renders are off\. Check Settings → Integrations\. Details: spawn failed$/);
+    // An older PC (no status) with an error is still a failure.
+    expect(readinessPill({ shotcut: ok, mediaForge: { enabled: true, healthy: false, tools: 0, error: "boom" }, ffmpegFound: true }, null).tone).toBe("red");
+    expect(readinessPill({ shotcut: ok, mediaForge: { ...ok, enabled: false, tools: 0, status: "off" }, ffmpegFound: true }, null)).toMatchObject({ tone: "amber", label: "Render tool off" });
+  });
+
+  it("ffmpeg missing: red, plain", () => {
+    const p = readinessPill({ shotcut: ok, mediaForge: ok, ffmpegFound: false }, null);
+    expect(p).toMatchObject({ tone: "red", label: "ffmpeg not found" });
+    expect(p.detail).toContain("ffmpeg isn't installed on the PC");
+  });
+
+  it("the readiness call failing, and not asked yet", () => {
+    const p = readinessPill(null, "The PC didn't answer.");
+    expect(p).toMatchObject({ tone: "red", label: "Can't check media tools" });
+    expect(p.detail).toContain("Couldn't ask the PC about its media tools.");
+    expect(p.detail).toContain("The PC didn't answer.");
     expect(readinessPill(null, null).tone).toBe("unknown");
+  });
+
+  it("why rendering is off", () => {
+    expect(renderOffReason({ shotcut: failed("x"), mediaForge: ok, ffmpegFound: true })).toBeNull();
+    expect(renderOffReason({ shotcut: ok, mediaForge: starting, ffmpegFound: true })).toMatch(/turns on in a few seconds/);
+    expect(renderOffReason({ shotcut: ok, mediaForge: unknown, ffmpegFound: true })).toMatch(/turns on in a few seconds/);
+    expect(renderOffReason({ shotcut: ok, mediaForge: failed("x"), ffmpegFound: true })).toMatch(/didn't start/);
+    expect(renderOffReason({ shotcut: ok, mediaForge: ok, ffmpegFound: false })).toMatch(/ffmpeg isn't installed/);
+    expect(renderOffReason(null)).toMatch(/Checking/);
+  });
+
+  it("blocked (tool use set to Deny / kill switch): a plain reason, never 'starting' forever", () => {
+    const why = "The kill switch is on, so the media tools on the PC aren't started.";
+    const blocked = { enabled: true, healthy: false, tools: 0, error: why, status: "blocked" as const };
+    const p = readinessPill({ shotcut: blocked, mediaForge: blocked, ffmpegFound: true }, null);
+    expect(p).toMatchObject({ tone: "amber", label: "Media tools paused" });
+    expect(p.detail).toContain(why);
+    expect(p.label).not.toMatch(/Starting/);
+    noMcp(p);
+    expect(renderOffReason({ shotcut: ok, mediaForge: blocked, ffmpegFound: true })).toBe(`Rendering is off. ${why}`);
+    // No reason sent: still plain.
+    expect(renderOffReason({ shotcut: ok, mediaForge: { ...blocked, error: null }, ffmpegFound: true })).toMatch(/^Rendering is off\. Tool use is paused on the PC/);
+    // Shotcut blocked alone: green, called off, not "starting".
+    const g = readinessPill({ shotcut: blocked, mediaForge: ok, ffmpegFound: true }, null);
+    expect(g.tone).toBe("green");
+    expect(g.detail).toContain("Shotcut is off");
   });
 });
 

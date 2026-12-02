@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DirectorAdapter, ShotListSlot } from "./adapter";
 import { registerDirectorAdapter, directorAdapter, NO_ADAPTER_MESSAGE } from "./adapter";
 import { BRIEF_SCHEMA, BriefContractError, MAX_QUESTIONS, briefRequest, cleanBrief, extractJson, parseBriefReply, questionsAsked, type BriefChatLine, type BriefPlan, type BriefTurnRequest } from "./brief-contract";
-import { CONFUSED_MESSAGE, FALLBACK_HINT, NO_KEY_MESSAGE, OFFLINE_MESSAGE, TIMEOUT_MESSAGE, runBriefTurn } from "./brief-assistant";
+import { CONFUSED_MESSAGE, FALLBACK_HINT, NO_KEY_MESSAGE, OFFLINE_MESSAGE, PC_MODEL_MESSAGE, TIMEOUT_MESSAGE, runBriefTurn } from "./brief-assistant";
 import { applyPlanOutputs, briefToPlan, blankBrief, defaultShots, sendBriefToDirector } from "./brief-plan";
 import { BriefEditor, addShotRow, briefProblem, moveShotRow, removeShotRow, withFormat, withShot } from "./BriefEditor";
 import { SEND_PARTIAL_MESSAGE, TalkItThrough, afterSend, briefNotice, readAttachment } from "./TalkItThrough";
@@ -161,6 +161,18 @@ describe("runBriefTurn", () => {
     }
     const past = await runBriefTurn(fake(() => JSON.stringify({ questions: ["More?"], brief: null })).a, [nic("x"), asst("a?\nb?\nc?"), nic("y")]);
     expect(past).toEqual({ kind: "failed", message: CONFUSED_MESSAGE });
+    // Local: the PC says its model isn't available (it never falls back off the PC); a refused
+    // connection to the PC's model reads the same. Both end at the typed start.
+    for (const err of ["The PC's model isn't available right now.", "error sending request for url (http://127.0.0.1:1235/v1)"]) {
+      const out = await runBriefTurn(fake(() => Promise.reject(new Error(err)), "local").a, [nic("a reel")]);
+      expect(out).toEqual({ kind: "failed", message: PC_MODEL_MESSAGE });
+    }
+    // The phone couldn't reach the PC at all: say that (its "connection" is not a model problem).
+    const unreachable = "Couldn't reach the PC. Check the connection, then try again.";
+    for (const provider of ["local", "gemini"] as const) {
+      const out = await runBriefTurn(fake(() => Promise.reject(new Error(unreachable)), provider).a, [nic("a reel")]);
+      expect(out, provider).toEqual({ kind: "failed", message: unreachable });
+    }
     // Never a key in what the panel shows.
     const keyed = await runBriefTurn(fake(() => Promise.reject(new Error("Gemini 403: key AIzaSECRET denied"))).a, [nic("x")]);
     expect(keyed.kind === "failed" && keyed.message).not.toMatch(/AIza/);
@@ -277,9 +289,10 @@ describe("Google notice and no media by default", () => {
   it("says the chat goes to Google with Gemini, and stays on the PC with Local", () => {
     expect(briefNotice("gemini")).toMatch(/go to Google/);
     expect(briefNotice("gemini")).toMatch(/No photos or videos go unless you attach one yourself/);
-    // Local is the Director's model chain (which may fall back past the PC), so it promises only "not Google".
-    expect(briefNotice("local")).toMatch(/not to Google/);
-    expect(briefNotice("local")).not.toMatch(/stays on your PC/);
+    // Local runs only on the PC's own model (Nic 12-02: never the droplet or cloud), so it says so.
+    expect(briefNotice("local")).toMatch(/stays on this PC/);
+    expect(briefNotice("local")).toMatch(/never the droplet or a cloud model/);
+    expect(briefNotice("local")).not.toMatch(/Google|model chain/);
     const g = html(createElement(TalkItThrough, { adapter: fake(() => "", "gemini").a, onClose: () => undefined, onFallback: () => undefined }));
     expect(g).toContain('role="note"');
     expect(g).toContain("go to Google");

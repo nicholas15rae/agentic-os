@@ -9,7 +9,10 @@
 //! - Gemini: a hard-coded Google host, the key from env / repo-root `.env` / keychain (`gemini`,
 //!   the same entry the Overseer uses). The key goes only in the `x-goog-api-key` header and is
 //!   never logged, returned or put in an error. Unit tests never reach Google (`live_cloud`).
-//! - Local: the Director's own local chat chain (as `director_turn`), never Tony's turn path.
+//! - Local: a model on this PC only (`dispatch::run_chat_pc_only`: Local providers on loopback,
+//!   e.g. LM Studio or the built-in llama.cpp engine). Never the droplet or a cloud model, even
+//!   when the PC's model fails (Nic 12-02); then it says "The PC's model isn't available right
+//!   now." and the panel offers the typed start. Never Tony's turn path.
 //!
 //! Errors start with a code the page turns into plain words: `NO_KEY:`, `OFFLINE:`.
 
@@ -18,7 +21,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use tauri::State;
 
-use super::dispatch::{run_chat, ChatMessage, DispatchState, Priority};
+use super::dispatch::{pc_only_plan, run_chat_pc_only, ChatMessage, DispatchState};
 use super::os_core::OsState;
 
 pub(crate) const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com";
@@ -199,18 +202,20 @@ pub async fn director_brief_turn(state: State<'_, DispatchState>, os: State<'_, 
         let raw = gemini_call(&state.http, GEMINI_BASE, &key, &req, GEMINI_SECS).await?;
         return Ok(BriefTurnResult { raw, provider: "gemini".into(), provider_id: format!("gemini:{GEMINI_BRIEF_MODEL}"), latency_ms: started.elapsed().as_millis() });
     }
+    local_turn(&state, &os, &req, started).await
+}
+
+/// The Local path: a model on this PC only (`run_chat_pc_only`), never the droplet or cloud.
+pub(crate) async fn local_turn(state: &DispatchState, os: &OsState, req: &BriefTurnRequest, started: Instant) -> Result<BriefTurnResult, String> {
     let cfg = os.snapshot();
-    let mut msgs = local_messages(&req);
+    let mut msgs = local_messages(req);
     // Same thinking rule as the Director's own turns: `/no_think` on a thinking model.
-    let model = {
-        let d = state.chat_snapshot();
-        d.policy.chain.iter().filter_map(|id| d.providers.iter().find(|p| &p.id == id && p.kind.is_chat())).next().map(|p| p.model.clone())
-    };
+    let model = pc_only_plan(&state.chat_snapshot(), &cfg).first().map(|p| p.model.clone());
     if let Some(first) = msgs.first_mut() {
         first.content = super::agents::tony_system(std::mem::take(&mut first.content), model.as_deref(), cfg.compute.deep_thinking);
     }
     super::arbiter::get().touch_foreground();
-    let r = run_chat(&state, &os, msgs, Priority::Interactive, None, Some(LOCAL_SECS)).await?;
+    let r = run_chat_pc_only(state, os, msgs, Some(LOCAL_SECS)).await?;
     Ok(BriefTurnResult { raw: r.content, provider: "local".into(), provider_id: r.provider_id, latency_ms: started.elapsed().as_millis() })
 }
 
@@ -367,5 +372,145 @@ mod tests {
         assert!(e.starts_with("OFFLINE:"), "{e}");
         assert!(!e.contains(KEY));
         });
+    }
+
+    // ── Local = this PC only (Nic 12-02) ────────────────────────────────────
+
+    use super::super::allm::mock::{start, Resp};
+    use super::super::dispatch::{is_pc_model, run_chat, Kind, Priority, Provider, PC_MODEL_UNAVAILABLE};
+    use super::super::os_core;
+
+    fn ok_reply(text: &str) -> Resp {
+        Resp::json(json!({ "choices": [{ "message": { "role": "assistant", "content": text }, "finish_reason": "stop" }] }))
+    }
+
+    /// A config where the normal chain WOULD leave the PC: Cloud priority, cloud allowed, droplet on,
+    /// a hosted provider first in the chain, and the droplet / gateway / AnythingLLM all answering
+    /// from `off_pc`. The PC's model (LM Studio) is at `pc`.
+    fn leaky(pc: &str, off_pc: &str) -> (DispatchState, OsState) {
+        let state = DispatchState::default();
+        state
+            .update(|c| {
+                let set = |c: &mut super::super::dispatch::Config, id: &str, url: String| {
+                    let p = c.providers.iter_mut().find(|p| p.id == id).unwrap();
+                    p.base_url = url;
+                    p.needs_key = false;
+                };
+                set(c, "lmstudio", format!("{pc}/v1"));
+                set(c, "droplet", format!("{off_pc}/v1"));
+                set(c, "agentic-os", off_pc.to_string());
+                set(c, "anythingllm", format!("{off_pc}/api/v1/openai"));
+                let mut hosted: Provider = c.providers.iter().find(|p| p.id == "droplet").unwrap().clone();
+                hosted.id = "hosted".into();
+                hosted.label = "Hosted API".into();
+                c.providers.push(hosted);
+                c.policy.chain = vec!["hosted".into(), "lmstudio".into(), "anythingllm".into(), "agentic-os".into(), "droplet".into()];
+                Ok(())
+            })
+            .unwrap();
+        let os = OsState::default();
+        os.update(|c| {
+            c.compute.mode = os_core::ComputeMode::Cloud;
+            c.permissions.cloud = super::super::bridge::Tier::Allow;
+            c.droplet.enabled = true;
+            c.privacy.kill_switch = false;
+            Ok(())
+        })
+        .unwrap();
+        (state, os)
+    }
+
+    #[test]
+    fn local_never_reaches_the_droplet_or_cloud_even_when_the_pcs_model_fails() {
+        tauri::async_runtime::block_on(async {
+            let off_pc = start(|_| ok_reply("{\"questions\":[\"from the cloud\"]}")).await;
+            let pc = start(|_| Resp::status(500, json!({ "error": "model crashed" }))).await;
+            let (state, os) = leaky(&pc.base, &off_pc.base);
+            // The setup really leaks: the ordinary chain answers from off the PC.
+            let normal = run_chat(&state, &os, local_messages(&req("local", None)), Priority::Interactive, None, Some(10)).await.unwrap();
+            assert_ne!(normal.provider_id, "lmstudio");
+            let before = off_pc.reqs().len();
+            assert!(before > 0);
+
+            // Local: the PC's model fails, and nothing else is tried.
+            let e = local_turn(&state, &os, &req("local", None), Instant::now()).await.unwrap_err();
+            assert_eq!(e, PC_MODEL_UNAVAILABLE);
+            assert_eq!(e, "The PC's model isn't available right now.");
+            assert_eq!(off_pc.reqs().len(), before, "Local sent something off the PC");
+            assert!(pc.count("POST", "/chat/completions") >= 1, "the PC's model was asked");
+        });
+    }
+
+    #[test]
+    fn local_with_the_pcs_model_off_says_so_plainly_and_tries_nothing_else() {
+        tauri::async_runtime::block_on(async {
+            let off_pc = start(|_| ok_reply("{\"questions\":[\"from the cloud\"]}")).await;
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let off = format!("http://{}", l.local_addr().unwrap());
+            drop(l);
+            let (state, os) = leaky(&off, &off_pc.base);
+            let e = local_turn(&state, &os, &req("local", None), Instant::now()).await.unwrap_err();
+            assert_eq!(e, PC_MODEL_UNAVAILABLE);
+            assert!(off_pc.reqs().is_empty(), "Local sent something off the PC");
+            // No PC model in the chain at all: the same plain message, still nothing sent.
+            state
+                .update(|c| {
+                    c.policy.chain = vec!["hosted".into(), "droplet".into(), "agentic-os".into(), "anythingllm".into()];
+                    c.policy.primary_local = "droplet".into();
+                    Ok(())
+                })
+                .unwrap();
+            let e = local_turn(&state, &os, &req("local", None), Instant::now()).await.unwrap_err();
+            assert_eq!(e, PC_MODEL_UNAVAILABLE);
+            assert!(off_pc.reqs().is_empty());
+        });
+    }
+
+    #[test]
+    fn local_answers_from_the_pcs_model() {
+        tauri::async_runtime::block_on(async {
+            let off_pc = start(|_| ok_reply("{\"questions\":[\"from the cloud\"]}")).await;
+            let pc = start(|r| if r.path.ends_with("/chat/completions") { ok_reply("{\"questions\":[\"Who is it for?\"]}") } else { Resp::status(404, json!({})) }).await;
+            let (state, os) = leaky(&pc.base, &off_pc.base);
+            let r = local_turn(&state, &os, &req("local", None), Instant::now()).await.unwrap();
+            assert_eq!((r.provider.as_str(), r.provider_id.as_str()), ("local", "lmstudio"));
+            assert!(r.raw.contains("Who is it for?"));
+            assert!(off_pc.reqs().is_empty());
+        });
+    }
+
+    #[test]
+    fn only_local_providers_on_loopback_count_as_the_pc() {
+        let os = os_core::OsConfig::default();
+        let cfg = super::super::dispatch::Config::default();
+        let by = |id: &str| cfg.providers.iter().find(|p| p.id == id).unwrap().clone();
+        assert!(is_pc_model(&by("lmstudio"), &os));
+        assert!(is_pc_model(&by("llamacpp"), &os), "Tony's built-in llama.cpp engine");
+        assert!(!is_pc_model(&by("droplet"), &os));
+        assert!(!is_pc_model(&by("agentic-os"), &os), "the gateway's CLIs reach cloud models");
+        assert!(!is_pc_model(&by("anythingllm"), &os), "its workspace model can be anywhere");
+        // A Local-kind box on the LAN or the mesh is not this PC.
+        let mut lan = by("lmstudio");
+        lan.base_url = "http://192.168.1.20:1234/v1".into();
+        assert!(!is_pc_model(&lan, &os));
+        // Host NAMES that only look local are resolved by DNS and can point anywhere.
+        for url in ["http://127.example.com:1235/v1", "http://lmstudio.localhost:1235/v1", "http://0.0.0.0:1235/v1", "not a url"] {
+            lan.base_url = url.into();
+            assert!(!is_pc_model(&lan, &os), "{url}");
+        }
+        for url in ["http://localhost:1235/v1", "http://LOCALHOST:1235/v1", "http://127.0.0.2:1235/v1", "http://[::1]:1235/v1"] {
+            lan.base_url = url.into();
+            assert!(is_pc_model(&lan, &os), "{url}");
+        }
+        // Anything named the droplet is never the PC, even on a loopback tunnel.
+        let mut tunnel = by("lmstudio");
+        tunnel.id = "droplet".into();
+        assert!(!is_pc_model(&tunnel, &os));
+        let mut hosted = by("lmstudio");
+        hosted.kind = Kind::Cloud;
+        assert!(!is_pc_model(&hosted, &os));
+        // The default chain's PC-only plan is LM Studio alone.
+        let plan: Vec<String> = super::super::dispatch::pc_only_plan(&cfg, &os).into_iter().map(|p| p.id).collect();
+        assert_eq!(plan, vec!["lmstudio".to_string()]);
     }
 }

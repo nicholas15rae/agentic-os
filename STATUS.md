@@ -26,7 +26,9 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
   - **Phone Director fixes 12-02 (Nic's two bugs; built + independently reviewed, merged here; not live until the rebuild + gateway restart):**
     - **"shotcut error" chip** (`fix/director-media-readiness(-review)`): Shotcut wasn't broken. In modes that don't use the Director's media tools (e.g. Learning) nothing started them, so their status stayed "unknown" and the chip showed any not-yet-checked tool as a red "<tool> error" (Approve & Render could stay off for the same reason). Now the readiness check starts them in the background (never with the kill switch on or tool use set to Deny, and then it says so), red only for a real failure of something the Director needs, Shotcut is optional (never red), and every state has a plain sentence (`src/features/director/readiness.ts`).
     - **"Couldn't stage those files, the Director needs the desktop app"** (`feat/phone-director-upload(-review)`): the phone's Add asked the PC to copy a PC path. Now Add on the phone picks files with the phone's own picker and uploads them through the gateway (`/api/director/uploads`, `director_upload_api.py`: 8 MiB pieces, resume after a dropped connection or re-pick, up to 8 GB a file, refuses with plain words when the PC is locked or G: would drop under 10 GB free) with a progress bar, Cancel and Retry; the PC then stages the finished file into the project (new phone command `media_ingest_upload`: same steps as a desktop Add). Reviewed: retry window ends, Cancel after a stop drops the PC copy, finished uploads count toward the 30 GB hold, extension-less gallery names get one.
-    - Tests on the merged branch: tsc clean; vitest 4,731/4,731; Python gate OK; cargo lib 1,895/1,895; Director Playwright 13/13. Not yet tried on the S22 (Wi-Fi + mobile data test next).
+    - Tests on the merged branch: tsc clean; vitest 4,731/4,731; Python gate OK; cargo lib 1,895/1,895; Director Playwright 13/13.
+    - **LIVE on the PC 12-02 10:50** (main 2ec307c): gateway restarted 10:44 (upload route answers), desktop app rebuilt + swapped 10:48 (pid 48052; backup `command-center.exe.pre-phone-staging.bak`), pairing unchanged (same token, 6 devices), Tony via the phone path 1.3 s. Readiness live: Shotcut and Media Forge go "starting" to "ok" in one poll (were stuck "unknown" = red chip). Upload live against the real gateway + app: a 24 MB 1080x1920 clip, a resume after a half-sent upload (carried on from 8 MB), then staged into `zz-live-tiktok-pendant-reveal` with thumbnail, nothing left in `data/command-center/director-uploads`. Noted: a piece sent at a wrong offset can see a connection reset instead of the 409 (Windows closes early); the phone treats both the same (asks the PC how much it has, carries on).
+    - **APK built 10:41 from main 2ec307c (has the icon too), NOT installed yet:** waiting for the S22 to be plugged in for the Wi-Fi and mobile-data test.
   - **Gabagoul app icon 12-02** (branch `feat/gabagoul-icon`, 823c20b): our own cartoon capicola roll (tied end, a slice curling off, fat marbling) on a dark rounded square with an orange rim; source `command center/src-tauri/icons/icon-source.svg`, all desktop sizes from `npx tauri icon`, Android adaptive icon on the dark colour (no white ring on the S22). Shows after the next desktop rebuild and APK. Scene Reader's icon belongs to the Scene Reader chat.
   - **Director Talk it through LIVE with Gemini 12-02 09:51** (branch `fix/director-gemini-model`, desktop app rebuilt + swapped 09:47, pid 48696; pairing unchanged): Google retired `gemini-2.5-flash` for new keys and most Flash models were 503, so the brief assistant now picks from the key's own model list (skips retired, moves on when busy, remembers the one that answered, plain "Gemini is busy right now" when none can). Reviewed. Live through the phone's inbox path: TikTok, self-tape and a vague idea (one question asked) each made a brief, and Send to Director created the project with its shot list on the PC (`zz-live-tiktok-pendant-reveal`, `zz-live-selftape-nurse-night-shift-audit`, `zz-live-vague-the-pendant`: test projects, delete when you like). Not yet in main; the 15 s per-model cap (d2b8f5d) isn't in the running app yet (next rebuild). Not tried: mic, attachment, the S22 itself.
   - **LIVE 12-02 02:20 (Nic's 'finish everything up'):** main 62f283d pushed to the fork. Desktop app rebuilt and restarted 02:17 (pid 14596; came back signed in, `session_restored`); gateway restarted 01:40 for the Director phone change; pairing unchanged (same token, 6 active devices); Tony over the phone path 2.3 s. Phone: APK from 957fff8 installed on the S22 01:48 (pairing fix, Director fix + Talk it through, phone UI), running, no crash. **Newer APK from 62f283d (built 02:20) installed on the S22 12-02 09:11** (adds the 'stays on this PC' wording): app up, crash buffer empty; pairing unchanged after install (same token, 6 active devices), Tony over the phone path 0.8 s. Not tried yet: a real Gemini brief turn (needs Nic's key in Settings), Talk it through on the phone by hand.
@@ -622,26 +624,20 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-02 10:37 by `python scripts/update_status.py`._
+_Refreshed 2026-12-02 10:51 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/director-gemini-model` | 15 | `0a6e951` 2026-12-02 Merge branch 'feat/phone-director-upload-review' into fix/director-... | 2 files |
-| `feat/phone-director-upload-review` | 9 | `ed34e58` 2026-12-02 fix(director): phone upload retry ends, Cancel after a stop drops t... | clean |
-| `fix/director-media-readiness-review` | 6 | `b06487e` 2026-12-02 fix(director): readiness says why when Deny / kill switch keep the ... | clean |
-| `feat/phone-director-upload` | 7 | `ba44ba3` 2026-12-02 feat(director): Add on the phone sends files to the PC with progres... | clean |
-| `fix/director-media-readiness` | 5 | `3e5da7a` 2026-12-02 fix(director): no false "shotcut error"; start media tools in the b... | clean |
-| `feat/gabagoul-icon` | 6 | `e949f70` 2026-12-02 docs(status): Gabagoul app icon | no worktree |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
-- `f44c987` 2026-12-02 docs(status): 02:20 APK installed on the phone 09:11
-- `f839b40` 2026-12-02 docs(status): live 02:20; newer APK built, waiting for the next plug-in
-- `62f283d` 2026-12-02 docs(status): Director Local stays on the PC, merged, all suites green
-- `aa02c14` 2026-12-02 Merge branch 'fix/director-local-pc-only-review' into claude/gabagoul-section-pass-e3ade8
-- `957fff8` 2026-12-02 docs(status): Director 'Talk it through' merged, all suites green
-- `f570f83` 2026-12-02 test(director): Part 6 check expects the preset line in plain words (internal action names hide outside Dev mode)
+- `2ec307c` 2026-12-02 docs(status): phone Director fixes merged (shotcut chip, phone staging), icon
+- `0a6e951` 2026-12-02 Merge branch 'feat/phone-director-upload-review' into fix/director-gemini-model
+- `fc98f88` 2026-12-02 Merge branch 'fix/director-media-readiness-review' into fix/director-gemini-model
+- `e949f70` 2026-12-02 docs(status): Gabagoul app icon
+- `823c20b` 2026-12-02 feat(app): Gabagoul's own icon, a cartoon capicola roll
+- `9aad3de` 2026-12-02 docs(director): Talk it through live with Gemini, model-pick fix
 <!-- /AUTO:BRANCHES -->

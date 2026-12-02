@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Gabagoul app icon: an original cartoon capicola (gabagool) roll, tied at the back, with one
+       slice curling off the front, on a dark rounded square with an orange rim. Drawn by hand for
+       this app; no stock art. Export: `node scripts/render-icon.mjs` (1024 px PNG), then
+       `npx tauri icon src-tauri/icons/icon-source.png`. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b1d20"/>
+      <stop offset="1" stop-color="#120d0f"/>
+    </linearGradient>
+    <linearGradient id="casing" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d63c44"/>
+      <stop offset="0.55" stop-color="#a9222d"/>
+      <stop offset="1" stop-color="#76141d"/>
+    </linearGradient>
+    <radialGradient id="meat" cx="0.45" cy="0.38" r="0.75">
+      <stop offset="0" stop-color="#f8adb6"/>
+      <stop offset="1" stop-color="#e2707f"/>
+    </radialGradient>
+    <clipPath id="bodyClip">
+      <path d="M400 262 L740 262 C835 262 896 382 912 462 L912 538 C896 618 835 738 740 738 L400 738 Z"/>
+    </clipPath>
+    <clipPath id="faceClip"><ellipse cx="400" cy="500" rx="80" ry="214"/></clipPath>
+    <clipPath id="sliceClip"><ellipse cx="0" cy="0" rx="50" ry="190"/></clipPath>
+  </defs>
+
+  <!-- background with a subtle orange rim -->
+  <rect id="bg-fill" x="0" y="0" width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <rect id="bg-rim" x="8" y="8" width="1008" height="1008" rx="218" fill="none" stroke="#f08a2c" stroke-width="12" opacity="0.6"/>
+  <ellipse cx="520" cy="838" rx="370" ry="44" fill="#000" opacity="0.42"/>
+
+  <g transform="translate(-6 18) rotate(-10 512 512)" stroke-linejoin="round" stroke-linecap="round">
+    <!-- twine tails from the knot (behind the roll) -->
+    <path d="M930 492 C962 470 972 440 958 412" fill="none" stroke="#1b0b0e" stroke-width="26"/>
+    <path d="M930 492 C962 470 972 440 958 412" fill="none" stroke="#f4e3c3" stroke-width="11"/>
+    <path d="M930 512 C964 536 972 568 954 596" fill="none" stroke="#1b0b0e" stroke-width="26"/>
+    <path d="M930 512 C964 536 972 568 954 596" fill="none" stroke="#f4e3c3" stroke-width="11"/>
+
+    <!-- the roll: body tapering into the tied end -->
+    <path d="M400 262 L740 262 C835 262 896 382 912 462 L912 538 C896 618 835 738 740 738 L400 738 Z" fill="url(#casing)"/>
+    <g clip-path="url(#bodyClip)">
+      <path d="M410 312 L760 312 C810 318 850 350 870 380" fill="none" stroke="#f27e84" stroke-width="34" opacity="0.5"/>
+      <g fill="#64101a">
+        <circle cx="470" cy="410" r="13"/><circle cx="560" cy="350" r="10"/><circle cx="585" cy="470" r="14"/>
+        <circle cx="690" cy="390" r="11"/><circle cx="505" cy="570" r="12"/><circle cx="640" cy="610" r="13"/>
+        <circle cx="735" cy="515" r="11"/><circle cx="575" cy="680" r="11"/><circle cx="450" cy="670" r="10"/>
+        <circle cx="770" cy="640" r="12"/><circle cx="820" cy="430" r="10"/><circle cx="660" cy="295" r="9"/>
+      </g>
+      <!-- twine rings -->
+      <g fill="none">
+        <path d="M520 254 A100 246 0 0 1 520 746" stroke="#1b0b0e" stroke-width="32"/>
+        <path d="M520 254 A100 246 0 0 1 520 746" stroke="#f4e3c3" stroke-width="15"/>
+        <path d="M650 254 A100 246 0 0 1 650 746" stroke="#1b0b0e" stroke-width="32"/>
+        <path d="M650 254 A100 246 0 0 1 650 746" stroke="#f4e3c3" stroke-width="15"/>
+      </g>
+    </g>
+    <path d="M400 262 L740 262 C835 262 896 382 912 462 L912 538 C896 618 835 738 740 738 L400 738" fill="none" stroke="#1b0b0e" stroke-width="30"/>
+
+    <!-- the knot: gathered casing, bound with twine -->
+    <path d="M898 446 C934 422 972 452 968 500 C972 548 934 578 898 554 Z" fill="#a9222d" stroke="#1b0b0e" stroke-width="24"/>
+    <path d="M926 446 L926 554" stroke="#1b0b0e" stroke-width="28"/>
+    <path d="M926 446 L926 554" stroke="#f4e3c3" stroke-width="13"/>
+
+    <!-- the cut front face: casing rim, then marbled meat -->
+    <ellipse cx="400" cy="500" rx="100" ry="238" fill="#9a1d28" stroke="#1b0b0e" stroke-width="30"/>
+    <ellipse cx="400" cy="500" rx="80" ry="214" fill="url(#meat)"/>
+    <g clip-path="url(#faceClip)" fill="#fde6e9">
+      <path d="M345 340 C385 318 445 342 432 386 C420 420 372 412 352 386 C338 368 336 350 345 340 Z"/>
+      <path d="M372 470 C410 452 466 480 452 528 C440 566 388 560 372 528 C362 506 360 482 372 470 Z"/>
+      <path d="M332 572 C352 562 372 584 362 604 C352 622 326 610 332 572 Z"/>
+      <path d="M392 618 C420 606 446 628 436 652 C426 676 394 668 392 618 Z"/>
+      <path d="M340 432 C352 426 362 440 354 452 C346 462 334 450 340 432 Z"/>
+      <path d="M420 410 C460 400 476 430 462 446 C450 458 428 444 420 410 Z"/>
+      <g fill="#c63a4a">
+        <path d="M447 545 C462 540 470 560 458 572 C447 582 436 562 447 545 Z"/>
+        <path d="M352 650 C366 644 376 662 366 674 C356 684 344 666 352 650 Z"/>
+        <path d="M400 290 C414 286 420 302 410 310 C401 318 392 302 400 290 Z"/>
+      </g>
+    </g>
+
+    <!-- the slice curling off the front: its top rolls over toward us -->
+    <g transform="translate(232 572) rotate(-22)">
+      <ellipse cx="13" cy="6" rx="64" ry="208" fill="#70131c" stroke="#1b0b0e" stroke-width="26"/>
+      <ellipse cx="0" cy="0" rx="64" ry="208" fill="#9a1d28" stroke="#1b0b0e" stroke-width="26"/>
+      <ellipse cx="0" cy="0" rx="50" ry="190" fill="url(#meat)"/>
+      <g clip-path="url(#sliceClip)" fill="#fde6e9">
+        <path d="M-34 -96 C-6 -114 30 -92 20 -60 C10 -32 -24 -44 -34 -70 Z"/>
+        <path d="M-26 18 C6 2 38 36 24 68 C12 96 -22 80 -26 50 Z"/>
+        <path d="M-42 -20 C-28 -26 -18 -8 -28 4 C-38 14 -50 -4 -42 -20 Z"/>
+        <path d="M-18 112 C2 102 22 124 10 142 C0 156 -24 144 -18 112 Z"/>
+        <g fill="#c63a4a">
+          <path d="M14 -14 C28 -18 34 0 24 10 C14 18 4 0 14 -14 Z"/>
+          <path d="M-24 150 C-10 144 0 162 -10 172 C-20 182 -32 164 -24 150 Z"/>
+        </g>
+      </g>
+      <!-- the curl: the slice's top rolls over toward us, showing the casing side -->
+      <path d="M-64 -104 C-118 -140 -116 -236 -42 -258 C22 -276 70 -214 64 -104 C34 -132 -30 -134 -64 -104 Z" fill="#b3272f" stroke="#1b0b0e" stroke-width="24"/>
+      <path d="M-58 -150 C-62 -200 -30 -236 8 -238" fill="none" stroke="#f27e84" stroke-width="11" opacity="0.75"/>
+      <g fill="#64101a"><circle cx="20" cy="-200" r="9"/><circle cx="-30" cy="-178" r="7"/></g>
+      <path d="M-36 -110 C-46 -60 -48 -10 -44 30" fill="none" stroke="#fff" stroke-width="10" opacity="0.5"/>
+    </g>
+  </g>
+</svg>

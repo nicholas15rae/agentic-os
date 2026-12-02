@@ -18,7 +18,7 @@
 //!   when the PC's model fails (Nic 12-02); then it says "The PC's model isn't available right
 //!   now." and the panel offers the typed start. Never Tony's turn path.
 //!
-//! Errors start with a code the page turns into plain words: `NO_KEY:`, `OFFLINE:`.
+//! Errors start with a code the page turns into plain words: `NO_KEY:`, `OFFLINE:`, `BUSY:`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -188,6 +188,10 @@ pub(crate) fn rank_brief_models(listed: &[String]) -> Vec<String> {
     let pinned = |s: &str| s.is_empty() || (s.len() == 4 && s.starts_with('-') && s[1..].bytes().all(|b| b.is_ascii_digit()));
     for raw in listed {
         let n = raw.trim().trim_start_matches("models/");
+        // Only a plain name goes into the request path.
+        if n.len() > 64 || !n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-') {
+            continue;
+        }
         if !n.starts_with("gemini-") || !n.contains("flash") || SKIP.iter().any(|w| n.contains(w)) {
             continue;
         }
@@ -219,8 +223,9 @@ pub(crate) fn rank_brief_models(listed: &[String]) -> Vec<String> {
         bucket.push((ver, n.to_string()));
     }
     for b in [&mut stable, &mut preview, &mut lite, &mut lite_preview] {
-        // Newest first; for one version the plain name before a pinned `-001`.
+        // Newest first; one name per version (the plain one before a pinned `-001`).
         b.sort_by(|a, c| c.0.cmp(&a.0).then(a.1.len().cmp(&c.1.len())));
+        b.dedup_by(|a, c| a.0 == c.0);
     }
     let mut out: Vec<String> = Vec::new();
     out.extend(stable.iter().take(2).map(|x| x.1.clone()));
@@ -247,6 +252,9 @@ pub(crate) fn brief_model_plan(mem: &ModelMemory) -> Vec<String> {
         if !mem.dead.contains(&m) && !out.contains(&m) {
             out.push(m);
         }
+    }
+    if out.is_empty() {
+        out.extend(GEMINI_FALLBACK_MODELS.iter().map(|m| m.to_string()).filter(|m| !mem.dead.contains(m)));
     }
     out.truncate(MAX_MODEL_TRIES);
     out
@@ -382,9 +390,11 @@ pub(crate) async fn gemini_call(http: &reqwest::Client, base: &str, key: &str, m
     let url = format!("{base}/v1beta/models/{model}:generateContent");
     let r = match http.post(url).header("x-goog-api-key", key).json(&gemini_body(req)).timeout(Duration::from_secs(secs)).send().await {
         Ok(r) => r,
-        // A connect failure first: on Windows a refused port can also read as a timeout.
-        Err(e) if e.is_timeout() && !e.is_connect() => return Err(GeminiFail::Next(format!("Gemini {model} timed out"))),
-        Err(e) => return Err(GeminiFail::Stop(scrub(&format!("OFFLINE: {}", e.without_url()), key))),
+        // Can't connect at all: the PC is offline (checked first: on Windows a refused port can
+        // also read as a timeout). A timeout, reset or dropped connection: try the next model.
+        Err(e) if e.is_connect() || e.is_builder() => return Err(GeminiFail::Stop(scrub(&format!("OFFLINE: {}", e.without_url()), key))),
+        Err(e) if e.is_timeout() => return Err(GeminiFail::Next(format!("Gemini {model} timed out"))),
+        Err(e) => return Err(GeminiFail::Next(scrub(&format!("Gemini {model}: {}", e.without_url()), key))),
     };
     let status = r.status().as_u16();
     let text = r.text().await.unwrap_or_default();
@@ -396,13 +406,17 @@ pub(crate) async fn gemini_call(http: &reqwest::Client, base: &str, key: &str, m
         return Err(match status {
             400 | 401 | 403 if about_key => GeminiFail::Stop(format!("NO_KEY: {msg}")),
             404 => GeminiFail::Retired(msg),
-            _ => GeminiFail::Next(msg),
+            408 | 429 | 500..=599 => GeminiFail::Next(msg),
+            // The request, the project or the region (e.g. "API not enabled", "location not
+            // supported"): another model won't help, and it isn't "busy".
+            _ => GeminiFail::Stop(msg),
         });
     }
     if v.is_null() {
         return Err(GeminiFail::Next(format!("Gemini {model}'s answer was unreadable")));
     }
-    gemini_text(&v).map_err(|e| GeminiFail::Stop(scrub(&e, key)))
+    let refused = v["promptFeedback"]["blockReason"].is_string();
+    gemini_text(&v).map_err(|e| if refused { GeminiFail::Stop(scrub(&e, key)) } else { GeminiFail::Next(scrub(&e, key)) })
 }
 
 /// One brief-model turn (Settings → Director → Brief assistant picks `req.provider`).
@@ -623,6 +637,12 @@ mod tests {
         // Versions compare as numbers, a pinned -001 counts as stable, odd names are left out.
         let r = rank_brief_models(&names(&["gemini-3.10-flash", "gemini-3.9-flash-001", "gemini-3.9-flash", "gemini-pro-latest", "text-flash", "gemini-x.y-flash"]));
         assert_eq!(r, vec!["gemini-3.10-flash", "gemini-3.9-flash"]);
+        // One name per version: a pinned twin never takes the second stable slot.
+        let r = rank_brief_models(&names(&["gemini-4.0-flash", "gemini-4.0-flash-001", "gemini-3.9-flash"]));
+        assert_eq!(r, vec!["gemini-4.0-flash", "gemini-3.9-flash"]);
+        // Only plain names reach the URL path.
+        let r = rank_brief_models(&names(&["gemini-9.0-flash/../../x", "gemini-9.1-flash?alt=1", "gemini-9.2-flash#a", "GEMINI-9.3-FLASH"]));
+        assert!(r.is_empty(), "{r:?}");
         assert!(rank_brief_models(&[]).is_empty());
     }
 
@@ -641,6 +661,12 @@ mod tests {
         assert_eq!(brief_model_plan(&ModelMemory::default()), GEMINI_FALLBACK_MODELS.to_vec());
         let m = ModelMemory { listed: Some(names(&["gemini-2.5-pro"])), ..Default::default() };
         assert_eq!(brief_model_plan(&m), GEMINI_FALLBACK_MODELS.to_vec());
+        // Every listed Flash model gone: still the aliases (minus any gone too).
+        let mut m = ModelMemory { listed: Some(names(&["gemini-2.5-flash"])), ..Default::default() };
+        m.dead.insert("gemini-2.5-flash".into());
+        assert_eq!(brief_model_plan(&m), GEMINI_FALLBACK_MODELS.to_vec());
+        m.dead.insert("gemini-flash-latest".into());
+        assert_eq!(brief_model_plan(&m), vec!["gemini-flash-lite-latest"]);
     }
 
     /// A mock Gemini for many requests: the model list, then per model a status + body. Records
@@ -732,11 +758,36 @@ mod tests {
     fn when_every_model_is_busy_it_says_so_and_a_bad_key_stops_at_once() {
         tauri::async_runtime::block_on(async {
             let busy = json!({ "error": { "message": "overloaded" } });
-            let (base, _) = gemini_mock(vec!["gemini-3.8-flash"], vec![("gemini-3.8-flash", 503, busy.clone()), ("gemini-flash-latest", 429, busy.clone()), ("gemini-flash-lite-latest", 500, busy)]).await;
+            let (base, seen) = gemini_mock(
+                vec!["gemini-3.8-flash", "gemini-flash-latest", "gemini-flash-lite-latest"],
+                vec![("gemini-3.8-flash", 503, busy.clone()), ("gemini-flash-latest", 429, busy.clone()), ("gemini-flash-lite-latest", 500, busy)],
+            )
+            .await;
             let mem = std::sync::Mutex::new(ModelMemory::default());
             let e = gemini_turn(&reqwest::Client::new(), &base, KEY, &req("gemini", None), &mem, Duration::from_secs(20)).await.unwrap_err();
             assert_eq!(e, GEMINI_BUSY);
+            assert_eq!(seen.lock().unwrap().iter().filter(|l| l.starts_with("POST")).count(), 3, "503, 429 and 500 each move on");
             assert!(mem.lock().unwrap().good.is_none());
+            assert!(mem.lock().unwrap().dead.is_empty(), "busy is never retired");
+
+            // A permanent refusal that isn't about the key ("API not enabled"): Google's words,
+            // after one call, never "busy".
+            let off = json!({ "error": { "message": "Generative Language API has not been used in project 123 before or it is disabled." } });
+            let (base, seen) = gemini_mock(vec!["gemini-3.8-flash", "gemini-flash-latest"], vec![("gemini-3.8-flash", 403, off.clone()), ("gemini-flash-latest", 403, off)]).await;
+            let mem = std::sync::Mutex::new(ModelMemory::default());
+            let e = gemini_turn(&reqwest::Client::new(), &base, KEY, &req("gemini", None), &mem, Duration::from_secs(20)).await.unwrap_err();
+            assert!(e.starts_with("Gemini 403") && e.contains("disabled"), "{e}");
+            assert_eq!(seen.lock().unwrap().iter().filter(|l| l.starts_with("POST")).count(), 1);
+
+            // A 200 with no text (not a refusal) moves on to the next model.
+            let (base, _) = gemini_mock(
+                vec!["gemini-3.8-flash", "gemini-flash-latest"],
+                vec![("gemini-3.8-flash", 200, json!({ "candidates": [] })), ("gemini-flash-latest", 200, answer(r#"{"questions":[],"brief":null}"#))],
+            )
+            .await;
+            let mem = std::sync::Mutex::new(ModelMemory::default());
+            let (_, model) = gemini_turn(&reqwest::Client::new(), &base, KEY, &req("gemini", None), &mem, Duration::from_secs(20)).await.unwrap();
+            assert_eq!(model, "gemini-flash-latest");
 
             let bad = json!({ "error": { "message": format!("API key not valid. {KEY}") } });
             let (base, seen) = gemini_mock(vec![], vec![("gemini-flash-latest", 400, bad.clone()), ("gemini-flash-lite-latest", 400, bad)]).await;

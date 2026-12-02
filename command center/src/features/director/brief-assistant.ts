@@ -7,7 +7,7 @@ import type { DirectorAdapter } from "./adapter";
 import { BriefContractError, briefRequest, parseBriefReply, questionsAsked, type BriefAttachment, type BriefChatLine, type BriefPlan, type BriefProvider } from "./brief-contract";
 import { withTimeout } from "./with-timeout";
 
-/** How long the panel waits for one turn. Gemini answers in seconds (the PC caps its call at 30 s;
+/** How long the panel waits for one turn. Gemini answers in seconds (the PC caps the whole turn at 50 s, 30 s per model;
  * the phone's wait for the PC adds a margin); a local model gets the Director's two minutes. */
 export const BRIEF_TIMEOUT_MS: Record<BriefProvider, number> = { gemini: 60_000, local: 200_000 };
 

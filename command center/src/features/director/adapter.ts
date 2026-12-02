@@ -41,7 +41,7 @@ export interface DirectorAdapter {
   briefAssistant: {
     /** The provider picked in the host's Settings ("Brief assistant: Gemini / Local"). */
     provider(): BriefProvider;
-    /** One brief-model turn. Rejects with a plain sentence (or a `NO_KEY:` / `OFFLINE:` code). */
+    /** One brief-model turn. Rejects with a plain sentence (or a `NO_KEY:` / `OFFLINE:` / `BUSY:` code). */
     turn(req: BriefTurnRequest): Promise<BriefTurnResult>;
     /** Largest file Nic may attach on purpose, in bytes (0 = attaching is off here). */
     maxAttachBytes(): number;

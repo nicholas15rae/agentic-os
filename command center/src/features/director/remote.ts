@@ -37,6 +37,7 @@ export const PHONE_DIRECTOR_CMDS = [
   "media_asset_update",
   "director_brief_turn",
   "media_ingest_upload",
+  "media_thumb_data",
 ] as const;
 export type PhoneDirectorCmd = (typeof PHONE_DIRECTOR_CMDS)[number];
 

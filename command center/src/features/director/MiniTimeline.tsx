@@ -30,6 +30,7 @@ import {
 import { markerLeftPx, noteMarkers, type NoteMarker } from "./review-ui";
 import { Thumb } from "./StagingBin";
 import { VoiceoverRecorder } from "./VoiceoverRecorder";
+import { projectsElsewhere } from "./remote-thumbs";
 
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
 const NO_NOTES: TimelineManifest["notes"] = [];
@@ -226,7 +227,9 @@ export function MiniTimeline() {
               ))}
             </Select>
           )}
-          <VoiceoverRecorder />
+          {/* A voiceover is saved into the project on the PC by a raw upload the phone can't make:
+              recording one there would lose the take at Save. */}
+          {!projectsElsewhere() && <VoiceoverRecorder />}
           <label className="ml-auto flex items-center gap-1.5 fs-11 text-ink-2" title="Camera audio under the voiceover / music">
             Clip audio
             <input type="range" min={0} max={2} step={0.05} value={manifest.clipAudioVolume} onChange={(e) => editManifest((m) => setClipAudioVolume(m, Number(e.target.value)))} className="w-20 accent-teal" aria-label="Clip audio volume" />

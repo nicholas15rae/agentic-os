@@ -8,6 +8,7 @@ import { approveFinal, select, useDirector } from "./director-store";
 import { timecode } from "./manifest";
 import { DeliverablesList, defaultHashtags } from "./Deliverables";
 import { Versions } from "./VersionsPanel";
+import { projectsElsewhere } from "./remote-thumbs";
 
 const mb = (b: number) => `${(b / 1_048_576).toFixed(1)} MB`;
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -56,6 +57,9 @@ export function VerifiedShelf() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"outputs" | "versions">("outputs");
+  // The phone: the renders are on the PC, so no "Open folder" (Explorer on the PC) and no Drive
+  // upload (that runs in the PC's own Rust, with the PC's Drive login).
+  const elsewhere = projectsElsewhere();
 
   const stop = () => {
     setPicking(false);
@@ -125,15 +129,17 @@ export function VerifiedShelf() {
                       {r.loudnessLufs != null ? ` · ${r.loudnessLufs.toFixed(1)} LUFS` : ""}
                     </p>
                   </button>
-                  <button
-                    onClick={() => void api.reveal({ path: r.path }).catch((e) => useToasts.getState().push({ title: "Couldn't open the folder", body: String(e), tone: "error" }))}
-                    className="pill-glass !h-7 !px-2 shrink-0 fs-11"
-                    title="Open folder"
-                  >
-                    <FolderOpen size={11} /> Open folder
-                  </button>
+                  {!elsewhere && (
+                    <button
+                      onClick={() => void api.reveal({ path: r.path }).catch((e) => useToasts.getState().push({ title: "Couldn't open the folder", body: String(e), tone: "error" }))}
+                      className="pill-glass !h-7 !px-2 shrink-0 fs-11"
+                      title="Open folder"
+                    >
+                      <FolderOpen size={11} /> Open folder
+                    </button>
+                  )}
                 </div>
-                <RenderCloudActions render={r} origin="shelf" />
+                {!elsewhere && <RenderCloudActions render={r} origin="shelf" />}
               </li>
             );
           })}

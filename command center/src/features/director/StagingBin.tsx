@@ -13,6 +13,7 @@ import { AssetBadges, AssetDetails, GeneratedChip } from "./AssetDetails";
 import { BinSuggestions } from "./BinSuggestions";
 import { IntakeStatusLine } from "./IntakeStatus";
 import { FLAG_LABEL } from "./review-ui";
+import { projectsElsewhere, useRemoteThumb } from "./remote-thumbs";
 
 export const assetMeta = (a: MediaAsset) => [a.durationSec != null ? timecode(a.durationSec) : null, a.width && a.height ? `${a.width}×${a.height}` : null].filter(Boolean).join(" · ");
 
@@ -22,10 +23,15 @@ export function AssetIcon({ kind, size = 16 }: { kind: MediaAsset["kind"]; size?
 }
 
 export function Thumb({ asset, className = "" }: { asset: MediaAsset; className?: string }) {
-  const src = asset.thumbPath ? fileSrc(asset.thumbPath) : asset.kind === "image" ? fileSrc(asset.path) : "";
+  const local = asset.thumbPath ? fileSrc(asset.thumbPath) : asset.kind === "image" ? fileSrc(asset.path) : "";
+  // The phone: the PC made the thumbnail and can't be read here, so it's asked for once (cached).
+  const remote = useRemoteThumb(asset, !local && !!asset.thumbPath && projectsElsewhere());
+  const src = local || remote || "";
+  // A picture that won't load shows the icon instead of a broken image.
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <div className={`grid shrink-0 place-items-center overflow-hidden r-8 bg-black/40 ${className}`}>
-      {src ? <img src={src} alt="" className="size-full object-cover" draggable={false} /> : <AssetIcon kind={asset.kind} />}
+      {src && src !== broken ? <img src={src} alt="" className="size-full object-cover" draggable={false} onError={() => setBroken(src)} /> : <AssetIcon kind={asset.kind} />}
     </div>
   );
 }
@@ -217,15 +223,19 @@ export function StagingBin() {
               }}
             />
           )}
-          <button onClick={() => setDrive(true)} disabled={!slug} className="pill-glass !h-8 !px-2.5 text-xs disabled:opacity-50" title="From Google Drive… import footage from a Drive folder into this project" aria-label="From Google Drive…">
-            <Cloud size={13} /> Drive…
-          </button>
-          {drive && slug && <DrivePickerModal slug={slug} projectTitle={projectTitle} role={role} onRole={setRole} onClose={() => setDrive(false)} />}
+          {/* Google Drive import runs in the PC's own Rust (its Drive login, its project folders):
+              not from the phone, whose Rust has neither. */}
+          {!phone && (
+            <button onClick={() => setDrive(true)} disabled={!slug} className="pill-glass !h-8 !px-2.5 text-xs disabled:opacity-50" title="From Google Drive… import footage from a Drive folder into this project" aria-label="From Google Drive…">
+              <Cloud size={13} /> Drive…
+            </button>
+          )}
+          {!phone && drive && slug && <DrivePickerModal slug={slug} projectTitle={projectTitle} role={role} onRole={setRole} onClose={() => setDrive(false)} />}
         </>
       }
     >
       <BinFilterBarView filter={filter} tags={binTags(assets)} flagKinds={binFlagKinds(assets)} shown={shown.length} total={assets.length} onChange={setFilter} />
-      <IntakeStatusLine />
+      <IntakeStatusLine elsewhere={phone} />
       <BinSuggestions />
       <div
         onDragOver={(e) => {
@@ -318,7 +328,7 @@ export function StagingBin() {
         ) : assets.length ? (
           <Empty>Nothing in the bin matches the filter.</Empty>
         ) : (
-          <Empty>Drop clips, photos or audio here, or use Add.</Empty>
+          <Empty>{phone ? "Use Add to send clips, photos or audio from this phone." : "Drop clips, photos or audio here, or use Add."}</Empty>
         )}
       </div>
     </Card>

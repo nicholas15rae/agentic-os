@@ -27,11 +27,12 @@ import { useRecorder } from "@/features/language/audio";
 import { registerDirectorAdapter, type Dictation, type DirectorAdapter } from "./adapter";
 import type { BriefProvider, BriefTurnRequest, BriefTurnResult } from "./brief-contract";
 import type { AssetRole, MediaAsset } from "./contract";
-import { HARD_LOCKED_MESSAGE, directorViaDesktop, viaDesktop } from "./remote";
+import { HARD_LOCKED_MESSAGE, NO_DESKTOP_MESSAGE, SLOW_MESSAGE, UNREACHABLE_MESSAGE, UNSURE_MESSAGE, directorViaDesktop, viaDesktop } from "./remote";
 import { applyDirectorActions, createProject, editManifest, flushSave, updateProject, useDirector } from "./director-store";
 import { sendDirectorTurn } from "./director-chat";
 import { withTimeout } from "./with-timeout";
 import { useToasts } from "@/features/reminders/notify";
+import { onGatewayBack } from "@/features/lifecycle/health-store";
 
 /** Attach limits: the PC sends up to 4 MB to Gemini; the phone's inbox payload caps far lower. */
 export const DESKTOP_ATTACH_BYTES = 4 * 1024 * 1024;
@@ -391,6 +392,19 @@ function dropUploadForStaging(slug: string, file: File): Promise<void> {
   return directorViaDesktop() ? phoneDropUpload(slug, file) : Promise.resolve();
 }
 
+// ── The phone: the projects live on the PC ─────────────────────────────────────
+
+/** The phone's Director failures that are about the connection to the PC, not the work. */
+export const connectionMessages = (): readonly string[] => [UNSURE_MESSAGE, UNREACHABLE_MESSAGE, SLOW_MESSAGE, NO_DESKTOP_MESSAGE];
+export const isConnectionMessage = (message: string): boolean => connectionMessages().includes(message.trim());
+
+/** A bin thumbnail from the PC (`media_thumb_data`: read-only, the project's own working/thumbs
+ * only). On the PC the webview reads the file itself, so nothing is asked here. */
+function remoteThumbnail(slug: string, assetId: string): Promise<string | null> {
+  if (!directorViaDesktop()) return Promise.resolve(null);
+  return viaDesktop<string | null>("media_thumb_data", { slug, assetId }).then((v) => (typeof v === "string" && v.startsWith("data:image/") ? v : null));
+}
+
 export const gabagoulDirectorAdapter: DirectorAdapter = {
   briefAssistant: {
     provider: briefProviderSetting,
@@ -422,6 +436,14 @@ export const gabagoulDirectorAdapter: DirectorAdapter = {
   },
   media: { useDictation: useGabagoulDictation, uploadForStaging, dropUploadForStaging },
   notify: (message) => useToasts.getState().push({ title: "Talk it through", body: message, tone: "error" }),
+  remote: {
+    active: directorViaDesktop,
+    thumbnail: remoteThumbnail,
+    // The app's own "back online" signal (health-store: the gateway answers again after an outage,
+    // debounced): the same one that ends the phone's lost-connection state.
+    onReconnect: onGatewayBack,
+    isConnectionError: isConnectionMessage,
+  },
 };
 
 /** Called once by the host when the Director page loads. */

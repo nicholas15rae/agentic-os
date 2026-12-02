@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clapperboard, Cpu, Home, Loader2, Plus, Settings2, Square } from "lucide-react";
 import { Select } from "@/components/ui";
 import { usePoll } from "@/lib/use-poll";
@@ -9,6 +9,7 @@ import { closeProject, createProject, openProject, setReadiness, useDirector, ty
 import { readinessPill, type PillTone } from "./readiness";
 import { BatonPill } from "./BatonPill";
 import { COMFY_STATUS_POLL_MS, refreshComfy } from "./comfy-store";
+import { startDirectorRecheck } from "./recheck";
 
 export const READINESS_POLL_MS = 10_000;
 /** The project Select's "All projects…" entry (closes the project: the board shows). */
@@ -34,7 +35,7 @@ export function StudioBar() {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
 
-  usePoll(
+  const readinessPoll = usePoll(
     async () => {
       try {
         const r = await api.readiness();
@@ -47,6 +48,11 @@ export function StudioBar() {
     },
     READINESS_POLL_MS,
   );
+  // The phone back in front / back online: readiness at once (not at the next 10 s tick), and a
+  // project or list that failed to load for a connection reason reloads quietly (recheck.ts).
+  const recheckReadiness = useRef(readinessPoll.refresh);
+  recheckReadiness.current = readinessPoll.refresh;
+  useEffect(() => startDirectorRecheck({ readiness: () => recheckReadiness.current() }), []);
   const pill = readinessPill(readiness, readinessError);
   // ComfyUI status + queue for the baton pill and the Queue card, only while a project is open.
   // refreshComfy never throws (an unavailable bridge lands in statusError).

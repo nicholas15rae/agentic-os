@@ -1575,6 +1575,51 @@ pub(crate) fn ingest_upload(state: &MediaState, cfg: &os_core::OsConfig, uploads
     }
 }
 
+/// Largest thumbnail the phone may fetch. The gateway takes a desktop result of up to 200 000
+/// bytes (os_api.py `_RESULT_MAX`) and base64 adds a third, so 128 KiB raw stays well inside it.
+/// The PC's own thumbnails are ~15 KB.
+pub(crate) const MAX_PHONE_THUMB_BYTES: u64 = 128 * 1024;
+
+/// An asset id as the library makes them (`a-k3x9…`): a-z, 0-9, `-`, `_`; never a path.
+fn valid_asset_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_') && !id.starts_with('-')
+}
+
+/// One asset's thumbnail as a `data:` URL, for the phone's Staging Bin (Director command
+/// `media_thumb_data`; the phone can't read the PC's files). Read-only, and only ever the
+/// project's own `working/thumbs/<assetId>.jpg` (or `.png`): the slug and id are checked, never a
+/// path from the phone; the file must resolve inside that thumbs folder (no link out of it), be a
+/// real JPEG / PNG by its first bytes, and be at most `MAX_PHONE_THUMB_BYTES`. Missing, too big or
+/// not an image: `None` (the phone keeps its icon).
+pub(crate) fn thumb_data(state: &MediaState, slug: &str, asset_id: &str) -> Result<Option<String>, String> {
+    use base64::Engine as _;
+    if !valid_slug(slug) {
+        return Err(format!("bad project slug: {slug:?}"));
+    }
+    if !valid_asset_id(asset_id) {
+        return Err("that asset id isn't valid".into());
+    }
+    let dir = project_root(state, slug)?.join("working").join("thumbs");
+    const JPEG_MAGIC: &[u8] = &[0xFF, 0xD8, 0xFF];
+    const PNG_MAGIC: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    for (ext, mime, magic) in [("jpg", "image/jpeg", JPEG_MAGIC), ("png", "image/png", PNG_MAGIC)] {
+        let p = dir.join(format!("{asset_id}.{ext}"));
+        let Ok(meta) = std::fs::metadata(&p) else { continue };
+        if !meta.is_file() || !inside(&p, &dir) {
+            continue;
+        }
+        if meta.len() == 0 || meta.len() > MAX_PHONE_THUMB_BYTES {
+            return Ok(None);
+        }
+        let bytes = std::fs::read(&p).map_err(|e| format!("read thumbnail: {e}"))?;
+        if bytes.len() as u64 > MAX_PHONE_THUMB_BYTES || !bytes.starts_with(magic) {
+            return Ok(None);
+        }
+        return Ok(Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))));
+    }
+    Ok(None)
+}
+
 pub(crate) fn voiceover_save(state: &MediaState, cfg: &os_core::OsConfig, slug: &str, bytes: &[u8], mime: &str) -> Result<MediaAsset, String> {
     let ext = match mime {
         "audio/webm" => "webm",
@@ -4089,6 +4134,12 @@ pub async fn media_ingest_upload(app: tauri::AppHandle, slug: String, upload_id:
     .await
 }
 
+/// The phone's Staging Bin thumbnail (read-only; see `thumb_data`).
+#[tauri::command]
+pub async fn media_thumb_data(app: tauri::AppHandle, slug: String, asset_id: String) -> Result<Option<String>, String> {
+    blocking(move || thumb_data(&app.state::<MediaState>(), &slug, &asset_id)).await
+}
+
 /// Raw body = the recording; headers `x-slug`, `x-mime`.
 #[tauri::command]
 pub async fn media_voiceover_save(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<MediaAsset, String> {
@@ -5815,6 +5866,52 @@ mod tests {
         assert!(ingest_upload(&st, &cfg, &dir, "no-such", UP_ID, "clip").unwrap_err().contains("no media project"));
         // Nothing reached raw/.
         assert_eq!(std::fs::read_dir(project_root(&st, &p.slug).unwrap().join("raw")).map(|d| d.count()).unwrap_or(0), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn phone_thumb_reads_only_the_projects_own_thumbs_and_caps_the_size() {
+        use base64::Engine as _;
+        let root = tmp_root();
+        let st = MediaState::in_memory(&root);
+        let p = create_project(&st, "Thumbs", None).unwrap();
+        let thumbs = project_root(&st, &p.slug).unwrap().join("working").join("thumbs");
+        std::fs::create_dir_all(&thumbs).unwrap();
+        let jpg = [&[0xFFu8, 0xD8, 0xFF, 0xE0][..], &[7u8; 64][..]].concat();
+        std::fs::write(thumbs.join("a-ok.jpg"), &jpg).unwrap();
+        let url = thumb_data(&st, &p.slug, "a-ok").unwrap().unwrap();
+        assert_eq!(url, format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(&jpg)));
+        // A PNG thumbnail works too.
+        let png = [&[0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..], &[1u8; 16][..]].concat();
+        std::fs::write(thumbs.join("a-png.png"), &png).unwrap();
+        assert!(thumb_data(&st, &p.slug, "a-png").unwrap().unwrap().starts_with("data:image/png;base64,"));
+        // Missing: None, not an error (the phone keeps its icon).
+        assert_eq!(thumb_data(&st, &p.slug, "a-none").unwrap(), None);
+        // Not really an image by its first bytes: None.
+        std::fs::write(thumbs.join("a-fake.jpg"), b"<html>not a jpeg</html>").unwrap();
+        assert_eq!(thumb_data(&st, &p.slug, "a-fake").unwrap(), None);
+        // Over the cap: None (the gateway couldn't carry it back anyway).
+        let big = [&[0xFFu8, 0xD8, 0xFF][..], &vec![0u8; MAX_PHONE_THUMB_BYTES as usize][..]].concat();
+        std::fs::write(thumbs.join("a-big.jpg"), &big).unwrap();
+        assert_eq!(thumb_data(&st, &p.slug, "a-big").unwrap(), None);
+        // Exactly at the cap still goes.
+        std::fs::write(thumbs.join("a-max.jpg"), &big[..MAX_PHONE_THUMB_BYTES as usize]).unwrap();
+        assert!(thumb_data(&st, &p.slug, "a-max").unwrap().is_some());
+        // Ids and slugs are never paths: traversal, separators, upper case, dots are refused.
+        let long_id = "a".repeat(65);
+        std::fs::write(project_root(&st, &p.slug).unwrap().join("secret.jpg"), &jpg).unwrap();
+        for bad in ["", "../secret", "..\\secret", "a/b", "a\\b", "A-OK", "a-ok.jpg", ".", "..", "-a", "C:", long_id.as_str()] {
+            assert!(thumb_data(&st, &p.slug, bad).unwrap_err().contains("isn't valid"), "{bad}");
+        }
+        for bad in ["", "../x", "x/..", "X", "a\\b", "-x"] {
+            assert!(thumb_data(&st, bad, "a-ok").unwrap_err().contains("bad project slug"), "{bad}");
+        }
+        // Another project's thumbnail is only reachable through its own slug.
+        let q = create_project(&st, "Other", None).unwrap();
+        assert_eq!(thumb_data(&st, &q.slug, "a-ok").unwrap(), None);
+        // A folder named like a thumbnail is skipped.
+        std::fs::create_dir_all(thumbs.join("a-dir.jpg")).unwrap();
+        assert_eq!(thumb_data(&st, &p.slug, "a-dir").unwrap(), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 

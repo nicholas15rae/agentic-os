@@ -241,7 +241,8 @@ export function resetDirectorStore() {
 export async function loadProjects(): Promise<void> {
   try {
     const projects = await api.projects();
-    set({ projects: [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), projectsLoaded: true });
+    // With no project open, an earlier list failure is over now (a project's own error stays).
+    set({ projects: [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), projectsLoaded: true, ...(get().slug ? {} : { error: null }) });
   } catch (e) {
     set({ projectsLoaded: true, error: errText(e) });
   }

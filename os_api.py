@@ -1790,6 +1790,9 @@ DIRECTOR_PHONE_CMDS = frozenset({
     # Staging Bin "Add" on the phone: the file was uploaded to the gateway first
     # (director_upload_api.py); the PC moves that finished upload into the project by its id only.
     "media_ingest_upload",
+    # Staging Bin thumbnails on the phone: read-only; the PC reads only that project's own
+    # working/thumbs/<assetId>.jpg (checked slug and id, never a path; capped under _RESULT_MAX).
+    "media_thumb_data",
 })
 _DIRECTOR_KEYS = {"cmd", "args"}
 # A Director turn carries the project's context (brief, assets, timeline, transcript lines).

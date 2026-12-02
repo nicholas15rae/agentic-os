@@ -22,7 +22,7 @@ use super::os_core::OsState;
 use super::{director, director_brief, director_style, media, scene_reader};
 
 /// Keep in step with os_api.py `DIRECTOR_PHONE_CMDS` and remote.ts (a Python test compares all three).
-pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 22] = [
+pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 23] = [
     "media_projects",
     "media_project_create",
     "media_project_get",
@@ -46,6 +46,8 @@ pub(crate) const PHONE_DIRECTOR_CMDS: [&str; 22] = [
     "director_brief_turn",
     // Staging Bin "Add" on the phone: a finished gateway upload, named by its id only.
     "media_ingest_upload",
+    // Staging Bin thumbnails on the phone: read-only, the project's own working/thumbs/<id> only.
+    "media_thumb_data",
 ];
 
 /// The refusal for anything outside the allowlist (the phone shows it as is).
@@ -127,6 +129,7 @@ pub(crate) async fn run(app: &AppHandle, p: &Value) -> Result<Value, String> {
         "media_note_add" => wrap(media::media_note_add(app, arg(&a, "slug")?, arg(&a, "note")?).await),
         "media_note_resolve" => wrap(media::media_note_resolve(app, arg(&a, "slug")?, arg(&a, "noteId")?, arg(&a, "manual")?).await),
         "media_ingest_upload" => wrap(media::media_ingest_upload(app, arg(&a, "slug")?, arg(&a, "uploadId")?, arg(&a, "role")?).await),
+        "media_thumb_data" => wrap(media::media_thumb_data(app, arg(&a, "slug")?, arg(&a, "assetId")?).await),
         "media_asset_update" => wrap(media::media_asset_update(app, arg(&a, "slug")?, arg(&a, "assetId")?, arg(&a, "tags")?, arg(&a, "moments")?, arg(&a, "slotId")?).await),
         _ => Err(DESKTOP_ONLY.into()),
     }
@@ -171,6 +174,15 @@ mod tests {
         assert_eq!(cmd, "media_ingest_upload");
         assert_eq!(arg::<String>(&a, "uploadId").unwrap(), "0123456789abcdef0123456789abcdef");
         assert_eq!(arg::<String>(&a, "role").unwrap(), "clip");
+    }
+
+    #[test]
+    fn a_thumbnail_is_asked_for_by_slug_and_asset_id_only() {
+        let p = json!({ "cmd": "media_thumb_data", "args": { "slug": "s", "assetId": "a-k3x9" } });
+        let (cmd, a) = parse(&p).unwrap();
+        assert_eq!(cmd, "media_thumb_data");
+        assert_eq!((arg::<String>(&a, "slug").unwrap(), arg::<String>(&a, "assetId").unwrap()), ("s".to_string(), "a-k3x9".to_string()));
+        assert!(arg::<String>(&json!({ "slug": "s" }), "assetId").is_err());
     }
 
     #[test]

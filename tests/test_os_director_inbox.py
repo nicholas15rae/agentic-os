@@ -79,6 +79,25 @@ class DirectorPayloadTests(unittest.TestCase):
         for cmd in ("media_ingest_paths", "media_ingest_begin", "media_ingest_chunk", "media_ingest_finish"):
             self.assertNotIn(cmd, os_api.DIRECTOR_PHONE_CMDS)
 
+    def test_a_thumbnail_is_asked_for_by_slug_and_asset_id(self):
+        # The phone's Staging Bin shows the PC's thumbnails: read-only, the PC checks slug and id
+        # and reads only that project's working/thumbs/<id>.jpg (media.rs thumb_data).
+        p = {"cmd": "media_thumb_data", "args": {"slug": "self-tape-sam", "assetId": "a-k3x9"}}
+        self.assertEqual(refused(p), 0)
+        self.assertIn("media_thumb_data", os_api.DIRECTOR_PHONE_CMDS)
+        # Revealing a file or reading any other path stays on the PC.
+        self.assertNotIn("media_reveal", os_api.DIRECTOR_PHONE_CMDS)
+
+    def test_the_largest_phone_thumbnail_fits_a_desktop_result(self):
+        # media.rs MAX_PHONE_THUMB_BYTES, base64 + the data: prefix + the result wrapper, under _RESULT_MAX.
+        rust = (ROOT / "command center" / "src-tauri" / "src" / "commands" / "media.rs").read_text(encoding="utf-8")
+        m = re.search(r"MAX_PHONE_THUMB_BYTES: u64 = (\d+) \* 1024;", rust)
+        self.assertIsNotNone(m)
+        raw = int(m.group(1)) * 1024
+        b64 = 4 * ((raw + 2) // 3)
+        wrapped = len('{"ok": true, "result": {"value": "data:image/jpeg;base64,"}}') + b64
+        self.assertLess(wrapped, os_api._RESULT_MAX)
+
     def test_director_is_a_short_lived_kind_gateway_tony_never_takes(self):
         self.assertIn("director", os_api._QUEUE_KINDS)
         self.assertEqual(os_api.QUEUE_TTL["director"], 300.0)

@@ -263,6 +263,7 @@ export interface DirectorCommands {
   media_ingest_chunk: { args: { uploadId: string; offset: number; bytes: Uint8Array }; result: { received: number } }; // ≤ 8 MB per chunk
   media_ingest_finish: { args: { uploadId: string }; result: MediaAsset };
   media_ingest_upload: { args: { slug: string; uploadId: string; role: AssetRole }; result: MediaAsset }; // the phone's finished gateway upload (by id) → raw/
+  media_thumb_data: { args: { slug: string; assetId: string }; result: string | null }; // the phone's bin thumbnail: working/thumbs/<id>.jpg|png as a data: URL (≤ 128 KiB), null when there is none
   media_voiceover_save: { args: { slug: string; bytes: Uint8Array; mime: "audio/webm" | "audio/ogg" | "audio/wav" }; result: MediaAsset }; // → working/voiceover/vo_vNNN.*
   media_manifest_save: { args: { slug: string; manifest: TimelineManifest }; result: TimelineManifest }; // refuses a stale revision or ids/paths outside the project
   media_chat_log: { args: { slug: string; append?: { role: "nic" | "director"; text: string } }; result: { role: "nic" | "director"; text: string; at: string }[] };

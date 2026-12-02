@@ -50,6 +50,8 @@ export const api = {
   renderExecute: (a: Args<"media_render_execute">): Promise<Result<"media_render_execute">> => dcmd("media_render_execute", a),
   renderCancel: (a: Args<"media_render_cancel">): Promise<Result<"media_render_cancel">> => dcmd("media_render_cancel", a),
   readiness: (): Promise<Result<"media_readiness">> => dcmd("media_readiness"),
+  /** A bin thumbnail as a data: URL (the phone: it can't read the PC's files). Reads only. */
+  thumbData: (a: Args<"media_thumb_data">): Promise<Result<"media_thumb_data">> => dcmd("media_thumb_data", a),
   reveal: (a: Args<"media_reveal">): Promise<Result<"media_reveal">> => dcmd("media_reveal", a),
   /** The Director's own chat turn (director.rs). */
   turn: (a: Args<"director_turn">): Promise<Result<"director_turn">> => dcmd("director_turn", a),

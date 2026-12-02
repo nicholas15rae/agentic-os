@@ -79,6 +79,25 @@ export interface DirectorAdapter {
   /** A short note the host shows outside the panel (a toast): used when the panel has already
    * closed because the project opened, so a later failure is never silent. */
   notify(message: string): void;
+  /** Where the projects live when it isn't this device (Gabagoul's phone app: the PC). Optional:
+   * a host without it keeps everything on this device and none of this is used. */
+  remote?: DirectorRemote;
+}
+
+/** The projects, their files and the Director's work live on another machine. */
+export interface DirectorRemote {
+  /** True when they do (now). The UI then hides what only works on that machine (reveal a
+   * folder, its file paths as text, its file dialogs) and fetches thumbnails through `thumbnail`. */
+  active(): boolean;
+  /** One asset's bin thumbnail as a `data:` URL; null when it has none. Reads only. Rejects with a
+   * plain sentence when the other machine can't be asked. */
+  thumbnail(slug: string, assetId: string): Promise<string | null>;
+  /** Run `fn` when the connection to that machine comes back after a drop (the host debounces a
+   * flapping link). Returns the unsubscribe function. */
+  onReconnect(fn: () => void): () => void;
+  /** Whether a failure message means the connection, not the work itself (only then may a READ
+   * be repeated quietly; a write never is). Pure. */
+  isConnectionError(message: string): boolean;
 }
 
 /** Shown when no host registered an adapter (the panel falls back to the typed start). */

@@ -6,6 +6,7 @@ import { api } from "./api";
 import type { Deliverable, VerifiedRender } from "./contract";
 import { sendRenderToBizOps, type BizOpsResult } from "./bizops";
 import { PLATFORM_LABEL } from "./review-ui";
+import { projectsElsewhere } from "./remote-thumbs";
 
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const reveal = (path: string) => void api.reveal({ path }).catch((e) => useToasts.getState().push({ title: "Couldn't open the folder", body: String(e), tone: "error" }));
@@ -22,6 +23,8 @@ function DeliverableRow({ d, render, hashtags }: { d: Deliverable; render: Verif
   const [tags, setTags] = useState(hashtags);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BizOpsResult | null>(null);
+  // The phone: the final is on the PC; its folder path and "Open folder" mean nothing here.
+  const elsewhere = projectsElsewhere();
   const send = async () => {
     if (!render) return;
     setBusy(true);
@@ -38,12 +41,14 @@ function DeliverableRow({ d, render, hashtags }: { d: Deliverable; render: Verif
     <li className="r-12 border border-teal/25 bg-teal/[0.04] p-2">
       <div className="flex items-center gap-2">
         <span className="shrink-0 rounded-full border border-teal/40 px-1.5 fs-10 text-teal-soft">{PLATFORM_LABEL[d.platform]}</span>
-        <span className="min-w-0 flex-1 truncate fs-12 text-ink" title={d.path}>
+        <span className="min-w-0 flex-1 truncate fs-12 text-ink" title={elsewhere ? undefined : d.path}>
           {base(d.path)}
         </span>
-        <button onClick={() => reveal(d.path)} className="pill-glass !h-7 !w-7 shrink-0 !p-0" title="Open folder" aria-label={`Open folder of ${base(d.path)}`}>
-          <FolderOpen size={11} />
-        </button>
+        {!elsewhere && (
+          <button onClick={() => reveal(d.path)} className="pill-glass !h-7 !w-7 shrink-0 !p-0" title="Open folder" aria-label={`Open folder of ${base(d.path)}`}>
+            <FolderOpen size={11} />
+          </button>
+        )}
       </div>
       {d.captionPath && <p className="mt-0.5 truncate font-mono fs-10 text-ink-3">captions: {base(d.captionPath)}</p>}
       {!open ? (

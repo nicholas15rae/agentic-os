@@ -239,18 +239,22 @@ def sweep(now: float | None = None) -> list[str]:
     gone: list[str] = []
     if not d.is_dir():
         return gone
+    def stale(m: dict) -> bool:
+        if m.get("state") == "complete":
+            return now - float(m.get("completedAt") or m.get("touched") or 0) > COMPLETE_TTL_S
+        return now - float(m.get("touched") or 0) > IDLE_TTL_S
+
     for m in _all_meta():
         uid = str(m.get("id") or "")
-        if not _ID.fullmatch(uid):
+        if not _ID.fullmatch(uid) or not stale(m):
             continue
-        if m.get("state") == "complete":
-            stale = now - float(m.get("completedAt") or m.get("touched") or 0) > COMPLETE_TTL_S
-        else:
-            stale = now - float(m.get("touched") or 0) > IDLE_TTL_S
-        if stale:
-            with _lock(uid):
-                _remove(uid)
-            gone.append(uid)
+        with _lock(uid):
+            # Read again under the lock: a piece that just arrived (or a resume) keeps it.
+            cur = _read_meta(uid)
+            if cur is not None and not stale(cur):
+                continue
+            _remove(uid)
+        gone.append(uid)
     for p in d.glob("*.part"):
         if _ID.fullmatch(p.stem) and not (d / f"{p.stem}.json").exists():
             try:
@@ -361,7 +365,8 @@ def begin(request: Request, data: dict = Body(...)):
                     m["touched"] = time.time()
                     _write_meta(m)
                 return _view(m)
-    held = sum(int(m.get("size") or 0) for m in metas if m.get("state") != "complete")
+    # Finished-but-not-yet-staged files sit on the same disk as unfinished ones: both count.
+    held = sum(int(m.get("size") or 0) for m in metas)
     if held + size > MAX_HELD_BYTES:
         raise _err(507, TOO_MANY_MESSAGE)
     if free_bytes(d) - size < MIN_FREE_BYTES:

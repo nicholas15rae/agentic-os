@@ -296,6 +296,30 @@ class UploadRouteTests(GatewayCase):
         self.assertFalse((du.upload_dir() / f"{old}.json").exists())
         self.assertFalse(stray.exists())
 
+    def test_finished_but_unstaged_uploads_count_as_held(self):
+        # A finished file waits on the PC's disk until the desktop stages it: it counts too.
+        uid = self.begin(size=20, clientKey="done")[1]["uploadId"]
+        self.put(uid, 0, mp4_bytes(20))
+        self.assertEqual(self.api("POST", f"{BASE}/{uid}/finish")[0], 200)
+        mp = du.upload_dir() / f"{uid}.json"
+        m = json.loads(mp.read_text(encoding="utf-8"))
+        m["size"] = 25 * GB  # pretend it was a big one (only the meta is read for the total)
+        mp.write_text(json.dumps(m), encoding="utf-8")
+        s, b = self.begin(size=6 * GB, clientKey="next")
+        self.assertEqual((s, b["detail"]["message"]), (507, du.TOO_MANY_MESSAGE))
+        self.assertEqual(self.begin(size=5 * GB, clientKey="fits")[0], 200)
+
+    def test_the_sweep_keeps_an_upload_touched_while_it_looked(self):
+        uid = self.begin(clientKey="busy")[1]["uploadId"]
+        mp = du.upload_dir() / f"{uid}.json"
+        fresh = json.loads(mp.read_text(encoding="utf-8"))
+        old = {**fresh, "touched": time.time() - 49 * 3600}
+        # The sweep listed an old copy, but a piece arrived before it took the upload's lock.
+        with mock.patch.object(du, "_all_meta", return_value=[old]):
+            self.assertEqual(du.sweep(), [])
+        self.assertTrue((du.upload_dir() / f"{uid}.part").exists())
+        self.assertTrue(mp.exists())
+
     def test_the_failsafe_hard_lock_refuses_everything(self):
         uid = self.begin()[1]["uploadId"]
         (Path(self.sec.name) / "state.json").write_text(json.dumps({"epoch": 1, "hardLocked": True}), encoding="utf-8")

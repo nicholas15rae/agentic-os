@@ -1188,6 +1188,68 @@ pub(crate) async fn run_chat(
     Err(format!("all providers failed — {}", errors.join(" | ")))
 }
 
+/// What a PC-only turn says when no model on this PC answered (a plain sentence the page shows as
+/// is; the panel then offers the typed start).
+pub(crate) const PC_MODEL_UNAVAILABLE: &str = "The PC's model isn't available right now.";
+
+/// A model running on this PC: an OpenAI-compatible `Local` provider on loopback (LM Studio, the
+/// built-in llama.cpp engine, Ollama …). Never the droplet, a hosted API, a box on the LAN, the
+/// Agentic OS gateway (its CLIs reach cloud models) or the AnythingLLM shim (its workspace model can
+/// be anywhere). Pure.
+pub(crate) fn is_pc_model(p: &Provider, os: &os_core::OsConfig) -> bool {
+    p.kind == Kind::Local && !os_core::is_remote(p) && !os_core::is_droplet(p, os) && !is_allm_shim(p)
+}
+
+/// The PC-only plan (pure): the chain's PC models in order, then `primary_local` if it is one and
+/// isn't already there. Nothing else, whatever the compute mode or cloud permission says.
+pub(crate) fn pc_only_plan(cfg: &Config, os: &os_core::OsConfig) -> Vec<Provider> {
+    let mut plan: Vec<Provider> = Vec::new();
+    let ids = cfg.policy.chain.iter().chain(std::iter::once(&cfg.policy.primary_local));
+    for id in ids {
+        if let Some(p) = cfg.providers.iter().find(|p| &p.id == id && is_pc_model(p, os)) {
+            if !plan.iter().any(|q| q.id == p.id) {
+                plan.push(p.clone());
+            }
+        }
+    }
+    plan
+}
+
+/// A chat turn that only ever runs on a model on this PC (`pc_only_plan`): no fallback to the
+/// droplet or a cloud model, ever. Used by the Director's "Local" brief assistant (Nic 12-02). If
+/// no PC model answers it fails with `PC_MODEL_UNAVAILABLE`.
+pub(crate) async fn run_chat_pc_only(state: &DispatchState, os: &OsState, messages: Vec<ChatMessage>, max_secs: Option<u64>) -> Result<DispatchResult, String> {
+    if messages.is_empty() || messages.len() > 64 {
+        return Err("1–64 messages required".into());
+    }
+    let cfg = state.chat_snapshot();
+    let osc = os.snapshot();
+    let mut errors = Vec::new();
+    for (i, p) in pc_only_plan(&cfg, &osc).iter().enumerate() {
+        let started = Instant::now();
+        // A local GPU generation takes the baton, as Nic's own turn (foreground).
+        let _slot = os.slot.acquire(&format!("{} · Director brief", p.id), true, osc.scheduler.tony_priority_pct).await;
+        match call(state, &osc, &cfg.policy, p, &messages, max_secs).await {
+            Ok(content) => {
+                return Ok(DispatchResult {
+                    provider_id: p.id.clone(),
+                    content,
+                    fell_back: i > 0,
+                    reason: if i > 0 { format!("PC only · {} → {}", errors.join("; "), p.id) } else { "PC only".into() },
+                    latency_ms: started.elapsed().as_millis(),
+                    redacted: false,
+                    tps: None,
+                });
+            }
+            Err(e) => errors.push(format!("{}: {e}", p.id)),
+        }
+    }
+    if !errors.is_empty() {
+        eprintln!("[director-brief] PC-only turn failed: {}", errors.join(" | "));
+    }
+    Err(PC_MODEL_UNAVAILABLE.into())
+}
+
 async fn gpu_busy(policy: &Policy) -> Option<String> {
     let gpu = tauri::async_runtime::spawn_blocking(system::gpu_now).await.ok().flatten()?;
     let vram_pct = gpu.vram_used_mb as f32 / gpu.vram_total_mb.max(1) as f32 * 100.0;

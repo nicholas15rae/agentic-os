@@ -17,6 +17,8 @@ export const OFFLINE_MESSAGE = "Gemini didn't answer: the PC may be offline.";
 export const TIMEOUT_MESSAGE = "The brief assistant took too long to answer.";
 export const CONFUSED_MESSAGE = "The brief assistant's answer didn't make sense.";
 export const FAILED_MESSAGE = "The brief assistant couldn't answer.";
+/** Local stays on the PC (Nic 12-02): when no model on the PC answers, the PC says exactly this. */
+export const PC_MODEL_MESSAGE = "The PC's model isn't available right now.";
 
 export type BriefOutcome = { kind: "questions"; questions: string[] } | { kind: "brief"; brief: BriefPlan } | { kind: "failed"; message: string };
 
@@ -26,7 +28,8 @@ export function briefErrorText(e: unknown, provider: BriefProvider): string {
   const msg = (e instanceof Error ? e.message : typeof e === "string" ? e : "").trim();
   if (msg === TIMEOUT_MESSAGE) return TIMEOUT_MESSAGE;
   if (/^NO_KEY/.test(msg)) return NO_KEY_MESSAGE;
-  if (/^OFFLINE|error sending request|connect|dns|network|unreachable/i.test(msg)) return provider === "gemini" ? OFFLINE_MESSAGE : `${FAILED_MESSAGE} The local model may be off.`;
+  if (msg.includes(PC_MODEL_MESSAGE)) return PC_MODEL_MESSAGE;
+  if (/^OFFLINE|error sending request|connect|dns|network|unreachable/i.test(msg)) return provider === "gemini" ? OFFLINE_MESSAGE : PC_MODEL_MESSAGE;
   // Already a sentence from the adapter (the phone's "Couldn't reach the PC…").
   if (/^[A-Z][^:]*[.!?]$/.test(msg)) return msg;
   return FAILED_MESSAGE;

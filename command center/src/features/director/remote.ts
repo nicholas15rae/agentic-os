@@ -34,6 +34,7 @@ export const PHONE_DIRECTOR_CMDS = [
   "media_note_add",
   "media_note_resolve",
   "media_asset_update",
+  "director_brief_turn",
 ] as const;
 export type PhoneDirectorCmd = (typeof PHONE_DIRECTOR_CMDS)[number];
 
@@ -85,7 +86,7 @@ export async function viaDesktop<T>(cmd: string, args?: Record<string, unknown>)
   }
   let w: Awaited<ReturnType<typeof awaitDesktopItem>>;
   try {
-    w = await awaitDesktopItem(posted.id, "director", { capMs: cmd === "director_turn" ? REMOTE_TURN_CAP_MS : REMOTE_CAP_MS, cancelUnclaimed: true, posted });
+    w = await awaitDesktopItem(posted.id, "director", { capMs: cmd === "director_turn" || cmd === "director_brief_turn" ? REMOTE_TURN_CAP_MS : REMOTE_CAP_MS, cancelUnclaimed: true, posted });
   } catch (e) {
     throw new Error(plainDesktopError(e instanceof Error ? e.message : String(e)));
   }

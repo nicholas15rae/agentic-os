@@ -1784,6 +1784,8 @@ DIRECTOR_PHONE_CMDS = frozenset({
     "media_review_write", "media_deliverables_get", "media_transcript_lines", "media_plan_check",
     "media_intake_status", "media_sides_list", "media_style_get", "media_readiness",
     "media_render_plan", "media_note_add", "media_note_resolve", "media_asset_update",
+    # "Talk it through": the PC calls the brief model (Gemini with its own key, or the local model).
+    "director_brief_turn",
 })
 _DIRECTOR_KEYS = {"cmd", "args"}
 # A Director turn carries the project's context (brief, assets, timeline, transcript lines).

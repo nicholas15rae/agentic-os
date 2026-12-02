@@ -698,6 +698,7 @@ pub fn run() {
             agents::overseer_ask,
             mcp::mcp_list_tools,
             director::director_turn,
+            commands::director_brief::director_brief_turn,
             commands::comfy::comfy_status,
             commands::comfy::comfy_enqueue,
             commands::comfy::comfy_cancel,

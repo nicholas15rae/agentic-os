@@ -28,6 +28,7 @@ import { RoutingSettings } from "./settings/RoutingSettings";
 import { ModesManagerCard } from "./settings/ModesManager";
 import { SwitchboardCard } from "./settings/SwitchboardSettings";
 import { ClockCard, EffectsCard } from "./settings/ClockEffectsSettings";
+import { DirectorSettingsCard } from "./settings/DirectorSettings";
 import { SUBTABS, stepSettings, subOf, useSettingsTab } from "./settings/settings-tab-store";
 import { createSettingsSwipe, revealContentTop, swipeStartAllowed } from "./settings/settings-swipe";
 import { useNavPrefs, type BackExit } from "@/stores/nav-prefs";
@@ -213,6 +214,7 @@ export function SettingsContent() {
             </>
           )}
           <LocalLlmCard />
+          <DirectorSettingsCard desktop={desktop} />
         </>
       )}
       {tab === "integrations" && sub === "accounts" &&

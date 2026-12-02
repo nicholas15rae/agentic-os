@@ -29,7 +29,8 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
     - **Phone UI.** Solid dark bottom bar (theme token) and the shell pads every page by the measured bar height; the MIC pill never shrinks (compact clock drops AM/PM, temperature drops when tight); raw ids like `populate_shot_list` shown as plain words, technical text only in Dev mode (Settings > Advanced); confirm cards never rewrite emails/handles.
     - Tests: tsc clean; vitest 4,671/4,671; Python gate 2,357 OK; cargo lib 1,873/1,873.
     - **Live 12-01 17:10-17:30:** desktop app rebuilt from main 1c78df4 and restarted (came back signed in: `session_restored`); gateway restarted. Pairing fingerprint (token hash + 6 active devices) unchanged across both restarts; Tony answered over the phone path each time (0.8-2.4 s). Director phone path tested live through the inbox: project created on the PC (0.1 s) and a self-tape Director turn returned a `populate_shot_list` shot list (57 s, llamacpp). Test projects left: `zz-test-self-tape-12-01` and `-2` in G:i-hub\media\projects (delete when you like). **APK built 17:12, NOT installed yet** (phone not plugged in; an auto-install waits for it). Not run: Mortadella reboot (would end this session; covered by persistence tests), Wi-Fi/mobile switch (needs the phone on the new APK).
-    - **Queued:** Director 'Talk it through' brief assistant (`docs/director-talk-it-through.md`), after the current work.
+    - **Built 12-02 (branch `feat/director-talk-it-through`, not merged, not live):** Director 'Talk it through' brief assistant (`docs/director-talk-it-through.md`), behind the new Director adapter. Waits on: a live Gemini turn with Nic's key, the local path, and a rebuild at the end of the queue.
+    - **Reviewed 12-02 (branch `feat/director-talk-it-through-review`, not merged):** 4 fixes: a recording the 90 s mic cap ended is now transcribed (it was dropped); Whisper gets a 45 s timeout (no endless mic spinner); a Send failure after the project opened now shows a toast (the panel had already closed, so it was silent); the Local notice no longer promises the chat stays on the PC (Local is the Director's model chain). Adapter rule, 3-question cap, typed plan, no-media and key handling checked and fine.
   - **Remote readiness 12-01** (Nic's checklist; built + reviewed per item, merged here; NOT live until a rebuild + gateway restart, which wait for Nic's go):
     - **Desktop session:** the only auto-locks were the 15-min idle and 60-min re-verify timers (36 idle locks in the audit log); Windows screen lock never locked the app. New Settings > Security 'Stay signed in while away' (ON by default): the base session never idles out; phone activity counts; a restart signs back in only within 24 h of the last activity. Every step-up (vault, wallet, IDs, secrets, finance, kill switch off) is still required, proven by tests.
     - **Phone tokens:** none expire on a clock. New token keeper on the phone re-checks every 5 min / on resume / network back (`GET /api/devices/me`) and re-mints the lock-screen token; only a real 401 shows 'Pair this phone'.
@@ -214,6 +215,8 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | What | Branch | Commit | In main? |
 |---|---|---|---|
+| Director "Talk it through" review: the 90 s mic cap's clip is transcribed instead of dropped; 45 s Whisper timeout; a Send failure after the project opened shows a toast (new adapter `notify`); Local notice says "not Google" instead of "stays on your PC" | feat/director-talk-it-through-review | cde435d | No |
+| Director "Talk it through": a button next to the presets opens a mic + text chat; Gemini (key on the PC, the existing `gemini` key) or Local asks at most 3 questions in total, then a one-screen editable brief; Send to Director creates the project and fills the shot list from a typed plan through `populate_shot_list` (no Director turn to guess from). Google notice; files only when Nic attaches one; no key / offline / timeout falls back to the typed start. New Director adapter (`features/director/adapter.ts` + `adapter-gabagoul.ts`) with a boundary test; Settings → Integrations → AI & models → Director; phone allowlist in Python / Rust / TS. Mock-tested only. | feat/director-talk-it-through | 37bfaab | No |
 | Remote readiness 1/5/8 review: away-mode restart restore bounded to 24 h since the last desktop or phone activity (a snapshot left by quitting no longer signs back in forever; phone activity now saved into it); token keeper no longer re-mints the lock-screen token on a Keystore read error | remote/session-tokens-review | see branch | No |
 | Remote readiness 1/5/8: desktop stays signed in while away (setting, default on; step-ups, ID / Finance vaults keep their own timers); phone use counts as activity when it's off; phone token keeper (silent check on resume / 5 min, Pair this phone only on a real 401), GET /api/devices/me | remote/session-tokens | 89cbae7 | No |
 | Mobile pass unit 0: phone kill switch engages the PC's lockdown via POST /api/os/lockdown (engage only, audited source phone, fails visible); top-bar switch at every width | mobile/killswitch | see branch | No |
@@ -503,6 +506,8 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| feat/director-talk-it-through-review | tsc clean; vitest director + sections + stores 660/660 (4 new: auto-stopped clip transcribed, Whisper timeout, notify toast, afterSend); pytest test_os_director_inbox 8/8; cargo `director_` 25/25; Playwright talk-it-through 4/4 at 1440 and 360 px (mocked model) | worktree, 12-02 |
+| feat/director-talk-it-through | tsc clean; vitest director + sections + stores 656/656 (26 new: contract, editor, self-tape + TikTok mapping, notice / no-media, adapter boundary, Gabagoul adapter); pytest test_os_director_inbox 8/8; cargo `director_` 25/25 (7 new, mocked Gemini, key never logged); Playwright talk-it-through 4/4 at 1440 and 360 px (mocked model). Pre-existing: director-suite-p6 "Start sends the Director" line fails (plain-words rewording, not this branch) | worktree, 12-02 |
 | remote/session-tokens-review | cargo security:: 56/56, session 34/34, gate 75/75, timeout 13/13, presence 2/2 (new away-restore test); pytest remote_readiness + lockscreen 18/18; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | remote/session-tokens | cargo security:: 49/49 + id_vault 6/6; pytest remote_readiness + device_registry + security_layer + lockscreen 40/40; vitest lifecycle + security + quick 102/102; tsc clean | worktree, 12-01 |
 | feat/trading-heartbeat-review | test_trading_heartbeat 30/30 + test_trading_watch (gateway Python); trading/.venv test_trading_rules + engines + heartbeat 189 pass (route test needs httpx there); vitest trading + notify 169/169; tsc clean. Live read-only smoke 13:47 ET: same line, no limit blocker (P&L 0, no positions) | worktree, 12-01 |
@@ -602,21 +607,22 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-01 17:30 by `python scripts/update_status.py`._
+_Refreshed 2026-12-02 01:20 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 1 | `3cdb119` 2026-12-01 docs: queue the Director 'Talk it through' brief assistant (after t... | 2 files |
+| `feat/director-talk-it-through-review` | 5 | `656a7cd` 2026-12-02 docs(status): Talk it through review: 4 fixes, suites green | clean |
+| `feat/director-talk-it-through` | 3 | `deeaa90` 2026-12-02 docs(status): Director "Talk it through" built on feat/director-tal... | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `eef9b0e` 2026-12-01 docs: Director Suite rule: self-contained behind one Gabagoul adapter (AGENTS.md + plan docs)
+- `59f1164` 2026-12-01 docs(status): urgent pass live on the PC; pairing survives restarts; Director phone path tested
+- `3cdb119` 2026-12-01 docs: queue the Director 'Talk it through' brief assistant (after the first-screen fix is tested)
 - `1c78df4` 2026-12-01 docs(status): urgent pass (pairing, Director, phone UI) merged, all suites green
 - `6e268f7` 2026-12-01 Merge branch 'urgent/phone-ui-review' into claude/gabagoul-section-pass-e3ade8
 - `51de9c9` 2026-12-01 Merge branch 'urgent/director-selftape-review' into claude/gabagoul-section-pass-e3ade8
-- `efecb64` 2026-12-01 Merge branch 'urgent/pairing-never-expires-review' into claude/gabagoul-section-pass-e3ade8
-- `f92c51c` 2026-12-01 docs(status): remote readiness live on the desktop and the S22; 30-min test skipped at Nic's request
-- `9f1a33b` 2026-12-01 docs: mask the paper account id in the trading report before it goes to the public fork
 <!-- /AUTO:BRANCHES -->

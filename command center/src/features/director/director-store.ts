@@ -68,6 +68,10 @@ export interface Upload {
   name: string;
   received: number;
   total: number;
+  /** The phone's uploads to the PC: it stopped with this (plain) reason; Retry resumes it. */
+  error?: string;
+  /** The phone's uploads to the PC: Cancel and Retry apply (dnd.ts). */
+  phone?: boolean;
 }
 
 /** A Director `match_footage` pairing waiting for Nic's accept / reject. */

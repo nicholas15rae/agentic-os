@@ -6,7 +6,8 @@
  * G:\ai-hub\media\projects\…: Read-only file system", so Start on a preset never left the first
  * screen. On the phone every Director JSON command now goes to the desktop through the gateway's
  * inbox (kind `director`, `{cmd, args}`; pipeline.rs InboxAction::Director → director_remote.rs)
- * and comes back as `{value}`. Only the allowlist below goes (os_api.py and director_remote.rs keep
+ * and comes back as `{value}`. Staging a file uploads it to the gateway first (the adapter), then
+ * `media_ingest_upload` names that upload by id. Only the allowlist below goes (os_api.py and director_remote.rs keep
  * the same list; a Python test compares them). Rendering, Approve final, path ingest and the rest
  * stay on the PC and throw `DESKTOP_ONLY_MESSAGE` here, before anything is sent.
  */
@@ -35,6 +36,7 @@ export const PHONE_DIRECTOR_CMDS = [
   "media_note_resolve",
   "media_asset_update",
   "director_brief_turn",
+  "media_ingest_upload",
 ] as const;
 export type PhoneDirectorCmd = (typeof PHONE_DIRECTOR_CMDS)[number];
 
@@ -58,6 +60,15 @@ export function plainDesktopError(msg: string): string {
 /** How long the phone waits for one call: a Director turn runs up to 120 s on the PC. */
 export const REMOTE_CAP_MS = 30_000;
 export const REMOTE_TURN_CAP_MS = 180_000;
+/** Staging a phone upload: ffprobe and the thumbnail of a multi-GB clip can take a while on the PC. */
+export const REMOTE_STAGE_CAP_MS = 120_000;
+
+/** How long the phone waits for one Director command on the PC. Pure. */
+export function remoteCapMs(cmd: string): number {
+  if (cmd === "director_turn" || cmd === "director_brief_turn") return REMOTE_TURN_CAP_MS;
+  if (cmd === "media_ingest_upload") return REMOTE_STAGE_CAP_MS;
+  return REMOTE_CAP_MS;
+}
 
 /** The phone's Director calls go to the desktop (the PC app and the PWA never use this). */
 export const directorViaDesktop = (): boolean => isAndroidApp();
@@ -86,7 +97,7 @@ export async function viaDesktop<T>(cmd: string, args?: Record<string, unknown>)
   }
   let w: Awaited<ReturnType<typeof awaitDesktopItem>>;
   try {
-    w = await awaitDesktopItem(posted.id, "director", { capMs: cmd === "director_turn" || cmd === "director_brief_turn" ? REMOTE_TURN_CAP_MS : REMOTE_CAP_MS, cancelUnclaimed: true, posted });
+    w = await awaitDesktopItem(posted.id, "director", { capMs: remoteCapMs(cmd), cancelUnclaimed: true, posted });
   } catch (e) {
     throw new Error(plainDesktopError(e instanceof Error ? e.message : String(e)));
   }

@@ -11,11 +11,12 @@
  *    Settings), one structured-output turn at a time (brief-contract.ts holds the JSON contract).
  *  - model: the Director's own chat turn.
  *  - storage: projects and manifests (create, save the brief, save the manifest, fill the shot list).
- *  - media: the microphone (dictation to text through the host's speech-to-text).
+ *  - media: the microphone (dictation to text through the host's speech-to-text), and staging a
+ *    file picked on this device into a project (the phone sends it to the PC, resumable).
  *
  * Pure of React and of the host: tests register a fake (`registerDirectorAdapter`).
  */
-import type { CreativeBrief, DirectorAction, TimelineManifest } from "./contract";
+import type { AssetRole, CreativeBrief, DirectorAction, MediaAsset, TimelineManifest } from "./contract";
 import type { BriefProvider, BriefTurnRequest, BriefTurnResult } from "./brief-contract";
 import type { QuickStart } from "./manifest";
 
@@ -65,6 +66,12 @@ export interface DirectorAdapter {
      * `onAutoStop`: the host's safety cap ended a forgotten recording; its text (null when nothing
      * usable was heard) comes here instead of being dropped. */
     useDictation(onAutoStop?: (text: string | null) => void): Dictation;
+    /** Stage one file picked on this device into a project's raw/ folder and return the new asset.
+     * Used where the project lives on another machine (the phone: the file goes to the PC in
+     * pieces and picks up where it stopped after a dropped connection or a Retry). `onProgress`
+     * gets bytes sent and the total. `signal` cancels (the half-sent file is dropped). Rejects
+     * with a plain sentence. */
+    uploadForStaging(slug: string, file: File, role: AssetRole, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<MediaAsset>;
   };
   /** A short note the host shows outside the panel (a toast): used when the panel has already
    * closed because the project opened, so a later failure is never silent. */

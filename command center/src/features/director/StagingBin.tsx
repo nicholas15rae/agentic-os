@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, Cloud, FileAudio, FolderOpen, Image as ImageIcon, Lock, Plus, Upload, Video } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Cloud, FileAudio, FolderOpen, Image as ImageIcon, Lock, Plus, RotateCw, Upload, Video, X } from "lucide-react";
 import { Card, Empty, Select } from "@/components/ui";
 import { useToasts } from "@/features/reminders/notify";
 import { DrivePickerModal } from "@/features/cloud/DrivePickerModal";
 import { api, fileSrc } from "./api";
 import type { AssetFlag, AssetRole, MediaAsset } from "./contract";
-import { addAssets, editManifest, select, useDirector } from "./director-store";
-import { ASSET_MIME, DIALOG_FILTERS, hasFiles, ingestDropped } from "./dnd";
+import { addAssets, editManifest, select, useDirector, type Upload as UploadRow } from "./director-store";
+import { ASSET_MIME, DIALOG_FILTERS, cancelPhoneUpload, hasFiles, ingestDropped, retryPhoneUpload, stageFromPhone } from "./dnd";
+import { directorViaDesktop } from "./remote";
 import { INGEST_ROLES, addClip, timecode } from "./manifest";
 import { AssetBadges, AssetDetails, GeneratedChip } from "./AssetDetails";
 import { BinSuggestions } from "./BinSuggestions";
@@ -113,6 +114,41 @@ export function BinFilterBarView({ filter, tags, flagKinds, shown, total, onChan
   );
 }
 
+/** What the phone's file picker offers (the PC checks the type again). */
+export const PHONE_PICK_ACCEPT = "video/*,image/*,audio/*";
+
+const pct = (u: UploadRow) => (u.total ? Math.min(100, Math.floor((u.received / u.total) * 100)) : 0);
+
+/** One file on its way into the bin: name, bar, percent; on the phone Cancel, and Retry after a stop. Props only. */
+export function UploadRowView({ id, u, onCancel, onRetry }: { id: string; u: UploadRow; onCancel?: (id: string) => void; onRetry?: (id: string) => void }) {
+  const p = pct(u);
+  return (
+    <div className="mb-2 r-10 bg-white/[0.03] p-2" data-upload={id}>
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate fs-12 text-ink-2">
+          <Upload size={11} className="mr-1 inline" />
+          {u.name}
+        </p>
+        {u.phone && <span className="shrink-0 font-mono fs-11 text-ink-3">{p}%</span>}
+        {u.phone && u.error && onRetry && (
+          <button type="button" onClick={() => onRetry(id)} className="pill-glass !h-6 shrink-0 !px-2 fs-11" aria-label={`Retry ${u.name}`}>
+            <RotateCw size={11} /> Retry
+          </button>
+        )}
+        {u.phone && onCancel && (
+          <button type="button" onClick={() => onCancel(id)} className="pill-glass !h-6 shrink-0 !px-2 fs-11" aria-label={`Cancel ${u.name}`}>
+            <X size={11} /> Cancel
+          </button>
+        )}
+      </div>
+      <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label={`Sending ${u.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}>
+        <div className={`h-full transition-[width] ${u.error ? "bg-amber" : "bg-teal"}`} style={{ width: `${p}%` }} />
+      </div>
+      {u.error && <p className="mt-1 fs-11 text-amber">{u.error}</p>}
+    </div>
+  );
+}
+
 export function StagingBin() {
   const slug = useDirector((s) => s.slug);
   const assets = useDirector((s) => s.assets);
@@ -128,9 +164,16 @@ export function StagingBin() {
   const [filter, setFilter] = useState<BinFilter>(NO_BIN_FILTER);
   useEffect(() => setFilter(NO_BIN_FILTER), [slug]);
   const shown = filterAssets(assets, filter);
+  // The phone: the PC can't read its files, so Add picks the files here and sends them.
+  const fileInput = useRef<HTMLInputElement>(null);
+  const phone = directorViaDesktop();
 
   const pick = async () => {
     if (!slug) return;
+    if (phone) {
+      fileInput.current?.click();
+      return;
+    }
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const chosen = await open({ multiple: true, filters: DIALOG_FILTERS });
@@ -154,9 +197,26 @@ export function StagingBin() {
               </option>
             ))}
           </Select>
-          <button onClick={() => void pick()} className="pill-glass !h-8 !px-2.5 text-xs" title="Copy files into this project's raw/ folder (originals untouched)">
+          <button onClick={() => void pick()} className="pill-glass !h-8 !px-2.5 text-xs" title={phone ? "Send files from this phone to the project on the PC" : "Copy files into this project's raw/ folder (originals untouched)"}>
             <FolderOpen size={13} /> Add
           </button>
+          {phone && (
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              accept={PHONE_PICK_ACCEPT}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+              data-testid="phone-file-input"
+              onChange={(e) => {
+                const files = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = "";
+                if (slug && files.length) void stageFromPhone(slug, files, role);
+              }}
+            />
+          )}
           <button onClick={() => setDrive(true)} disabled={!slug} className="pill-glass !h-8 !px-2.5 text-xs disabled:opacity-50" title="From Google Drive… import footage from a Drive folder into this project" aria-label="From Google Drive…">
             <Cloud size={13} /> Drive…
           </button>
@@ -183,15 +243,7 @@ export function StagingBin() {
         className={`r-14 border border-dashed p-2 transition-colors ${over ? "border-teal/70 bg-teal/5" : "border-white/10"}`}
       >
         {Object.entries(uploads).map(([k, u]) => (
-          <div key={k} className="mb-2 r-10 bg-white/[0.03] p-2">
-            <p className="truncate fs-12 text-ink-2">
-              <Upload size={11} className="mr-1 inline" />
-              {u.name}
-            </p>
-            <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full bg-teal transition-[width]" style={{ width: `${u.total ? Math.round((u.received / u.total) * 100) : 0}%` }} />
-            </div>
-          </div>
+          <UploadRowView key={k} id={k} u={u} onCancel={cancelPhoneUpload} onRetry={(id) => void retryPhoneUpload(id)} />
         ))}
         {shown.length ? (
           <ul className="space-y-1.5">

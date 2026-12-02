@@ -9,6 +9,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const T = "2026-11-27T00:00:00Z";
 const IG_LINE = "New Instagram Reel, about 30 s at 9:16. Draft a shot list as a populate_shot_list action: a hook in the first 2 s, 5 to 8 shots, phone tips on each.";
+// What the card shows (plain words: internal action names hide outside Dev mode, lib/plain-words.ts).
+const IG_LINE_SHOWN = "New Instagram Reel, about 30 s at 9:16. Draft a shot list: a hook in the first 2 s, 5 to 8 shots, phone tips on each.";
 const slot = (id: string, label: string, p: Record<string, unknown> = {}) => ({ id, label, instructions: "", kind: "video", targetSec: 3, assetId: null, status: "needed", framing: "closeup", action: "Look up at the lens", source: "film", phoneTips: ["lock exposure"], filmed: false, ...p });
 
 async function fakeDesktop(page: Page, opts: { open: boolean }) {
@@ -97,7 +99,7 @@ test.describe("Director Suite Part 6", () => {
     await expect(presets).toBeVisible();
     for (const l of ["Instagram Reel", "TikTok", "YouTube Short", "YouTube long-form", "Self-tape audition", "Demo reel"]) await expect(presets.getByRole("button", { name: new RegExp(`^${l}`) })).toBeVisible();
     await presets.getByRole("button", { name: /^Instagram Reel/ }).click();
-    await expect(presets.getByText(`Start sends the Director: "${IG_LINE}"`)).toBeVisible();
+    await expect(presets.getByText(`Start sends the Director: "${IG_LINE_SHOWN}"`)).toBeVisible();
     await presets.getByRole("textbox", { name: "Instagram Reel title" }).fill("Spring showcase");
     expect(await calls(page, "director_turn")).toHaveLength(0); // nothing sent before Start
     expect(await calls(page, "media_project_create")).toHaveLength(0);
@@ -112,7 +114,7 @@ test.describe("Director Suite Part 6", () => {
     const brief = (await calls(page, "media_project_update")).at(-1)?.args.brief as Record<string, unknown>;
     expect(brief).toMatchObject({ idea: "Spring showcase", platform: "reels", aspect: "9:16", lengthSec: 30, approved: false, updatedBy: "nic" });
     // The project is open and the chat shows the line that was sent.
-    await expect(page.getByText(IG_LINE).first()).toBeVisible();
+    await expect(page.getByText(IG_LINE_SHOWN).first()).toBeVisible();
     await expect(page.getByText("On it.")).toBeVisible();
     expect(await calls(page, "media_render_execute")).toHaveLength(0);
     expect(await calls(page, "comfy_enqueue")).toHaveLength(0);

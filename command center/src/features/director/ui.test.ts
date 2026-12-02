@@ -128,6 +128,23 @@ describe("readiness pill", () => {
     expect(renderOffReason({ shotcut: ok, mediaForge: ok, ffmpegFound: false })).toMatch(/ffmpeg isn't installed/);
     expect(renderOffReason(null)).toMatch(/Checking/);
   });
+
+  it("blocked (tool use set to Deny / kill switch): a plain reason, never 'starting' forever", () => {
+    const why = "The kill switch is on, so the media tools on the PC aren't started.";
+    const blocked = { enabled: true, healthy: false, tools: 0, error: why, status: "blocked" as const };
+    const p = readinessPill({ shotcut: blocked, mediaForge: blocked, ffmpegFound: true }, null);
+    expect(p).toMatchObject({ tone: "amber", label: "Media tools paused" });
+    expect(p.detail).toContain(why);
+    expect(p.label).not.toMatch(/Starting/);
+    noMcp(p);
+    expect(renderOffReason({ shotcut: ok, mediaForge: blocked, ffmpegFound: true })).toBe(`Rendering is off. ${why}`);
+    // No reason sent: still plain.
+    expect(renderOffReason({ shotcut: ok, mediaForge: { ...blocked, error: null }, ffmpegFound: true })).toMatch(/^Rendering is off\. Tool use is paused on the PC/);
+    // Shotcut blocked alone: green, called off, not "starting".
+    const g = readinessPill({ shotcut: blocked, mediaForge: ok, ffmpegFound: true }, null);
+    expect(g.tone).toBe("green");
+    expect(g.detail).toContain("Shotcut is off");
+  });
 });
 
 describe("preview source", () => {

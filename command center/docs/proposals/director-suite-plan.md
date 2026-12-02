@@ -150,7 +150,7 @@ export interface DirectorCommands {
   media_readiness: { args: undefined; result: { shotcut: McpReady; mediaForge: McpReady; ffmpegFound: boolean } };
   media_reveal: { args: { path: string }; result: void };   // opens Explorer at a file inside projects/ only
 }
-export type McpReady = { enabled: boolean; healthy: boolean; tools: number; error: string | null; status?: "ok" | "starting" | "unknown" | "error" | "off" };
+export type McpReady = { enabled: boolean; healthy: boolean; tools: number; error: string | null; status?: "ok" | "starting" | "unknown" | "error" | "off" | "blocked" };
 
 /** Events (onNativeEvent). */
 export type DirectorEvents = {

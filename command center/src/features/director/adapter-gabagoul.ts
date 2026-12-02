@@ -23,6 +23,8 @@ import type { BriefProvider, BriefTurnRequest, BriefTurnResult } from "./brief-c
 import { directorViaDesktop, viaDesktop } from "./remote";
 import { applyDirectorActions, createProject, editManifest, flushSave, updateProject, useDirector } from "./director-store";
 import { sendDirectorTurn } from "./director-chat";
+import { withTimeout } from "./with-timeout";
+import { useToasts } from "@/features/reminders/notify";
 
 /** Attach limits: the PC sends up to 4 MB to Gemini; the phone's inbox payload caps far lower. */
 export const DESKTOP_ATTACH_BYTES = 4 * 1024 * 1024;
@@ -35,23 +37,32 @@ function briefTurn(req: BriefTurnRequest): Promise<BriefTurnResult> {
   return xcmd("director_brief_turn", { req });
 }
 
-function useGabagoulDictation(): Dictation {
-  const rec = useRecorder();
+/** How long the panel waits for Whisper on one clip (the recorder caps a clip at 90 s). */
+export const TRANSCRIBE_TIMEOUT_MS = 45_000;
+export const TRANSCRIBE_TIMEOUT_MESSAGE = "Speech-to-text took too long. Try again, or type it.";
+
+function useGabagoulDictation(onAutoStop?: (text: string | null) => void): Dictation {
   const [transcribing, setTranscribing] = useState(false);
+  const toText = async (wav: Uint8Array | null): Promise<string | null> => {
+    if (!wav) return null;
+    setTranscribing(true);
+    try {
+      return (await withTimeout(transcribeWav(wav), TRANSCRIBE_TIMEOUT_MS, TRANSCRIBE_TIMEOUT_MESSAGE)).trim() || null;
+    } finally {
+      setTranscribing(false);
+    }
+  };
+  // The recorder's 90 s safety cap ends a forgotten recording itself: transcribe that clip too.
+  const rec = useRecorder((wav) => {
+    toText(wav)
+      .then((t) => onAutoStop?.(t))
+      .catch(() => onAutoStop?.(null));
+  });
   return {
     state: transcribing ? "transcribing" : rec.state,
     level: rec.level,
     start: rec.start,
-    stop: async () => {
-      const wav = await rec.stop();
-      if (!wav) return null;
-      setTranscribing(true);
-      try {
-        return (await transcribeWav(wav)).trim() || null;
-      } finally {
-        setTranscribing(false);
-      }
-    },
+    stop: async () => toText(await rec.stop()),
   };
 }
 
@@ -85,6 +96,7 @@ export const gabagoulDirectorAdapter: DirectorAdapter = {
     },
   },
   media: { useDictation: useGabagoulDictation },
+  notify: (message) => useToasts.getState().push({ title: "Talk it through", body: message, tone: "error" }),
 };
 
 /** Called once by the host when the Director page loads. */

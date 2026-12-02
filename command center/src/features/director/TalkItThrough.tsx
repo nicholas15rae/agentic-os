@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, Paperclip, Send, Square, X } from "lucide-react";
 import type { Dictation, DirectorAdapter } from "./adapter";
 import { NO_ADAPTER_MESSAGE } from "./adapter";
@@ -13,7 +13,19 @@ import type { LauncherPresetId } from "./presets";
 export function briefNotice(provider: BriefProvider): string {
   return provider === "gemini"
     ? "Gemini is on: what you type or say here, and the brief, go to Google. No photos or videos go unless you attach one yourself."
-    : "Local is on: this chat stays on your PC's own model.";
+    : "Local is on: this chat goes to the Director's own model chain (the one its chat uses), not to Google.";
+}
+
+/** Said (as a host toast) when the project opened but a later step failed: the panel is gone by
+ * then, because an open project replaces the first screen. */
+export const SEND_PARTIAL_MESSAGE = "The project opened, but the brief or shot list didn't save. Ask the Director to draft the shot list, or add the shots by hand.";
+
+/** What the panel does once "Send to Director" settles (pure). `open`: the panel is still on
+ * screen. Once the project opens it replaces the first screen, so a failure after that is said
+ * through the host (`notify`) instead of on a panel nobody can see. */
+export function afterSend(ok: boolean, open: boolean): "close" | "error" | "notify" | "gone" {
+  if (!open) return ok ? "gone" : "notify";
+  return ok ? "close" : "error";
 }
 
 /** How long "Send to Director" waits for the project to open (the phone's calls go to the PC). */
@@ -29,7 +41,7 @@ export async function readAttachment(file: File, max: number): Promise<BriefAtta
   return { name: file.name.slice(0, 120), mime: file.type, dataBase64: btoa(bin) };
 }
 
-const noDictation = (): Dictation => ({ state: "idle", level: 0, start: async () => undefined, stop: async () => null });
+const noDictation = (_onAutoStop?: (text: string | null) => void): Dictation => ({ state: "idle", level: 0, start: async () => undefined, stop: async () => null });
 
 /**
  * "Talk it through": Nic says what he wants (mic or typing); the brief model asks at most three
@@ -39,7 +51,18 @@ const noDictation = (): Dictation => ({ state: "idle", level: 0, start: async ()
  */
 export function TalkItThrough({ adapter, onClose, onFallback }: { adapter: DirectorAdapter | null; onClose: () => void; onFallback: (preset: LauncherPresetId | null, title: string) => void }) {
   const useDictation = adapter?.media.useDictation ?? noDictation;
-  const dict = useDictation();
+  // The host's safety cap ended a forgotten recording: its words go in like a tap on stop.
+  const dict = useDictation((text) => {
+    if (text?.trim()) say(text);
+    else setMicError("Didn't catch that. Try again, or type it.");
+  });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const provider = adapter?.briefAssistant.provider() ?? "gemini";
   const maxAttach = provider === "gemini" ? (adapter?.briefAssistant.maxAttachBytes() ?? 0) : 0;
   const [chat, setChat] = useState<BriefChatLine[]>([]);
@@ -104,8 +127,11 @@ export function TalkItThrough({ adapter, onClose, onFallback }: { adapter: Direc
     } catch {
       ok = false;
     }
+    const next = afterSend(ok, mounted.current);
+    if (next === "notify") adapter.notify(SEND_PARTIAL_MESSAGE);
+    if (next === "notify" || next === "gone") return;
     setSending(false);
-    if (ok) onClose();
+    if (next === "close") onClose();
     else setSendError(SEND_FAILED_MESSAGE);
   };
 

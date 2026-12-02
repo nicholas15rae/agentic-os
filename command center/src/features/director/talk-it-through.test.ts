@@ -13,7 +13,7 @@ import { BRIEF_SCHEMA, BriefContractError, MAX_QUESTIONS, briefRequest, cleanBri
 import { CONFUSED_MESSAGE, FALLBACK_HINT, NO_KEY_MESSAGE, OFFLINE_MESSAGE, TIMEOUT_MESSAGE, runBriefTurn } from "./brief-assistant";
 import { applyPlanOutputs, briefToPlan, blankBrief, defaultShots, sendBriefToDirector } from "./brief-plan";
 import { BriefEditor, addShotRow, briefProblem, moveShotRow, removeShotRow, withFormat, withShot } from "./BriefEditor";
-import { TalkItThrough, briefNotice, readAttachment } from "./TalkItThrough";
+import { SEND_PARTIAL_MESSAGE, TalkItThrough, afterSend, briefNotice, readAttachment } from "./TalkItThrough";
 import { EmptyStateView } from "./EmptyState";
 import { manifest } from "./fixtures.test-util";
 import { parseDirectorActions } from "./actions";
@@ -89,6 +89,7 @@ function fake(answer: (req: BriefTurnRequest) => Promise<string> | string, provi
       fillShotList: async (slots) => (f.calls.push("shots"), (f.slots = slots), true),
     },
     media: { useDictation: () => ({ state: "idle", level: 0, start: async () => undefined, stop: async () => null }) },
+    notify: (m) => void f.calls.push(`notify:${m}`),
   };
   return f;
 }
@@ -260,6 +261,14 @@ describe("brief → structured plan → shot list", () => {
     expect(await sendBriefToDirector(briefToPlan(cleanBrief(TIKTOK_REPLY.brief), []), f.a)).toBe(false);
     expect(f.calls).toEqual([]);
   });
+
+  it("a failure after the project opened (the panel is gone by then) is said through the host, never silent", () => {
+    expect(afterSend(true, true)).toBe("close");
+    expect(afterSend(false, true)).toBe("error");
+    expect(afterSend(true, false)).toBe("gone");
+    expect(afterSend(false, false)).toBe("notify");
+    expect(SEND_PARTIAL_MESSAGE).toMatch(/project opened/);
+  });
 });
 
 // ── Notice and the no-media rule ─────────────────────────────────────────────
@@ -268,7 +277,9 @@ describe("Google notice and no media by default", () => {
   it("says the chat goes to Google with Gemini, and stays on the PC with Local", () => {
     expect(briefNotice("gemini")).toMatch(/go to Google/);
     expect(briefNotice("gemini")).toMatch(/No photos or videos go unless you attach one yourself/);
-    expect(briefNotice("local")).toMatch(/stays on your PC/);
+    // Local is the Director's model chain (which may fall back past the PC), so it promises only "not Google".
+    expect(briefNotice("local")).toMatch(/not to Google/);
+    expect(briefNotice("local")).not.toMatch(/stays on your PC/);
     const g = html(createElement(TalkItThrough, { adapter: fake(() => "", "gemini").a, onClose: () => undefined, onFallback: () => undefined }));
     expect(g).toContain('role="note"');
     expect(g).toContain("go to Google");

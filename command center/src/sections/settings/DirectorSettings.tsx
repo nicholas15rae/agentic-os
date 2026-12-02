@@ -6,7 +6,7 @@ export type BriefAssistantChoice = "gemini" | "local";
 
 export const BRIEF_ASSISTANT_OPTIONS: { id: BriefAssistantChoice; label: string; hint: string }[] = [
   { id: "gemini", label: "Gemini", hint: "Google's model. The chat and the brief go to Google; the key stays on the PC." },
-  { id: "local", label: "Local", hint: "The Director's own model on the PC. Nothing leaves the PC." },
+  { id: "local", label: "Local", hint: "The Director's own model chain (the one its chat uses). Nothing goes to Google." },
 ];
 
 /** Settings → Integrations → AI & models → Director: "Brief assistant: Gemini / Local" (Talk it

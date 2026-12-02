@@ -21,8 +21,20 @@ const store = {
 
 vi.mock("@/lib/native-ext", () => ({ xcmd }));
 vi.mock("@/stores/settings", () => ({ useSettings: { getState: () => settings } }));
-vi.mock("@/features/voice/engines", () => ({ transcribeWav: vi.fn(async () => " a moody TikTok ") }));
-vi.mock("@/features/language/audio", () => ({ useRecorder: () => ({ state: "idle", level: 0, start: vi.fn(), stop: vi.fn(async () => new Uint8Array([1])) }) }));
+const transcribeWav = vi.fn(async (_wav: Uint8Array): Promise<string> => " a moody TikTok ");
+vi.mock("@/features/voice/engines", () => ({ transcribeWav }));
+/** The callback the dictation hook gave the recorder for its 90 s safety cap. */
+let recorderAutoStop: ((wav: Uint8Array | null) => void) | undefined;
+vi.mock("@/features/language/audio", () => ({
+  useRecorder: (cb?: (wav: Uint8Array | null) => void) => {
+    recorderAutoStop = cb;
+    return { state: "idle", level: 0, start: vi.fn(), stop: vi.fn(async () => new Uint8Array([1])) };
+  },
+}));
+// The hook's one useState, outside a React render.
+vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), useState: (v: unknown) => [v, () => undefined] }));
+const pushToast = vi.fn();
+vi.mock("@/features/reminders/notify", () => ({ useToasts: { getState: () => ({ push: pushToast }) } }));
 vi.mock("./remote", () => ({ directorViaDesktop: () => phone, viaDesktop }));
 vi.mock("./director-chat", () => ({ sendDirectorTurn: vi.fn(async () => true) }));
 vi.mock("./director-store", () => ({
@@ -34,7 +46,7 @@ vi.mock("./director-store", () => ({
   applyDirectorActions: store.applyDirectorActions,
 }));
 
-const { gabagoulDirectorAdapter: a, registerGabagoulDirectorAdapter, PHONE_ATTACH_BYTES, DESKTOP_ATTACH_BYTES } = await import("./adapter-gabagoul");
+const { gabagoulDirectorAdapter: a, registerGabagoulDirectorAdapter, PHONE_ATTACH_BYTES, DESKTOP_ATTACH_BYTES, TRANSCRIBE_TIMEOUT_MS, TRANSCRIBE_TIMEOUT_MESSAGE } = await import("./adapter-gabagoul");
 const { directorAdapter } = await import("./adapter");
 const { briefRequest } = await import("./brief-contract");
 
@@ -87,5 +99,34 @@ describe("Gabagoul Director adapter", () => {
     const brief = { idea: "x" } as never;
     expect(await a.storage.saveBrief(brief)).toBe(true);
     expect(store.updateProject).toHaveBeenCalledWith({ brief });
+  });
+
+  it("dictation: a tap on stop transcribes; a recording the 90 s cap ended is transcribed too, not dropped", async () => {
+    const heard = vi.fn();
+    const d = a.media.useDictation(heard);
+    expect(await d.stop()).toBe("a moody TikTok");
+    expect(recorderAutoStop).toBeTypeOf("function");
+    recorderAutoStop!(new Uint8Array([1, 2]));
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith("a moody TikTok"));
+    recorderAutoStop!(null);
+    await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(null));
+  });
+
+  it("dictation: Whisper that never answers ends in a plain message, not an endless spinner", async () => {
+    vi.useFakeTimers();
+    try {
+      transcribeWav.mockImplementationOnce(() => new Promise<string>(() => undefined));
+      const p = a.media.useDictation().stop();
+      const settled = expect(p).rejects.toThrow(TRANSCRIBE_TIMEOUT_MESSAGE);
+      await vi.advanceTimersByTimeAsync(TRANSCRIBE_TIMEOUT_MS + 1);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("notify: a host toast (used once the panel is gone)", () => {
+    a.notify("The project opened, but the shot list didn't save.");
+    expect(pushToast).toHaveBeenCalledWith(expect.objectContaining({ body: "The project opened, but the shot list didn't save.", tone: "error" }));
   });
 });

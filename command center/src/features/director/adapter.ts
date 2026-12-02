@@ -61,9 +61,14 @@ export interface DirectorAdapter {
     fillShotList(slots: ShotListSlot[]): Promise<boolean>;
   };
   media: {
-    /** React hook: the panel's mic. Same hook every render (the adapter never changes mid-session). */
-    useDictation(): Dictation;
+    /** React hook: the panel's mic. Same hook every render (the adapter never changes mid-session).
+     * `onAutoStop`: the host's safety cap ended a forgotten recording; its text (null when nothing
+     * usable was heard) comes here instead of being dropped. */
+    useDictation(onAutoStop?: (text: string | null) => void): Dictation;
   };
+  /** A short note the host shows outside the panel (a toast): used when the panel has already
+   * closed because the project opened, so a later failure is never silent. */
+  notify(message: string): void;
 }
 
 /** Shown when no host registered an adapter (the panel falls back to the typed start). */

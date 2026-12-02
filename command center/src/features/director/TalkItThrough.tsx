@@ -13,7 +13,7 @@ import type { LauncherPresetId } from "./presets";
 export function briefNotice(provider: BriefProvider): string {
   return provider === "gemini"
     ? "Gemini is on: what you type or say here, and the brief, go to Google. No photos or videos go unless you attach one yourself."
-    : "Local is on: this chat goes to the Director's own model chain (the one its chat uses), not to Google.";
+    : "Local is on: this chat stays on this PC. Only the PC's own model answers, never the droplet or a cloud model.";
 }
 
 /** Said (as a host toast) when the project opened but a later step failed: the panel is gone by

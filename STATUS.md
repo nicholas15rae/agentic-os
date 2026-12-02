@@ -23,6 +23,7 @@ Updated 2026-11-30 22:20. One page for every Claude Code session and branch.
     - **4 Trading watch:** gateway watcher (read-only GETs to the bridge, no model, no trading tools on Tony) sends fills, stops and the day's P&L to the phone ('Trading watch' notification category). Off by default: Settings â†’ Comms â†’ Trading watch, or say "watch the trades" / "watch mode off".
     - **5 Coins:** audit `docs/reports/coins-audit-2026-12-01.md` (before: a chat-regex loop, no Tony tool, live balance 0). Now: the gateway owns the ledger (`coins_api.py`, idempotent payouts for receipts, estimates, invoices sent, to-dos done, streaks); `tony.award_coins` with a fixed table (Settings â†’ Business â†’ Coins); unbacked "I awarded" claims are corrected; unverifiable claims raise a confirm card; gym = 20+ min geofence once a day, backup LA Fitness notification listener (needs Notification access on the S22); optional nightly wrap-up, off by default.
     - Tests: tsc clean; vitest 4,589/4,589; Python gate 2,282 OK; cargo lib 1,838/1,838.
+  - **LIVE 12-02 02:20 (Nic's 'finish everything up'):** main 62f283d pushed to the fork. Desktop app rebuilt and restarted 02:17 (pid 14596; came back signed in, `session_restored`); gateway restarted 01:40 for the Director phone change; pairing unchanged (same token, 6 active devices); Tony over the phone path 2.3 s. Phone: APK from 957fff8 installed on the S22 01:48 (pairing fix, Director fix + Talk it through, phone UI), running, no crash. **Newer APK from 62f283d built 02:20, NOT installed** (only adds the 'stays on this PC' wording): install on the next plug-in. Not tried yet: a real Gemini brief turn (needs Nic's key in Settings), Talk it through on the phone by hand.
   - **Director Local = this PC only 12-02** (Nic's call; built + reviewed, merged aa02c14): Local uses `run_chat_pc_only` (dispatch.rs: only local providers on a literal loopback address or `localhost`; never the droplet, a cloud model, a LAN/mesh host, the Agentic OS gateway or AnythingLLM), else "The PC's model isn't available right now." + the typed start. Notice and Settings say it stays on this PC. Review fixed: `127.example.com`-style hosts no longer count as the PC; an unreachable PC no longer reads as "model off". Tests: tsc clean; vitest 4,702/4,702; Playwright Director 6/6; Python gate 2,359 OK; cargo lib 1,884/1,884. Open for Nic: AnythingLLM is excluded from Local (its workspace model could be cloud); say if yours is always local.
   - **Director 'Talk it through' 12-02** (`docs/director-talk-it-through.md`; built + reviewed, merged here b2690b6): button on the Director's first screen, chat panel with mic + text, at most 3 questions, editable one-screen brief, Send to Director fills the shot list from a typed plan (no Director turn, nothing to guess), 'Brief assistant: Gemini / Local' (Settings > Integrations > AI & models > Director; reuses the `gemini` key, PC only), Google notice, no media unless attached on purpose, plain fallback to the typed start. First use of the **Director adapter** (`features/director/adapter.ts` + `adapter-gabagoul.ts`, boundary test). Review fixed: 90 s recording dropped, endless STT spinner, silent Send failure, Local notice overpromised. Tests: tsc clean; vitest 4,701/4,701; Python gate 2,359 OK; cargo lib 1,880/1,880; Playwright Director 6/6 (1440 + 360 px, mocked model). Not tried: a live Gemini turn (needs Nic's key), the phone. Nic 12-02: Local stays on the PC only. Built on `fix/director-local-pc-only` (not merged, not live): Local uses only a model on this PC (LM Studio / Tony's built-in engine on loopback), never the droplet or cloud, and says "The PC's model isn't available right now." otherwise; the notice and Settings hint say "stays on this PC" again.
   - **Scene Reader:** handed to the Scene Reader chat 12-02 (handoff on Scene-Reader `scene/plan-takes`); this chat does Gabagoul only.
@@ -615,23 +616,20 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-02 02:07 by `python scripts/update_status.py`._
+_Refreshed 2026-12-02 02:20 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `claude/gabagoul-section-pass-e3ade8` | 7 | `aa02c14` 2026-12-02 Merge branch 'fix/director-local-pc-only-review' into claude/gabago... | 2 files |
-| `fix/director-local-pc-only-review` | 6 | `2bd7b39` 2026-12-02 docs(director): review of Local = this PC only in the plan doc and ... | clean |
-| `fix/director-local-pc-only` | 3 | `ef3c3f1` 2026-12-02 docs(director): Local = this PC only closed in the plan doc and STATUS | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**
 
+- `62f283d` 2026-12-02 docs(status): Director Local stays on the PC, merged, all suites green
+- `aa02c14` 2026-12-02 Merge branch 'fix/director-local-pc-only-review' into claude/gabagoul-section-pass-e3ade8
 - `957fff8` 2026-12-02 docs(status): Director 'Talk it through' merged, all suites green
 - `f570f83` 2026-12-02 test(director): Part 6 check expects the preset line in plain words (internal action names hide outside Dev mode)
 - `b2690b6` 2026-12-02 Merge branch 'feat/director-talk-it-through-review' into claude/gabagoul-section-pass-e3ade8
 - `eef9b0e` 2026-12-01 docs: Director Suite rule: self-contained behind one Gabagoul adapter (AGENTS.md + plan docs)
-- `59f1164` 2026-12-01 docs(status): urgent pass live on the PC; pairing survives restarts; Director phone path tested
-- `3cdb119` 2026-12-01 docs: queue the Director 'Talk it through' brief assistant (after the first-screen fix is tested)
 <!-- /AUTO:BRANCHES -->

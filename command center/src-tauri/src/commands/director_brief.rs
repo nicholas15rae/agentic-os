@@ -29,8 +29,10 @@ use super::dispatch::{pc_only_plan, run_chat_pc_only, ChatMessage, DispatchState
 use super::os_core::OsState;
 
 pub(crate) const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com";
-/// One model call's cap. A brief is a few hundred tokens.
-pub(crate) const GEMINI_SECS: u64 = 30;
+/// One model call's cap, except the turn's last try, which gets what's left. A brief is a few
+/// hundred tokens: Flash-Lite answers in ~1 s; on 12-02 an overloaded thinking model took 30 s
+/// while a lighter one was free.
+pub(crate) const GEMINI_SECS: u64 = 15;
 /// The whole Gemini turn, every model tried (the page waits 60 s).
 pub(crate) const GEMINI_DEADLINE_SECS: u64 = 50;
 /// Reading the key's model list.
@@ -314,13 +316,14 @@ pub(crate) async fn gemini_turn(
     }
     let plan = mem.lock().map(|m| brief_model_plan(&m)).unwrap_or_default();
     let (mut busy, mut last) = (false, String::new());
-    for model in plan {
+    let tries = plan.len();
+    for (i, model) in plan.into_iter().enumerate() {
         let left = deadline.saturating_sub(started.elapsed());
         if left < Duration::from_secs(2) {
             busy = true;
             break;
         }
-        let secs = left.as_secs().clamp(1, GEMINI_SECS);
+        let secs = if i + 1 == tries { left.as_secs().max(1) } else { left.as_secs().clamp(1, GEMINI_SECS) };
         match gemini_call(http, base, key, &model, req, secs).await {
             Ok(raw) => {
                 if let Ok(mut m) = mem.lock() {

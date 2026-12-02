@@ -218,6 +218,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | What | Branch | Commit | In main? |
 |---|---|---|---|
 | Director "Talk it through" Local = this PC only (Nic 12-02): `run_chat_pc_only` tries only Local providers on loopback (LM Studio, the built-in llama.cpp engine), never the droplet, a hosted API, the gateway's CLIs or AnythingLLM, whatever the compute mode; no PC model = "The PC's model isn't available right now." + the typed start. Notice and Settings hint say "stays on this PC" again. | fix/director-local-pc-only | 128a399 | No |
+| Director Local = PC only, review: the PC-only check takes only a loopback IP or exactly `localhost` (not host names like `127.example.com` / `x.localhost`); the phone's "Couldn't reach the PC" is shown as is instead of blaming the PC's model. Merge this branch instead of `fix/director-local-pc-only` (it includes it). | fix/director-local-pc-only-review | see branch | No |
 | Director "Talk it through" review: the 90 s mic cap's clip is transcribed instead of dropped; 45 s Whisper timeout; a Send failure after the project opened shows a toast (new adapter `notify`); Local notice says "not Google" instead of "stays on your PC" | feat/director-talk-it-through-review | cde435d | No |
 | Director "Talk it through": a button next to the presets opens a mic + text chat; Gemini (key on the PC, the existing `gemini` key) or Local asks at most 3 questions in total, then a one-screen editable brief; Send to Director creates the project and fills the shot list from a typed plan through `populate_shot_list` (no Director turn to guess from). Google notice; files only when Nic attaches one; no key / offline / timeout falls back to the typed start. New Director adapter (`features/director/adapter.ts` + `adapter-gabagoul.ts`) with a boundary test; Settings → Integrations → AI & models → Director; phone allowlist in Python / Rust / TS. Mock-tested only. | feat/director-talk-it-through | 37bfaab | No |
 | Remote readiness 1/5/8 review: away-mode restart restore bounded to 24 h since the last desktop or phone activity (a snapshot left by quitting no longer signs back in forever; phone activity now saved into it); token keeper no longer re-mints the lock-screen token on a Keystore read error | remote/session-tokens-review | see branch | No |
@@ -370,7 +371,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 | Section 26 engine (section-26-engine, worktree G:\agentic-os-engine) | Built-in llama.cpp engine beside LM Studio / AnythingLLM, off | Stopped at a clean commit with a handoff (top of this page). Waiting on you: GPU bench, rebuild, questions |
 
 ## 3. Waiting on you
-- **Director Local = PC only (fix/director-local-pc-only):** merge when you like; then a desktop rebuild (and APK for the phone's notice text). Mock-tested only: try one Local brief turn with LM Studio on, and one with it off (should say "The PC's model isn't available right now.").
+- **Director Local = PC only (fix/director-local-pc-only-review, includes fix/director-local-pc-only):** merge the review branch when you like; then a desktop rebuild (and APK for the phone's notice text). Mock-tested only: try one Local brief turn with LM Studio on, and one with it off (should say "The PC's model isn't available right now.").
 - **Remote readiness (remote/session-tokens):** merge, then rebuild the desktop app and the APK and restart the gateway (for /api/devices/me). Until then the live app still locks after 15 min idle / 60 min. Stay signed in is ON by default; turn it off in Settings > Security if you want the old timers. Then the 30-minute locked-screen test from the phone.
 - **Trading heartbeat (feat/trading-heartbeat-review, on top of feat/trading-heartbeat):** merge the review branch, then restart the gateway (starts the 5-minute checks and the route) and rebuild the app / APK (Heartbeat strip, "Trading health" notification category). It changes no strategy, rule, limit, mode or kill-switch setting.
 - **Phone kill switch (mobile/killswitch, review in mobile/killswitch-review):** at 360 px the top bar couldn't hold status pill + kill switch + connection dot + clock + Widgets (Tony's status pill fell to ~16-20 px on Command). The review picked the reversible option: below sm the calm Online dot hides while the connection is fine (it comes back for Slow / Reconnecting / Local cache / Blocked / Pair), giving the status pill ~48 px back (estimate ~65-70 px on Command, ~110 px elsewhere). It still gets squeezed while the connection pill shows. Say if you'd rather drop the clock temperature or show Widgets only while editing instead. Needs a look on the S22.
@@ -510,6 +511,7 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 
 | Suite | Latest | Where / when |
 |---|---|---|
+| fix/director-local-pc-only-review | tsc clean; vitest director + settings 567/567 (phone "Couldn't reach the PC" shown as is); cargo `director_brief` 11/11 (strict loopback cases), `director` 38/38, `dispatch` 61/61 | worktree, 12-02 |
 | fix/director-local-pc-only | tsc clean; vitest director + settings 567/567 (notice, Settings hint, PC-model message); cargo `director_brief` 11/11 (4 new: Local never reaches droplet/cloud mocks even when the PC model fails, plain error when it's off or absent, answers from the PC, only loopback Local providers count), `director` 38/38, `dispatch` 61/61 | worktree, 12-02 |
 | feat/director-talk-it-through-review | tsc clean; vitest director + sections + stores 660/660 (4 new: auto-stopped clip transcribed, Whisper timeout, notify toast, afterSend); pytest test_os_director_inbox 8/8; cargo `director_` 25/25; Playwright talk-it-through 4/4 at 1440 and 360 px (mocked model) | worktree, 12-02 |
 | feat/director-talk-it-through | tsc clean; vitest director + sections + stores 656/656 (26 new: contract, editor, self-tape + TikTok mapping, notice / no-media, adapter boundary, Gabagoul adapter); pytest test_os_director_inbox 8/8; cargo `director_` 25/25 (7 new, mocked Gemini, key never logged); Playwright talk-it-through 4/4 at 1440 and 360 px (mocked model). Pre-existing: director-suite-p6 "Start sends the Director" line fails (plain-words rewording, not this branch) | worktree, 12-02 |
@@ -612,13 +614,14 @@ Biggest remaining wins (not built, Nic's call): play ElevenLabs on its first byt
 ## Branches
 
 <!-- AUTO:BRANCHES (scripts/update_status.py rewrites this block) -->
-_Refreshed 2026-12-02 01:52 by `python scripts/update_status.py`._
+_Refreshed 2026-12-02 02:01 by `python scripts/update_status.py`._
 
 **Not merged into main yet**
 
 | Branch | Commits ahead | Last commit | Uncommitted |
 |---|---|---|---|
-| `fix/director-local-pc-only` | 2 | `128a399` 2026-12-02 fix(director): Local notice and Settings hint say it stays on this PC | 2 files |
+| `fix/director-local-pc-only-review` | 5 | `b6d63ca` 2026-12-02 fix(director): the phone's 'Couldn't reach the PC' reads as is, not... | 2 files |
+| `fix/director-local-pc-only` | 3 | `ef3c3f1` 2026-12-02 docs(director): Local = this PC only closed in the plan doc and STATUS | clean |
 | `puzzle/human-bytes-20261130-0de6` | 1 | `59e5c05` 2026-11-30 puzzle(human-bytes-20261130-0de6): human_bytes(): format a byte cou... | no worktree |
 
 **Latest on main**

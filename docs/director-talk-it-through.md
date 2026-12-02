@@ -49,6 +49,15 @@ app: one live Gemini turn with Nic's key, the local-model path on Bionic, and th
   `only_local_providers_on_loopback_count_as_the_pc` (11/11 in the file). Vitest: `talk-it-through.test.ts`
   (notice, PC message), `sections/settings/director-settings.test.ts` (hint). Mocks only; not tried on the live
   app or the phone.
+- Review 12-02 (`fix/director-local-pc-only-review`): `is_pc_model` now uses a strict `on_this_pc` check
+  (`dispatch.rs`, a loopback IP or exactly `localhost`): the shared `is_loopback_host` also took host names
+  like `127.example.com` or `x.localhost`, which DNS can point off the PC. And the phone's "Couldn't reach the
+  PC. Check the connection…" is shown as is (`brief-assistant.ts`): its word "connection" had made Local say
+  the PC's model was off. Checked and fine: no retry or fallback after the PC plan; the engine switch only
+  rewrites to loopback (`engine_route.rs:71`); the phone runs the same `director_brief_turn`; Gemini's path is
+  unchanged; no new host calls in `features/director`. Left as is: a Local provider that is itself a proxy to
+  the cloud (e.g. an Ollama `-cloud` model or LiteLLM on loopback) can't be told apart from a real PC model;
+  none is in today's chain.
 
 **Rule (AGENTS.md "Director Suite Rule"):** the Director Suite stays self-contained so it can ship inside a
 standalone Scene Reader later. The brief assistant (Gemini / Local), the Director's model, storage and media

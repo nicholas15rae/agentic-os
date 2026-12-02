@@ -101,6 +101,12 @@ async def lifespan(app: FastAPI):
             trading_heartbeat.start()
         except Exception as e:
             print(f"Trading heartbeat not available: {e}")
+        # Phone Director uploads: hourly sweep of abandoned or never-staged files.
+        try:
+            import director_upload_api
+            director_upload_api.start()
+        except Exception as e:
+            print(f"Director upload sweep not available: {e}")
     yield
     if __name__ == "__main__":
         # A clean stop removes the run marker, so the next start isn't reported as a crash.
@@ -211,6 +217,12 @@ app.include_router(maps_api.router)
 import ops_mirror_api  # noqa: E402
 
 app.include_router(ops_mirror_api.router)
+
+# Director Staging Bin from the phone: resumable media uploads the desktop then stages
+# (Director command media_ingest_upload). Token-gated like every /api route.
+import director_upload_api  # noqa: E402
+
+app.include_router(director_upload_api.router)
 
 # Section 26 built-in llama.cpp engine: /api/engine/* (desktop / loopback only). Optional: a
 # missing or broken engine package never stops the gateway.
